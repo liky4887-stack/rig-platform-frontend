@@ -20,7 +20,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", "ready"], ["fleet", "ready"], ["reports", "ready"], ["proposals", "ready"], ["schedule", true], ["decisions", true], ["tablet", "ready"], ["billing", false],
+    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -37,7 +37,7 @@
       h("h1", {}, t("flow.title")), h("p", { class: "sub" }, t("flow.sub")),
       h("div", { class: "stepper" }, steps.map(function (s, i) { return h("div", { class: "step " + s.state }, [h("div", {}, [h("span", { class: "n" }, i + 1), s.title]), h("div", { class: "d" }, s.detail)]); })),
       probs.length ? h("div", { class: "notice" }, probs.join(" | ")) : "",
-      h("button", { class: "btn", disabled: !M.isReady(state.data), onclick: function () { go("overview"); } }, t("flow.open")),
+      h("button", { class: "btn", onclick: function () { go("overview"); } }, t("flow.open")),
     ]);
   }
 
@@ -98,7 +98,7 @@
       h("div", { class: "card", style: "margin-top:14px" }, table([t("t.dates"), t("t.work"), t("t.line")], state.schedule.rows.map(function (r) { return [M.localizeDates(r.dates, state.lang), h("span", { dir: "auto" }, r.work), "L" + r.line]; })))]);
   }
 
-  function setLang(l) { state.lang = l; try { localStorage.setItem("rig_lang", l); } catch (e) {} applyLang(); render(); }
+  function setLang(l) { if (state.page === "tablet" && typeof collect === "function") collect(); state.lang = l; try { localStorage.setItem("rig_lang", l); } catch (e) {} applyLang(); render(); }
   function pageDecisions() {
     if (!state.items) return h("div", { class: "notice" }, t("dec.missing"));
     var today = new Date();
@@ -153,17 +153,52 @@
       h("p", { class: "sub", id: "tb-pending" }, t("tb.pending", queue.pending().length)),
       state.tab.msg ? h("div", { class: "notice" + (state.tab.msg.bad ? "" : " okmsg"), id: "tb-msg" }, state.tab.msg.text) : h("span")]))]);
   }
-  function go(p) { state.page = p; render(); }
+
+  state.bill = { data: null, ext: "", thr: "", res: null, err: null };
+  function loadBilling() {
+    fetch("/api/method/rig_platform.api.billing_summary", { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
+      .then(function (j) { state.bill.data = j.message; }).catch(function (e) { state.bill.err = e.message; }).then(function () { if (state.page === "billing") render(); });
+  }
+  function pageBilling() {
+    var b = state.bill;
+    if (b.err) return h("div", { class: "notice" }, t("load_err", b.err));
+    if (!b.data) return h("div", { class: "notice" }, t("loading"));
+    var d = b.data, nc = t("nc");
+    var rows = d.rows.map(function (r) { return [r.rig, r.rate_tier, h("span", { class: "num" }, r.hours), r.rate === null ? nc : h("span", { class: "num" }, r.rate), r.amount === null ? nc : h("span", { class: "num" }, r.amount)]; });
+    var verdict = null;
+    if (b.res) {
+      verdict = !d.amount_complete || b.res.pct === null ? [t("bl.par.na"), "idle"] : [t("bl.par.diff", b.res.pct), b.res.within === null ? "idle" : b.res.within ? "ok" : "bad"];
+    }
+    var extIn = h("input", { id: "p-ext", type: "number", step: "any", value: b.ext }), thrIn = h("input", { id: "p-thr", type: "number", min: "0", step: "any", value: b.thr });
+    var calc = function () { b.ext = extIn.value; b.thr = thrIn.value; b.res = M.parallelDiff(d.amount_complete ? d.total_amount : null, b.ext, b.thr); render(); };
+    var tail = [];
+    if (verdict) {
+      tail.push(h("span", { class: "pill " + verdict[1], id: "p-res" }, verdict[0]));
+      if (d.amount_complete && b.res.pct !== null) tail.push(h("span", { class: "pill " + (b.res.within === null ? "idle" : b.res.within ? "ok" : "bad") }, b.res.within === null ? t("bl.par.nothr") : b.res.within ? t("bl.par.in") : t("bl.par.out")));
+    }
+    return h("div", {}, [h("h1", {}, t("bl.title")), h("p", { class: "sub" }, t("bl.sub")),
+      h("div", { class: "cards" }, [kpi(t("bl.k.hours"), d.total_hours, "teal"), kpi(t(d.amount_complete ? "bl.k.amount" : "bl.k.amount_part"), d.total_amount === null ? M.NOT_COMPUTED : d.total_amount), kpi(t("bl.k.norate"), d.rows_without_rate, d.rows_without_rate ? "coral" : "")]),
+      d.rows.length && !d.amount_complete ? h("div", { class: "notice" }, t("bl.partial")) : "",
+      h("div", { class: "card" }, d.rows.length ? table([t("t.rig"), t("bl.t.tier"), t("bl.t.hours"), t("bl.t.rate"), t("bl.t.amount")], rows) : h("div", { class: "empty" }, t("bl.none"))),
+      h("div", { class: "card form", style: "margin-top:14px" }, [h("h3", {}, t("bl.par.title")), h("p", { class: "sub" }, t("bl.par.sub")),
+        h("div", { class: "grid2" }, [h("label", { class: "fld" }, [h("span", {}, t("bl.par.ext")), extIn]), h("label", { class: "fld" }, [h("span", {}, t("bl.par.thr")), thrIn])]),
+        h("div", { class: "btnrow" }, [h("button", { class: "btn", id: "p-calc", onclick: calc }, t("bl.par.calc"))].concat(tail))])]);
+  }
+  function go(p) { if (p === "billing") loadBilling(); state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
     var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.map(function (p) {
       var enabled = p[1] === true || (p[1] === "ready" && ready);
       return h("button", { class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
     }))]);
-    var view;
-    if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
-    else if (!state.data && state.page !== "schedule" && state.page !== "decisions") view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet }[state.page] || pageFlow)();
+    var view, gated = { overview: 1, proposals: 1, reports: 1 };
+    if (state.error && state.page !== "billing" && state.page !== "tablet") view = h("div", { class: "notice" }, t("load_err", state.error));
+    else if (gated[state.page] && !ready) view = h("div", {}, [h("div", { class: "notice" }, t("gate.notice")), h("button", { class: "btn", onclick: function () { go("flow"); } }, t("gate.go"))]);
+    else if (state.page === "fleet" && !state.data) view = h("div", { class: "notice" }, t("load_err", state.error || "-"));
+    else if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
+    else if (!state.data && ["schedule", "decisions", "billing", "tablet"].indexOf(state.page) < 0) view = pageFlow();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }
