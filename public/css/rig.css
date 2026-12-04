@@ -44,3 +44,5 @@ body { font-family: system-ui,-apple-system,"Segoe UI",Tahoma,"Noto Naskh Arabic
 .planline { font-size:18px; font-weight:600; margin-top:8px; color:var(--teal); }
 code.fp { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:2px 8px; font-size:12px; letter-spacing:.5px; direction:ltr; unicode-bidi:isolate; }
 .kpi .v.sm { font-size:20px; direction:ltr; unicode-bidi:isolate; text-align:start; }
+.num { white-space:nowrap; direction:ltr; unicode-bidi:isolate; display:inline-block; }
+.pill { white-space:nowrap; }
