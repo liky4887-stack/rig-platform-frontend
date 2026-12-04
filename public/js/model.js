@@ -77,5 +77,42 @@
 
   function statusClass(s) { return s === "Operating" ? "ok" : s === "Being prepared" ? "warn" : s === "Idle" ? "idle" : "bad"; }
 
-  return { STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
+  var MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var MONTHS_AR = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+  /* Month names in a date label like "Oct 2029-Feb 2030". Only the month words change; the rest of the text is left alone. */
+  function localizeDates(text, lang) {
+    if (lang !== "ar") return text;
+    return String(text).replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, function (x) { return MONTHS_AR[MONTHS_EN.indexOf(x)]; });
+  }
+
+  /* Share of each status in percent of the rigs loaded; nothing when no rig is loaded. */
+  function fleetShares(rigs) {
+    var n = (rigs || []).length;
+    if (!n) return null;
+    var c = countBy(rigs, "current_status");
+    return STATUSES.map(function (s) { return { status: s, count: c[s] || 0, pct: ((c[s] || 0) / n) * 100 }; });
+  }
+
+  function reportSummary(reports) {
+    var out = { total: 0, signed: 0, draft: 0, cancelled: 0, daywork: 0, last_date: null };
+    (reports || []).forEach(function (r) {
+      out.total++;
+      if (r.docstatus === 1) out.signed++; else if (r.docstatus === 2) out.cancelled++; else out.draft++;
+      if (typeof r.total_daywork === "number") out.daywork += r.total_daywork;
+      if (r.report_date && (!out.last_date || r.report_date > out.last_date)) out.last_date = r.report_date;
+    });
+    return out;
+  }
+
+  /* Where "today" sits in the review's schedule. month <= 0 means before kickoff. Rows come from the review file. */
+  function planPosition(schedule, today) {
+    if (!schedule || typeof schedule.kick_year !== "number" || typeof schedule.kick_month !== "number") return null;
+    var month = (today.getFullYear() - schedule.kick_year) * 12 + (today.getMonth() + 1 - schedule.kick_month) + 1;
+    var next = null;
+    for (var i = 0; i < schedule.rows.length; i++) { if (schedule.rows[i].end >= month) { next = schedule.rows[i]; break; } }
+    return { month: month, before_kickoff: month < 1, finished: month > schedule.months, next: next };
+  }
+
+  return { localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
 });

@@ -76,3 +76,42 @@ test("i18n: default is Arabic, right to left; English is left to right", () => {
 test("every status has a translation", () => {
   M.STATUSES.forEach((s) => { assert.ok(I.S.ar["st." + s]); assert.ok(I.S.en["st." + s]); });
 });
+
+test("month names localize to Arabic only in Arabic and leave other text alone", () => {
+  assert.strictEqual(M.localizeDates("Oct 2029-Feb 2030", "ar"), "أكتوبر 2029-فبراير 2030");
+  assert.strictEqual(M.localizeDates("Feb-Mar 2027", "en"), "Feb-Mar 2027");
+  assert.strictEqual(M.localizeDates("Checkpoint 2 on Aug 31", "ar"), "Checkpoint 2 on أغسطس 31");
+  assert.strictEqual(M.localizeDates("May 2030", "ar"), "مايو 2030");
+});
+
+test("every schedule date label localizes with no English month left", () => {
+  sched.rows.forEach((r) => { assert.ok(!/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/.test(M.localizeDates(r.dates, "ar")), r.dates); });
+  assert.ok(!/[A-Z][a-z]{2} \d{4}/.test(M.localizeDates(sched.first_label, "ar")));
+});
+
+test("fleet shares add to 100 and are null with no rigs", () => {
+  assert.strictEqual(M.fleetShares([]), null);
+  const sh = M.fleetShares([rig("a", "Operating"), rig("b", "Idle"), rig("c", "Idle"), rig("d", "Being prepared")]);
+  assert.strictEqual(Math.round(sh.reduce((s, x) => s + x.pct, 0)), 100);
+  assert.strictEqual(sh.find((x) => x.status === "Idle").count, 2);
+});
+
+test("report summary counts states and sums daywork", () => {
+  const s = M.reportSummary([{ docstatus: 1, total_daywork: 8, report_date: "2027-05-01" }, { docstatus: 0, total_daywork: 2.5, report_date: "2027-05-03" }, { docstatus: 2, total_daywork: null, report_date: "2027-04-01" }]);
+  assert.deepStrictEqual([s.total, s.signed, s.draft, s.cancelled, s.daywork, s.last_date], [3, 1, 1, 1, 10.5, "2027-05-03"]);
+});
+
+test("plan position: before kickoff, inside, finished", () => {
+  assert.strictEqual(sched.kick_year, 2027);
+  const before = M.planPosition(sched, new Date(2026, 11, 4));
+  assert.strictEqual(before.before_kickoff, true);
+  assert.strictEqual(before.next.start, 1);
+  assert.strictEqual(M.planPosition(sched, new Date(2027, 1, 15)).month, 1);
+  assert.strictEqual(M.planPosition(sched, new Date(2027, 3, 1)).next.start, 3);
+  assert.strictEqual(M.planPosition(sched, new Date(2031, 0, 1)).finished, true);
+});
+
+test("plan position is null when the schedule has no numeric kickoff", () => {
+  assert.strictEqual(M.planPosition({ rows: [], months: 37 }, new Date()), null);
+  assert.strictEqual(M.planPosition(null, new Date()), null);
+});

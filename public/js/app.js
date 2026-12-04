@@ -23,7 +23,7 @@
     ["flow", true], ["overview", "ready"], ["fleet", "ready"], ["reports", "ready"], ["proposals", "ready"], ["schedule", true], ["decisions", false], ["billing", false],
   ];
 
-  function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
+  function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
   function pill(s) { return h("span", { class: "pill " + M.statusClass(s) }, s ? t("st." + s) : t("none")); }
   function table(head, rows) {
     if (!rows.length) return h("div", { class: "empty" }, t("empty"));
@@ -46,16 +46,38 @@
     return h("div", {}, [
       h("h1", {}, t("ov.title")), h("p", { class: "sub" }, t("ov.sub")),
       h("div", { class: "cards" }, [kpi(t("k.rigs"), k.rigs), kpi(t("k.operating"), k.operating, "teal"), kpi(t("k.preparing"), k.preparing), kpi(t("k.idle"), k.idle), kpi(t("k.signed"), k.signed, "teal"), kpi(t("k.pending"), k.pending, "coral")]),
+      mixCard(), planCard(),
       h("div", { class: "card" }, [h("strong", {}, t("ov.fleet")), pageFleetTable()]),
     ]);
   }
 
+  function mixCard() {
+    var sh = M.fleetShares(state.data.rigs);
+    if (!sh) return "";
+    var bar = h("div", { class: "mix" }, sh.filter(function (x) { return x.count; }).map(function (x) { return h("div", { class: "seg " + M.statusClass(x.status), style: "width:" + x.pct + "%", title: t("st." + x.status) + ": " + x.count }, String(x.count)); }));
+    var legend = h("div", { class: "legend" }, sh.map(function (x) { return h("span", {}, [h("i", { class: "dot " + M.statusClass(x.status) }), t("st." + x.status) + " " + x.count]); }));
+    return h("div", { class: "card", style: "margin-bottom:14px" }, [h("strong", {}, t("ov.mix")), bar, legend]);
+  }
+  function planCard() {
+    if (!state.schedule) return "";
+    var p = M.planPosition(state.schedule, new Date());
+    if (!p) return "";
+    var line = p.before_kickoff ? t("plan.before", M.localizeDates(state.schedule.first_label, state.lang)) : p.finished ? t("plan.done") : t("plan.in", p.month, state.schedule.months);
+    var next = p.next ? [h("div", { class: "sub", style: "margin:6px 0 0" }, t("plan.next", M.localizeDates(p.next.dates, state.lang) + " (L" + p.next.line + ")")), h("div", { class: "sub", style: "margin:2px 0 0", dir: "auto" }, p.next.work)] : "";
+    return h("div", { class: "card", style: "margin-bottom:14px" }, [h("strong", {}, t("ov.plan")), h("div", { class: "planline" }, line)].concat(next));
+  }
   function pageFleetTable() { return table([t("t.rig"), t("t.status"), t("t.pilot")], state.data.rigs.map(function (r) { return [r.rig_name || r.name, pill(r.current_status), r.is_pilot_rig ? t("yes") : ""]; })); }
   function pageFleet() { return h("div", {}, [h("h1", {}, t("fleet.title")), h("p", { class: "sub" }, t("fleet.sub")), h("div", { class: "card" }, pageFleetTable())]); }
   function pageReports() {
-    return h("div", {}, [h("h1", {}, t("rep.title")), h("p", { class: "sub" }, t("rep.sub")), h("div", { class: "card" }, table([t("t.date"), t("t.rig"), t("t.tour"), t("t.daywork"), t("t.state"), t("t.fp")], state.data.reports.map(function (r) {
-      return [r.report_date, r.rig, r.tour, r.total_daywork == null ? t("nc") : r.total_daywork, r.docstatus === 1 ? t("rep.signed") : r.docstatus === 2 ? t("rep.cancelled") : t("rep.draft"), r.fingerprint || ""];
-    })))]);
+    var rs = M.reportSummary(state.data.reports);
+    var body = [h("h1", {}, t("rep.title")), h("p", { class: "sub" }, t("rep.sub")),
+      h("div", { class: "cards" }, [kpi(t("rep.k.total"), rs.total), kpi(t("rep.k.signed"), rs.signed, "teal"), kpi(t("rep.k.draft"), rs.draft), kpi(t("rep.k.daywork"), rs.total ? rs.daywork : M.NOT_COMPUTED), kpi(t("rep.k.last"), rs.last_date || M.NOT_COMPUTED)])];
+    if (!rs.total) { body.push(h("div", { class: "card empty" }, t("rep.none"))); return h("div", {}, body); }
+    body.push(h("div", { class: "card" }, table([t("t.date"), t("t.rig"), t("t.tour"), t("t.daywork"), t("t.state"), t("t.fp")], state.data.reports.map(function (r) {
+      var st = r.docstatus === 1 ? ["ok", t("rep.signed")] : r.docstatus === 2 ? ["bad", t("rep.cancelled")] : ["warn", t("rep.draft")];
+      return [r.report_date, r.rig, r.tour, r.total_daywork == null ? t("nc") : r.total_daywork, h("span", { class: "pill " + st[0] }, st[1]), r.fingerprint ? h("code", { class: "fp" }, r.fingerprint) : ""];
+    }))));
+    return h("div", {}, body);
   }
   function pageProposals() {
     return h("div", {}, [h("h1", {}, t("pr.title")), h("p", { class: "sub" }, t("pr.sub")), h("div", { class: "card" }, table([t("t.proposal"), t("t.requester"), t("t.status"), t("t.ai")], state.data.proposals.map(function (p) { return [p.proposal_text, p.requester, p.status, p.ai_drafted ? t("yes") : t("no")]; })))]);
@@ -63,16 +85,17 @@
   function pageSchedule() {
     if (!state.schedule) return h("div", { class: "notice" }, t("sc.missing"));
     var bars = M.ganttBars(state.schedule.rows, state.schedule.months);
-    return h("div", {}, [h("h1", {}, t("sc.title")), h("p", { class: "sub" }, t("sc.sub", state.schedule.first_label, state.schedule.last_label, state.schedule.months)),
+    return h("div", {}, [h("h1", {}, t("sc.title")), h("p", { class: "sub" }, t("sc.sub", M.localizeDates(state.schedule.first_label, state.lang), M.localizeDates(state.schedule.last_label, state.lang), state.schedule.months)),
+      h("div", { class: "notice", style: "background:var(--teal-soft);color:#0b6b60" }, t("sc.note")),
       h("div", { class: "card gantt" }, [
-        h("div", { class: "gaxis" }, [h("span", {}, state.schedule.first_label), h("span", {}, state.schedule.last_label)]),
+        h("div", { class: "gaxis" }, [h("span", {}, M.localizeDates(state.schedule.first_label, state.lang)), h("span", {}, M.localizeDates(state.schedule.last_label, state.lang))]),
         h("div", {}, bars.map(function (b, i) {
-          var track = h("div", { class: "gtrack" }, h("div", { class: "gbar" + (i % 2 ? " alt" : ""), title: b.dates + " (L" + b.line + ")", style: "inset-inline-start:" + b.left + "%;width:" + b.width + "%" }));
-          var label = h("div", { class: "glabel", title: b.label }, [h("strong", {}, b.dates), h("span", { dir: "auto" }, b.label)]);
+          var track = h("div", { class: "gtrack" }, h("div", { class: "gbar" + (i % 2 ? " alt" : ""), title: M.localizeDates(b.dates, state.lang) + " (L" + b.line + ")", style: "inset-inline-start:" + b.left + "%;width:" + b.width + "%" }));
+          var label = h("div", { class: "glabel", title: b.label }, [h("strong", {}, M.localizeDates(b.dates, state.lang)), h("span", { dir: "auto" }, b.label)]);
           return h("div", { class: "grow" }, [label, track]);
         })),
       ]),
-      h("div", { class: "card", style: "margin-top:14px" }, table([t("t.dates"), t("t.work"), t("t.line")], state.schedule.rows.map(function (r) { return [r.dates, r.work, "L" + r.line]; })))]);
+      h("div", { class: "card", style: "margin-top:14px" }, table([t("t.dates"), t("t.work"), t("t.line")], state.schedule.rows.map(function (r) { return [M.localizeDates(r.dates, state.lang), h("span", { dir: "auto" }, r.work), "L" + r.line]; })))]);
   }
 
   function setLang(l) { state.lang = l; try { localStorage.setItem("rig_lang", l); } catch (e) {} applyLang(); render(); }
