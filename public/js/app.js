@@ -74,9 +74,10 @@
     var body = [h("h1", {}, t("rep.title")), h("p", { class: "sub" }, t("rep.sub")),
       h("div", { class: "cards" }, [kpi(t("rep.k.total"), rs.total), kpi(t("rep.k.signed"), rs.signed, "teal"), kpi(t("rep.k.draft"), rs.draft), kpi(t("rep.k.daywork"), rs.total ? rs.daywork : M.NOT_COMPUTED), kpi(t("rep.k.last"), rs.last_date || M.NOT_COMPUTED)])];
     if (!rs.total) { body.push(h("div", { class: "card empty" }, t("rep.none"))); return h("div", {}, body); }
-    body.push(h("div", { class: "card" }, table([t("t.date"), t("t.rig"), t("t.tour"), t("t.daywork"), t("t.state"), t("t.fp")], state.data.reports.map(function (r) {
+    body.push(h("div", { class: "btnrow" }, [h("a", { class: "btn alt", id: "x-csv", style: "text-decoration:none", href: "/api/method/rig_platform.api.export_reports_csv" }, t("ex.csv"))]));
+    body.push(h("div", { class: "card" }, table([t("t.date"), t("t.rig"), t("t.tour"), t("t.daywork"), t("t.state"), t("t.fp"), t("ex.xml")], state.data.reports.map(function (r) {
       var st = r.docstatus === 1 ? ["ok", t("rep.signed")] : r.docstatus === 2 ? ["bad", t("rep.cancelled")] : ["warn", t("rep.draft")];
-      return [r.report_date, r.rig, r.tour, r.total_daywork == null ? t("nc") : r.total_daywork, h("span", { class: "pill " + st[0] }, st[1]), r.fingerprint ? h("code", { class: "fp" }, r.fingerprint) : ""];
+      return [r.report_date, r.rig, r.tour, r.total_daywork == null ? t("nc") : r.total_daywork, h("span", { class: "pill " + st[0] }, st[1]), r.fingerprint ? h("code", { class: "fp" }, r.fingerprint) : "", r.docstatus === 1 ? h("a", { class: "xml-link", href: "/api/method/rig_platform.api.export_ddr_xml?name=" + encodeURIComponent(r.name) }, "XML") : ""];
     }))));
     return h("div", {}, body);
   }
@@ -214,6 +215,7 @@
     var rec = a.data[a.kind], tabs = h("div", { class: "btnrow" }, ["daily", "weekly"].map(function (k) { return h("button", { class: "btn" + (a.kind === k ? "" : " alt"), id: "au-" + k, onclick: function () { a.kind = k; render(); } }, t("au." + k)); }).concat(
       a.data.can_run ? [h("button", { class: "btn", id: "au-run", onclick: runAuto }, t("au.run"))] : [h("span", { class: "sub" }, t("au.can_not"))]));
     var out = head.concat([tabs]);
+    if (a.kind === "weekly") out.push(h("div", { class: "btnrow" }, [h("a", { class: "btn alt", id: "x-pack", style: "text-decoration:none", href: "/api/method/rig_platform.api.weekly_pack_pdf" }, t("ex.pack")), h("span", { class: "sub" }, t("ex.pack_note"))]));
     if (a.runErr) out.push(h("div", { class: "notice" }, t("au.run_err", a.runErr)));
     if (!rec) { out.push(h("div", { class: "card empty" }, t("au.none"))); return h("div", {}, out); }
     var s = rec.summary, sevCls = { high: "bad", medium: "warn", info: "idle" }, roleName = function (r) { return r === "Rig Company Man" ? t("role.cm") : t("role.ap"); };
@@ -272,7 +274,7 @@
   var IMPORT_HEAD = { "Rig": "rig_name,current_status,is_pilot_rig", "Rate Tier": "tier_name,rate", "Code Class": "code,activity_class", "Crew Certificate": "person_name,certificate_kind,certificate_number,expiry_date,rig", "Spare Part": "part_code,part_name,rig,on_hand,reorder_level,unit_cost" };
   function runImport(commit) {
     var body = new URLSearchParams({ doctype: state.imp.dt, text: state.imp.text, commit: commit ? "1" : "0" });
-    fetch("/api/method/rig_platform.api.import_csv", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.csrf_token || "" }, body: body })
+    fetch("/api/method/rig_platform.api.import_csv", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "" }, body: body })
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.exception || ("Server answered " + r.status)); return j; }); })
       .then(function (j) { state.imp.res = j.message; state.imp.msg = null; }).catch(function (e) { state.imp.res = null; state.imp.msg = e.message; }).then(render);
   }
