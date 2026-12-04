@@ -50,16 +50,16 @@
 
   /* Upload every stored photo. A stored/duplicate/locked/rejected answer removes it (nothing more to do); no_report or a network error keeps it. */
   function syncAll(csrf) {
-    var sent = 0, kept = 0;
+    var sent = 0, kept = 0, rejected = [];
     return all().then(function (rows) {
       function step(i) {
-        if (i >= rows.length) return Promise.resolve({ sent: sent, kept: kept });
+        if (i >= rows.length) return Promise.resolve({ sent: sent, kept: kept, rejected: rejected });
         var r = rows[i], fd = new FormData();
         fd.append("client_id", r.client_id); fd.append("slot", r.slot); fd.append("file", r.blob, r.client_id + "-" + r.slot + ".jpg");
         return fetch("/api/method/rig_platform.api.attach_photo", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": csrf || "", Accept: "application/json" }, body: fd })
           .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); })
-          .then(function (j) { if (j.message && j.message.status !== "no_report") { sent++; return remove(r.id); } kept++; })
-          .then(function () { return step(i + 1); }, function () { kept += rows.length - i; return { sent: sent, kept: kept, stopped: true }; });
+          .then(function (j) { if (j.message && j.message.status !== "no_report") { if (j.message.status === "rejected") rejected.push(j.message.reason || "rejected"); else sent++; return remove(r.id); } kept++; })
+          .then(function () { return step(i + 1); }, function () { kept += rows.length - i; return { sent: sent, kept: kept, rejected: rejected, stopped: true }; });
       }
       return step(0);
     });

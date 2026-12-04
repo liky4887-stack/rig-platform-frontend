@@ -140,7 +140,7 @@
       .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); }).then(function (j) { return j.message; });
   }
   function syncNow() {
-    return queue.sync(sendOne).then(function (o) { if (!o.stopped && window.RigPhotos && window.indexedDB) return window.RigPhotos.syncAll(window.rig_csrf).then(function () { return o; }, function () { return o; }); return o; }).then(function (o) { refreshPhotoPending(); if (!o.stopped) { lastSync = new Date().toISOString(); try { localStorage.setItem("rig_last_sync", lastSync); } catch (x) {} } state.tab.msg = o.stopped ? { bad: true, text: t("tb.stopped") } : { text: t("tb.ok", o.stored, o.duplicate, o.conflict) }; render(); });
+    return queue.sync(sendOne).then(function (o) { if (!o.stopped && window.RigPhotos && window.indexedDB) return window.RigPhotos.syncAll(window.rig_csrf).then(function (ps) { o.photo_rejected = ps.rejected || []; return o; }, function () { return o; }); return o; }).then(function (o) { refreshPhotoPending(); if (!o.stopped) { lastSync = new Date().toISOString(); try { localStorage.setItem("rig_last_sync", lastSync); } catch (x) {} } state.tab.msg = o.stopped ? { bad: true, text: t("tb.stopped") } : o.photo_rejected && o.photo_rejected.length ? { bad: true, text: t("tb.photo_rej", o.photo_rejected.map(function (c) { return t("tb.photo_rej." + c) === ("tb.photo_rej." + c) ? c : t("tb.photo_rej." + c); }).join(", ")) } : { text: t("tb.ok", o.stored, o.duplicate, o.conflict) }; render(); });
   }
   function collect() {
     var g = function (id) { var e = document.getElementById(id); return e ? e.value : ""; }, f = state.tab.form;
