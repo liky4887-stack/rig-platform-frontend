@@ -11,7 +11,8 @@
     var e = document.createElement(tag);
     Object.keys(attrs || {}).forEach(function (k) {
       if (k === "class") e.className = attrs[k];
-      else if (k === "onclick") e.addEventListener("click", attrs[k]);
+      else if (/^on/.test(k) && typeof attrs[k] === "function") e.addEventListener(k.slice(2), attrs[k]);
+      else if (k === "selected") e.selected = !!attrs[k];
       else if (k === "disabled") e.disabled = !!attrs[k];
       else e.setAttribute(k, attrs[k]);
     });
@@ -20,7 +21,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true],
+    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true], ["health", true], ["import", true],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -73,9 +74,10 @@
     var body = [h("h1", {}, t("rep.title")), h("p", { class: "sub" }, t("rep.sub")),
       h("div", { class: "cards" }, [kpi(t("rep.k.total"), rs.total), kpi(t("rep.k.signed"), rs.signed, "teal"), kpi(t("rep.k.draft"), rs.draft), kpi(t("rep.k.daywork"), rs.total ? rs.daywork : M.NOT_COMPUTED), kpi(t("rep.k.last"), rs.last_date || M.NOT_COMPUTED)])];
     if (!rs.total) { body.push(h("div", { class: "card empty" }, t("rep.none"))); return h("div", {}, body); }
-    body.push(h("div", { class: "card" }, table([t("t.date"), t("t.rig"), t("t.tour"), t("t.daywork"), t("t.state"), t("t.fp")], state.data.reports.map(function (r) {
+    body.push(h("div", { class: "btnrow" }, [h("a", { class: "btn alt", id: "x-csv", style: "text-decoration:none", href: "/api/method/rig_platform.api.export_reports_csv" }, t("ex.csv"))]));
+    body.push(h("div", { class: "card" }, table([t("t.date"), t("t.rig"), t("t.tour"), t("t.daywork"), t("t.state"), t("t.fp"), t("ex.xml")], state.data.reports.map(function (r) {
       var st = r.docstatus === 1 ? ["ok", t("rep.signed")] : r.docstatus === 2 ? ["bad", t("rep.cancelled")] : ["warn", t("rep.draft")];
-      return [r.report_date, r.rig, r.tour, r.total_daywork == null ? t("nc") : r.total_daywork, h("span", { class: "pill " + st[0] }, st[1]), r.fingerprint ? h("code", { class: "fp" }, r.fingerprint) : ""];
+      return [r.report_date, r.rig, r.tour, r.total_daywork == null ? t("nc") : r.total_daywork, h("span", { class: "pill " + st[0] }, st[1]), r.fingerprint ? h("code", { class: "fp" }, r.fingerprint) : "", r.docstatus === 1 ? h("a", { class: "xml-link", href: "/api/method/rig_platform.api.export_ddr_xml?name=" + encodeURIComponent(r.name) }, "XML") : ""];
     }))));
     return h("div", {}, body);
   }
@@ -116,14 +118,21 @@
   var TOURS = ["Tour 1", "Tour 2", "Tour 3"];
   var storage = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var queue = window.RigOffline.createQueue(storage, "rig_queue");
+  var lastSync = null, draftSaved = null;
+  try { lastSync = localStorage.getItem("rig_last_sync"); draftSaved = JSON.parse(localStorage.getItem("rig_form_draft") || "null"); } catch (e) {}
   state.tab = { form: { rig: "", report_date: "", tour: "Tour 1", tour_start: "", tour_end: "", hours_contractor_dp: "", activities: [{}] }, msg: null, errs: [] };
+  if (draftSaved && draftSaved.activities && draftSaved.activities.length) state.tab.form = draftSaved;
+  document.addEventListener("input", function (e) {
+    if (state.page !== "tablet" || !e.target || !/^(f-|a-)/.test(e.target.id || "")) return;
+    collect(); try { localStorage.setItem("rig_form_draft", JSON.stringify(state.tab.form)); } catch (x) {}
+  });
   function sendOne(r) {
     var body = new URLSearchParams(); Object.keys(r).forEach(function (k) { body.append(k, r[k]); });
     return fetch("/api/method/rig_platform.api.receive_report", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "", Accept: "application/json" }, body: body })
       .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); }).then(function (j) { return j.message; });
   }
   function syncNow() {
-    return queue.sync(sendOne).then(function (o) { state.tab.msg = o.stopped ? { bad: true, text: t("tb.stopped") } : { text: t("tb.ok", o.stored, o.duplicate, o.conflict) }; render(); });
+    return queue.sync(sendOne).then(function (o) { if (!o.stopped) { lastSync = new Date().toISOString(); try { localStorage.setItem("rig_last_sync", lastSync); } catch (x) {} } state.tab.msg = o.stopped ? { bad: true, text: t("tb.stopped") } : { text: t("tb.ok", o.stored, o.duplicate, o.conflict) }; render(); });
   }
   function collect() {
     var g = function (id) { var e = document.getElementById(id); return e ? e.value : ""; }, f = state.tab.form;
@@ -144,13 +153,14 @@
       if (state.tab.errs.length) { render(); return; }
       var id = "tab-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
       queue.add(M.buildReport(f, id)); state.tab.msg = { text: t("tb.saved_local") };
-      f.activities = [{}]; f.tour_start = f.tour_end = f.hours_contractor_dp = ""; render(); syncNow();
+      f.activities = [{}]; f.tour_start = f.tour_end = f.hours_contractor_dp = ""; try { localStorage.removeItem("rig_form_draft"); } catch (x) {} render(); syncNow();
     }
     return h("div", {}, [h("h1", {}, t("tb.title")), h("p", { class: "sub" }, t("tb.sub")), h("div", { class: "card form" }, [].concat(errs, [
       h("div", { class: "grid2" }, [h("label", { class: "fld" }, [h("span", {}, t("tb.rig")), rigSel]), fieldRow(t("tb.date"), "f-date", "date", f.report_date), h("label", { class: "fld" }, [h("span", {}, t("tb.tour")), tourSel]), fieldRow(t("tb.hours"), "f-hours", "number", f.hours_contractor_dp, { min: "0", step: "0.25" }), fieldRow(t("tb.start"), "f-start", "datetime-local", f.tour_start), fieldRow(t("tb.end"), "f-end", "datetime-local", f.tour_end)]),
       h("h3", {}, t("tb.acts"))], acts, [
       h("div", { class: "btnrow" }, [h("button", { class: "btn alt", id: "b-add", onclick: function () { collect(); f.activities.push({}); render(); } }, t("tb.addrow")), h("button", { class: "btn", id: "b-save", onclick: submit }, t("tb.save")), h("button", { class: "btn alt", id: "b-sync", onclick: function () { syncNow(); } }, t("tb.sendnow"))]),
-      h("p", { class: "sub", id: "tb-pending" }, t("tb.pending", queue.pending().length)),
+      h("p", { class: "sub", id: "tb-pending" }, t("tb.pending", queue.pending().length) + " | " + t("tb.lastsync", lastSync ? lastSync.slice(0, 16).replace("T", " ") : t("tb.never"))),
+      h("p", { class: "sub" }, t("tb.autosave")),
       state.tab.msg ? h("div", { class: "notice" + (state.tab.msg.bad ? "" : " okmsg"), id: "tb-msg" }, state.tab.msg.text) : h("span")]))]);
   }
 
@@ -185,7 +195,124 @@
         h("div", { class: "grid2" }, [h("label", { class: "fld" }, [h("span", {}, t("bl.par.ext")), extIn]), h("label", { class: "fld" }, [h("span", {}, t("bl.par.thr")), thrIn])]),
         h("div", { class: "btnrow" }, [h("button", { class: "btn", id: "p-calc", onclick: calc }, t("bl.par.calc"))].concat(tail))])]);
   }
-  function go(p) { if (p === "billing") loadBilling(); state.page = p; render(); }
+
+  state.auto = { data: null, kind: "daily", err: null, runErr: null };
+  function loadAuto() {
+    fetch("/api/method/rig_platform.api.automation_overview", { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
+      .then(function (j) { state.auto.data = j.message; state.auto.err = null; }).catch(function (e) { state.auto.err = e.message; }).then(function () { if (state.page === "automation") render(); });
+  }
+  function runAuto() {
+    var k = state.auto.kind === "daily" ? "Daily" : "Weekly", body = new URLSearchParams(); body.append("kind", k);
+    fetch("/api/method/rig_platform.api.run_rollup", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "", Accept: "application/json" }, body: body })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function () { state.auto.runErr = null; loadAuto(); })
+      .catch(function (e) { state.auto.runErr = e.message; render(); });
+  }
+  function pageAutomation() {
+    var a = state.auto, head = [h("h1", {}, t("au.title")), h("p", { class: "sub" }, t("au.sub")), h("div", { class: "notice okmsg", id: "au-boundary" }, t("au.boundary"))];
+    if (a.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", a.err))));
+    if (!a.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var rec = a.data[a.kind], tabs = h("div", { class: "btnrow" }, ["daily", "weekly"].map(function (k) { return h("button", { class: "btn" + (a.kind === k ? "" : " alt"), id: "au-" + k, onclick: function () { a.kind = k; render(); } }, t("au." + k)); }).concat(
+      a.data.can_run ? [h("button", { class: "btn", id: "au-run", onclick: runAuto }, t("au.run"))] : [h("span", { class: "sub" }, t("au.can_not"))]));
+    var out = head.concat([tabs]);
+    if (a.kind === "weekly") out.push(h("div", { class: "btnrow" }, [h("a", { class: "btn alt", id: "x-pack", style: "text-decoration:none", href: "/api/method/rig_platform.api.weekly_pack_pdf" }, t("ex.pack")), h("span", { class: "sub" }, t("ex.pack_note"))]));
+    if (a.runErr) out.push(h("div", { class: "notice" }, t("au.run_err", a.runErr)));
+    if (!rec) { out.push(h("div", { class: "card empty" }, t("au.none"))); return h("div", {}, out); }
+    var s = rec.summary, sevCls = { high: "bad", medium: "warn", info: "idle" }, roleName = function (r) { return r === "Rig Company Man" ? t("role.cm") : t("role.ap"); };
+    var count = function (code) { var x = s.alerts.filter(function (y) { return y.code === code; })[0]; return x ? x.count : 0; };
+    out.push(h("p", { class: "sub" }, t("au.period", s.period_start, s.period_end) + " | " + t("au.gen", String(rec.generated_on).slice(0, 16))));
+    out.push(h("div", { class: "cards" }, [kpi(t("au.k.alerts"), s.alerts.length, s.alerts.length ? "coral" : "teal"), kpi(t("au.k.missing"), s.missing_reports.length), kpi(t("au.k.drafts"), s.unsigned_drafts.length), kpi(t("au.k.overdue"), s.overdue_items.length), kpi(t("au.k.pending"), s.proposals_pending)]));
+    out.push(h("div", { class: "card form" }, [h("h3", {}, t("au.alerts"))].concat(s.alerts.length ? s.alerts.map(function (x) {
+      return h("div", { class: "alertrow" }, [h("span", { class: "pill " + sevCls[x.severity] }, t("sev." + x.severity)), h("span", { dir: "auto" }, t("alert." + x.code)), h("span", { class: "num" }, x.count), h("span", { class: "sub" }, t("au.to", x.roles.map(roleName).join("، ")))]);
+    }) : [h("div", { class: "empty" }, t("au.noalerts"))])));
+    var hrs = Object.keys(s.hours_per_rig).map(function (k) { return [k, h("span", { class: "num" }, s.hours_per_rig[k])]; });
+    var mix = Object.keys(s.status_mix).map(function (k) { return [k === "none" ? t("none") : t("st." + k), h("span", { class: "num" }, s.status_mix[k])]; });
+    var miss = s.missing_reports.slice(0, 12).map(function (m) { return [m.rig, h("span", { class: "num" }, m.date), h("span", { class: "num" }, m.tour)]; });
+    var aging = Object.keys(s.draft_aging).map(function (k) { return [h("span", { class: "num" }, k), h("span", { class: "num" }, s.draft_aging[k])]; });
+    var over = s.overdue_items.slice(0, 8).map(function (i) { return [i.id, h("span", { dir: "auto" }, i.title), h("span", { class: "num" }, i.due)]; });
+    var b = s.billing;
+    out.push(h("div", { class: "grid2 wide" }, [
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.hours")), hrs.length ? table([t("t.rig"), t("bl.t.hours")], hrs) : h("div", { class: "empty" }, t("au.nohours"))]),
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.mix")), table([t("t.status"), "#"], mix)]),
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.missing")), miss.length ? table([t("t.rig"), t("t.date"), t("t.tour")], miss) : h("div", { class: "empty" }, t("au.noalerts")), s.missing_reports.length > 12 ? h("p", { class: "sub" }, t("au.more", s.missing_reports.length - 12)) : ""]),
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.aging")), table([t("t.date"), "#"], aging), h("h3", { style: "margin-top:14px" }, t("au.h.bill")), h("p", { class: "sub" }, t("au.bill_line", b.total_hours === null ? t("nc") : b.total_hours, b.total_amount === null ? t("nc") : b.total_amount))]),
+    ]));
+    out.push(h("div", { class: "card form", style: "margin-top:14px" }, [h("h3", {}, t("au.h.overdue")), over.length ? table([t("t.id"), t("t.title"), t("t.due")], over) : h("div", { class: "empty" }, t("au.noalerts")), s.overdue_items.length > 8 ? h("p", { class: "sub" }, t("au.more", s.overdue_items.length - 8)) : "", h("p", { class: "sub" }, t("au.tracker"))]));
+    return h("div", {}, out);
+  }
+
+  state.kpi = { data: null, err: null }; state.ops = { data: null, err: null }; state.health = { data: null, err: null }; state.imp = { dt: "Rig", text: "", res: null, msg: null, can: false };
+  function getJson(method, key) {
+    fetch("/api/method/rig_platform.api." + method, { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
+      .then(function (j) { state[key].data = j.message; state[key].err = null; }).catch(function (e) { state[key].err = e.message; }).then(function () { render(); });
+  }
+  function deskLink(path, label) { return h("a", { class: "btn alt", href: "/app/" + path, style: "display:inline-block;text-decoration:none" }, label); }
+  function pct(v) { return v === null || v === undefined ? t("nc") : h("span", { class: "num" }, v + "%"); }
+  function pageKpi() {
+    var k = state.kpi, head = [h("h1", {}, t("kpi.title")), h("p", { class: "sub" }, t("kpi.sub"))];
+    if (k.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", k.err))));
+    if (!k.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var f = k.data.fleet;
+    if (!k.data.mapped_codes) head.push(h("div", { class: "notice" }, t("kpi.nomap")));
+    else if (f.unmapped) head.push(h("div", { class: "notice" }, t("kpi.partial")));
+    var rows = Object.keys(k.data.rigs).map(function (r) { var x = k.data.rigs[r]; return [r, pct(x.utilisation_pct), pct(x.npt_pct), h("span", { class: "num" }, x.Productive), h("span", { class: "num" }, x.Standby), h("span", { class: "num" }, x.Down), h("span", { class: "num" }, x.Other), h("span", { class: "num" }, x.unmapped), h("span", { class: "num" }, x.logged_hours)]; });
+    return h("div", {}, head.concat([h("div", { class: "cards" }, [kpi(t("kpi.k.util"), f.utilisation_pct === null ? M.NOT_COMPUTED : f.utilisation_pct + "%", "teal"), kpi(t("kpi.k.npt"), f.npt_pct === null ? M.NOT_COMPUTED : f.npt_pct + "%", "coral"), kpi(t("kpi.k.logged"), f.logged_hours), kpi(t("kpi.k.unmapped"), f.unmapped)]),
+      h("div", { class: "card" }, rows.length ? table([t("t.rig"), t("kpi.t.util"), t("kpi.t.npt"), t("kpi.t.prod"), t("kpi.t.standby"), t("kpi.t.down"), t("kpi.t.other"), t("kpi.t.unmapped"), t("bl.t.hours")], rows) : h("div", { class: "empty" }, t("empty"))),
+      h("div", { class: "btnrow" }, [deskLink("code-class", t("kpi.desk"))])]));
+  }
+  var STP = { ok: "ok", valid: "ok", soon: "warn", expiring: "warn", due: "bad", expired: "bad", unknown: "idle" };
+  function stPill(s, low) { return h("span", { class: "pill " + (low ? "bad" : STP[s] || "idle") }, t("op." + (low ? "low" : s === "ok" ? "okk" : s))); }
+  function pageHealth() {
+    var o = state.health, head = [h("h1", {}, t("hl.title")), h("p", { class: "sub" }, t("hl.sub"))];
+    if (o.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", o.err))));
+    if (!o.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var rows = o.data.checks.map(function (c) { return [t("hl.c." + c.code), c.value === null || c.value === undefined ? t("nc") : h("span", { class: "num" }, c.value), h("span", { class: "pill " + (c.status === "ok" ? "ok" : c.status === "bad" ? "bad" : "warn") }, t("hl.s." + c.status))]; });
+    return h("div", {}, head.concat([h("p", { class: "sub" }, t("op.asof", o.data.as_of)), h("div", { class: "card form" }, [table([t("hl.t.check"), t("hl.t.value"), t("t.state")], rows), h("p", { class: "sub" }, t("hl.note"))])]));
+  }
+  var IMPORT_TYPES = ["Rig", "Rate Tier", "Code Class", "Crew Certificate", "Spare Part"];
+  var IMPORT_HEAD = { "Rig": "rig_name,current_status,is_pilot_rig", "Rate Tier": "tier_name,rate", "Code Class": "code,activity_class", "Crew Certificate": "person_name,certificate_kind,certificate_number,expiry_date,rig", "Spare Part": "part_code,part_name,rig,on_hand,reorder_level,unit_cost" };
+  function runImport(commit) {
+    var body = new URLSearchParams({ doctype: state.imp.dt, text: state.imp.text, commit: commit ? "1" : "0" });
+    fetch("/api/method/rig_platform.api.import_csv", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "" }, body: body })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.exception || ("Server answered " + r.status)); return j; }); })
+      .then(function (j) { state.imp.res = j.message; state.imp.msg = null; }).catch(function (e) { state.imp.res = null; state.imp.msg = e.message; }).then(render);
+  }
+  function pageImport() {
+    var im = state.imp, head = [h("h1", {}, t("im.title")), h("p", { class: "sub" }, t("im.sub"))];
+    var sel = h("select", { onchange: function (e) { im.dt = e.target.value; im.res = null; render(); } }, IMPORT_TYPES.map(function (x) { return h("option", { value: x, selected: x === im.dt }, x); }));
+    var ta = h("textarea", { rows: 8, dir: "ltr", style: "width:100%;font-family:monospace", placeholder: IMPORT_HEAD[im.dt], oninput: function (e) { im.text = e.target.value; } }, im.text);
+    var res = im.res, out = [];
+    if (im.msg) out.push(h("div", { class: "notice" }, t("load_err", im.msg)));
+    if (res) {
+      if (res.errors.length) out.push(table([t("im.t.line"), t("im.t.field"), t("im.t.problem")], res.errors.map(function (e) { return [e.line, e.field || "", t("im.e." + e.code)]; })));
+      else out.push(h("div", { class: "notice ok" }, res.inserted ? t("im.done", res.inserted) : t("im.valid", res.count)));
+    }
+    return h("div", {}, head.concat([h("div", { class: "card form" }, [h("label", {}, t("im.type")), sel, h("p", { class: "sub", dir: "ltr" }, t("im.cols") + " " + IMPORT_HEAD[im.dt]), ta,
+      h("div", { class: "btnrow" }, [h("button", { class: "btn alt", onclick: function () { runImport(false); } }, t("im.check")), h("button", { class: "btn", disabled: !(res && !res.errors.length && !res.inserted), onclick: function () { runImport(true); } }, t("im.commit"))]), ].concat(out))]));
+  }
+  function pageOperations() {
+    var o = state.ops, head = [h("h1", {}, t("op.title")), h("p", { class: "sub" }, t("op.sub"))];
+    if (o.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", o.err))));
+    if (!o.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var d = o.data, sec = function (title, tbl, path) { return h("div", { class: "card form", style: "margin-bottom:14px" }, [h("h3", {}, title), tbl, h("div", { class: "btnrow" }, [deskLink(path, t("op.desk"))])]); };
+    var n = function (v) { return h("span", { class: "num" }, v === null || v === undefined ? t("nc") : v); };
+    var sp = d.spares.map(function (x) { return [x.part_code, x.part_name || "", x.rig || "", n(x.on_hand), n(x.reorder_level), n(x.value), stPill(x.low ? "" : "ok", x.low)]; });
+    var mt = d.maintenance.map(function (x) { return [x.rig, x.equipment, n(x.hours_since), n(x.interval_hours), n(x.pct === null ? null : x.pct + "%"), stPill(x.status)]; });
+    var ce = d.certs.map(function (x) { return [x.person_name, x.certificate_kind, h("span", { class: "num" }, x.expiry_date), n(x.days_left), stPill(x.status)]; });
+    var empty = h("div", { class: "empty" }, t("op.empty"));
+    var hs = d.hse, hseRows = Object.keys(hs.by_kind).map(function (k) { return [k, n(hs.by_kind[k])]; });
+    var rep = d.repeat_failures.map(function (x) { return [x.rig, x.equipment, n(x.count)]; });
+    var rc = Object.keys(d.repair_costs).map(function (k) { var x = d.repair_costs[k]; return [k, n(x.repairs), n(x.cost || null), n(x.without_cost), n(x.downtime_hours)]; });
+    return h("div", {}, head.concat([h("p", { class: "sub" }, t("op.asof", d.as_of)),
+      sec(t("op.h.spares"), sp.length ? table([t("op.t.part"), t("t.title"), t("t.rig"), t("op.t.onhand"), t("op.t.level"), t("op.t.value"), t("t.state")], sp) : empty, "spare-part"),
+      sec(t("op.h.maint"), mt.length ? table([t("t.rig"), t("op.t.equip"), t("op.t.hours"), t("op.t.interval"), "%", t("t.state")], mt) : empty, "maintenance-rule"),
+      sec(t("op.h.hse"), h("div", {}, [h("div", { class: "cards" }, [kpi(t("op.hse.total"), hs.total), kpi(t("op.hse.lost"), hs.lost_days), kpi(t("op.hse.since"), hs.days_since_lost_time === null ? t("op.hse.norec") : hs.days_since_lost_time), kpi(t("op.hse.open"), hs.open, hs.open ? "coral" : "")]), table([t("op.hse_kind"), t("op.t.count")], hseRows), h("p", { class: "sub" }, t("op.hse_note"))]), "hse-incident"),
+      sec(t("op.h.repeat"), rep.length ? table([t("t.rig"), t("op.t.equip"), t("op.t.count")], rep) : h("div", { class: "empty" }, t("op.repeat_none")), "repair-log"),
+      sec(t("op.h.repairs"), rc.length ? table([t("t.rig"), t("op.t.repairs"), t("op.t.cost"), t("op.t.nocost"), t("op.t.down")], rc) : empty, "repair-log"),
+      sec(t("op.h.certs"), ce.length ? table([t("op.t.person"), t("op.t.cert"), t("op.t.expiry"), t("op.t.left"), t("t.state")], ce) : empty, "crew-certificate")]));
+  }
+  function go(p) { if (p === "kpi") getJson("npt_summary", "kpi"); if (p === "health") getJson("system_health", "health"); if (p === "operations") getJson("operations_overview", "ops"); if (p === "automation") loadAuto(); if (p === "billing") loadBilling(); state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
     var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.map(function (p) {
@@ -193,12 +320,12 @@
       return h("button", { class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
     }))]);
     var view, gated = { overview: 1, proposals: 1, reports: 1 };
-    if (state.error && state.page !== "billing" && state.page !== "tablet") view = h("div", { class: "notice" }, t("load_err", state.error));
+    if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations" && state.page !== "health" && state.page !== "import") view = h("div", { class: "notice" }, t("load_err", state.error));
     else if (gated[state.page] && !ready) view = h("div", {}, [h("div", { class: "notice" }, t("gate.notice")), h("button", { class: "btn", onclick: function () { go("flow"); } }, t("gate.go"))]);
     else if (state.page === "fleet" && !state.data) view = h("div", { class: "notice" }, t("load_err", state.error || "-"));
     else if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
-    else if (!state.data && ["schedule", "decisions", "billing", "tablet"].indexOf(state.page) < 0) view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling }[state.page] || pageFlow)();
+    else if (!state.data && ["schedule", "decisions", "billing", "tablet", "automation", "kpi", "operations", "health", "import"].indexOf(state.page) < 0) view = pageFlow();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling, automation: pageAutomation, kpi: pageKpi, operations: pageOperations, health: pageHealth, import: pageImport }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }
@@ -210,7 +337,8 @@
       .catch(function (e) { state.error = e.message; })
       .then(function () { return fetch("/assets/rig_platform/data/schedule.json").then(function (r) { return r.json(); }).then(function (s) { state.schedule = s; }).catch(function () {}); })
       .then(function () { return fetch("/assets/rig_platform/data/items.json").then(function (r) { return r.json(); }).then(function (s) { state.items = s; }).catch(function () {}); })
-      .then(function () { if (M.isReady(state.data)) state.page = "overview"; render(); });
+      .then(function () { return fetch("/api/method/rig_platform.api.my_home", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { state.home = j.message.home; }).catch(function () {}); })
+      .then(function () { if (M.isReady(state.data)) state.page = state.home || "overview"; if (state.page === "tablet" || state.page === "decisions") go(state.page); render(); });
   }
   applyLang();
   render();
