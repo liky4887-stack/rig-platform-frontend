@@ -64,7 +64,14 @@
     if (!state.schedule) return h("div", { class: "notice" }, t("sc.missing"));
     var bars = M.ganttBars(state.schedule.rows, state.schedule.months);
     return h("div", {}, [h("h1", {}, t("sc.title")), h("p", { class: "sub" }, t("sc.sub", state.schedule.first_label, state.schedule.last_label, state.schedule.months)),
-      h("div", { class: "card gantt" }, bars.map(function (b, i) { var e = h("div", { class: "grow" }, h("div", { class: "gbar" + (i % 2 ? " alt" : ""), title: b.dates + ": " + b.label + " (L" + b.line + ")", style: "inset-inline-start:" + b.left + "%;width:" + b.width + "%" }, b.dates)); return e; })),
+      h("div", { class: "card gantt" }, [
+        h("div", { class: "gaxis" }, [h("span", {}, state.schedule.first_label), h("span", {}, state.schedule.last_label)]),
+        h("div", {}, bars.map(function (b, i) {
+          var track = h("div", { class: "gtrack" }, h("div", { class: "gbar" + (i % 2 ? " alt" : ""), title: b.dates + " (L" + b.line + ")", style: "inset-inline-start:" + b.left + "%;width:" + b.width + "%" }));
+          var label = h("div", { class: "glabel", title: b.label }, [h("strong", {}, b.dates), h("span", { dir: "auto" }, b.label)]);
+          return h("div", { class: "grow" }, [label, track]);
+        })),
+      ]),
       h("div", { class: "card", style: "margin-top:14px" }, table([t("t.dates"), t("t.work"), t("t.line")], state.schedule.rows.map(function (r) { return [r.dates, r.work, "L" + r.line]; })))]);
   }
 
