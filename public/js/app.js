@@ -21,7 +21,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true], ["health", true], ["import", true],
+    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true], ["health", true], ["import", true], ["documents", true],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -241,7 +241,7 @@
     return h("div", {}, out);
   }
 
-  state.kpi = { data: null, err: null }; state.ops = { data: null, err: null }; state.health = { data: null, err: null }; state.imp = { dt: "Rig", text: "", res: null, msg: null, can: false };
+  state.kpi = { data: null, err: null }; state.ops = { data: null, err: null }; state.health = { data: null, err: null }; state.docs = { data: null, err: null }; state.wit = { text: "", res: null, msg: null }; state.imp = { dt: "Rig", text: "", res: null, msg: null, can: false };
   function getJson(method, key) {
     fetch("/api/method/rig_platform.api." + method, { credentials: "same-origin" })
       .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
@@ -278,6 +278,31 @@
       .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.exception || ("Server answered " + r.status)); return j; }); })
       .then(function (j) { state.imp.res = j.message; state.imp.msg = null; }).catch(function (e) { state.imp.res = null; state.imp.msg = e.message; }).then(render);
   }
+  var DOCST = { valid: "ok", expiring: "warn", expired: "bad", no_expiry: "idle" };
+  function pageDocuments() {
+    var o = state.docs, head = [h("h1", {}, t("dc.title")), h("p", { class: "sub" }, t(state.clientOnly ? "dc.sub_client" : "dc.sub"))];
+    if (o.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", o.err))));
+    if (!o.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var rows = o.data.rows.map(function (x) { return [x.title, x.doc_kind, h("span", { class: "num" }, x.revision), x.valid_until ? h("span", { class: "num" }, x.valid_until) : t("dc.noexp"), h("span", { class: "pill " + DOCST[x.status] }, t("dc.s." + x.status)), x.file ? h("a", { href: x.file }, t("dc.open")) : ""]; });
+    return h("div", {}, head.concat([h("p", { class: "sub" }, t("op.asof", o.data.as_of)), h("div", { class: "card form" }, [table([t("dc.t.title"), t("dc.t.kind"), t("dc.t.rev"), t("dc.t.valid"), t("t.state"), t("dc.t.file")], rows)].concat(state.clientOnly ? [] : [h("div", { class: "btnrow" }, [deskLink("controlled-document", t("op.desk"))])]))]));
+  }
+  function runWitsml() {
+    var body = new URLSearchParams({ text: state.wit.text });
+    fetch("/api/method/rig_platform.api.witsml_preview", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "" }, body: body })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.exception || ("Server answered " + r.status)); return j; }); })
+      .then(function (j) { state.wit.res = j.message; state.wit.msg = null; }).catch(function (e) { state.wit.res = null; state.wit.msg = e.message; }).then(render);
+  }
+  function witsmlCard() {
+    var w = state.wit, out = [];
+    if (w.msg) out.push(h("div", { class: "notice" }, t("load_err", w.msg)));
+    if (w.res && !w.res.ok) out.push(h("div", { class: "notice" }, t("wi.e." + w.res.error)));
+    if (w.res && w.res.ok) w.res.logs.forEach(function (l) {
+      out.push(h("p", { class: "sub" }, t("wi.log", l.name || "-", l.rows)));
+      out.push(table([t("wi.t.curve"), t("wi.t.unit"), t("wi.t.count"), t("wi.t.min"), t("wi.t.max"), t("wi.t.last")], l.curves.map(function (c) { var n = function (v) { return h("span", { class: "num" }, v === null ? t("nc") : v); }; return [h("span", { dir: "ltr" }, c.mnemonic), c.unit, n(c.count), n(c.min), n(c.max), n(c.last)]; })));
+    });
+    var ta = h("textarea", { rows: 6, dir: "ltr", id: "wi-text", style: "width:100%;font-family:monospace", placeholder: "<logs><log>...</log></logs>", oninput: function (e) { w.text = e.target.value; } }, w.text);
+    return h("div", { class: "card form", style: "margin-top:14px" }, [h("h3", {}, t("wi.title")), h("p", { class: "sub" }, t("wi.sub")), ta, h("div", { class: "btnrow" }, [h("button", { class: "btn alt", id: "wi-run", onclick: runWitsml }, t("wi.run"))])].concat(out));
+  }
   function pageImport() {
     var im = state.imp, head = [h("h1", {}, t("im.title")), h("p", { class: "sub" }, t("im.sub"))];
     var sel = h("select", { onchange: function (e) { im.dt = e.target.value; im.res = null; render(); } }, IMPORT_TYPES.map(function (x) { return h("option", { value: x, selected: x === im.dt }, x); }));
@@ -289,7 +314,7 @@
       else out.push(h("div", { class: "notice ok" }, res.inserted ? t("im.done", res.inserted) : t("im.valid", res.count)));
     }
     return h("div", {}, head.concat([h("div", { class: "card form" }, [h("label", {}, t("im.type")), sel, h("p", { class: "sub", dir: "ltr" }, t("im.cols") + " " + IMPORT_HEAD[im.dt]), ta,
-      h("div", { class: "btnrow" }, [h("button", { class: "btn alt", onclick: function () { runImport(false); } }, t("im.check")), h("button", { class: "btn", disabled: !(res && !res.errors.length && !res.inserted), onclick: function () { runImport(true); } }, t("im.commit"))]), ].concat(out))]));
+      h("div", { class: "btnrow" }, [h("button", { class: "btn alt", onclick: function () { runImport(false); } }, t("im.check")), h("button", { class: "btn", disabled: !(res && !res.errors.length && !res.inserted), onclick: function () { runImport(true); } }, t("im.commit"))]), ].concat(out)), witsmlCard()]));
   }
   function pageOperations() {
     var o = state.ops, head = [h("h1", {}, t("op.title")), h("p", { class: "sub" }, t("op.sub"))];
@@ -312,20 +337,20 @@
       sec(t("op.h.repairs"), rc.length ? table([t("t.rig"), t("op.t.repairs"), t("op.t.cost"), t("op.t.nocost"), t("op.t.down")], rc) : empty, "repair-log"),
       sec(t("op.h.certs"), ce.length ? table([t("op.t.person"), t("op.t.cert"), t("op.t.expiry"), t("op.t.left"), t("t.state")], ce) : empty, "crew-certificate")]));
   }
-  function go(p) { if (p === "kpi") getJson("npt_summary", "kpi"); if (p === "health") getJson("system_health", "health"); if (p === "operations") getJson("operations_overview", "ops"); if (p === "automation") loadAuto(); if (p === "billing") loadBilling(); state.page = p; render(); }
+  function go(p) { if (p === "kpi") getJson("npt_summary", "kpi"); if (p === "health") getJson("system_health", "health"); if (p === "documents") getJson("documents_overview", "docs"); if (p === "operations") getJson("operations_overview", "ops"); if (p === "automation") loadAuto(); if (p === "billing") loadBilling(); state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
-    var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.map(function (p) {
+    var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.filter(function (p) { return !state.clientOnly || p[0] === "documents"; }).map(function (p) {
       var enabled = p[1] === true || (p[1] === "ready" && ready);
       return h("button", { class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
     }))]);
     var view, gated = { overview: 1, proposals: 1, reports: 1 };
-    if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations" && state.page !== "health" && state.page !== "import") view = h("div", { class: "notice" }, t("load_err", state.error));
+    if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations" && state.page !== "health" && state.page !== "import" && state.page !== "documents") view = h("div", { class: "notice" }, t("load_err", state.error));
     else if (gated[state.page] && !ready) view = h("div", {}, [h("div", { class: "notice" }, t("gate.notice")), h("button", { class: "btn", onclick: function () { go("flow"); } }, t("gate.go"))]);
     else if (state.page === "fleet" && !state.data) view = h("div", { class: "notice" }, t("load_err", state.error || "-"));
     else if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
-    else if (!state.data && ["schedule", "decisions", "billing", "tablet", "automation", "kpi", "operations", "health", "import"].indexOf(state.page) < 0) view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling, automation: pageAutomation, kpi: pageKpi, operations: pageOperations, health: pageHealth, import: pageImport }[state.page] || pageFlow)();
+    else if (!state.data && ["schedule", "decisions", "billing", "tablet", "automation", "kpi", "operations", "health", "import", "documents"].indexOf(state.page) < 0) view = pageFlow();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling, automation: pageAutomation, kpi: pageKpi, operations: pageOperations, health: pageHealth, import: pageImport, documents: pageDocuments }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }
@@ -337,8 +362,8 @@
       .catch(function (e) { state.error = e.message; })
       .then(function () { return fetch("/assets/rig_platform/data/schedule.json").then(function (r) { return r.json(); }).then(function (s) { state.schedule = s; }).catch(function () {}); })
       .then(function () { return fetch("/assets/rig_platform/data/items.json").then(function (r) { return r.json(); }).then(function (s) { state.items = s; }).catch(function () {}); })
-      .then(function () { return fetch("/api/method/rig_platform.api.my_home", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { state.home = j.message.home; }).catch(function () {}); })
-      .then(function () { if (M.isReady(state.data)) state.page = state.home || "overview"; if (state.page === "tablet" || state.page === "decisions") go(state.page); render(); });
+      .then(function () { return fetch("/api/method/rig_platform.api.my_home", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { state.home = j.message.home; state.clientOnly = !!j.message.client_only; }).catch(function () {}); })
+      .then(function () { if (state.clientOnly) state.page = "documents"; else if (M.isReady(state.data)) state.page = state.home || "overview"; if (state.page === "tablet" || state.page === "decisions" || state.page === "documents") go(state.page); render(); });
   }
   applyLang();
   render();
