@@ -20,7 +20,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", "ready"], ["fleet", "ready"], ["reports", "ready"], ["proposals", "ready"], ["schedule", true], ["decisions", true], ["billing", false],
+    ["flow", true], ["overview", "ready"], ["fleet", "ready"], ["reports", "ready"], ["proposals", "ready"], ["schedule", true], ["decisions", true], ["tablet", "ready"], ["billing", false],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -112,6 +112,47 @@
       h("div", { class: "cards" }, [kpi(t("dec.k.overdue"), c.overdue, "coral"), kpi(t("dec.k.soon"), c.soon), kpi(t("dec.k.later"), c.later + c.none), kpi(t("dec.k.closed"), c.closed, "teal")]),
       h("div", { class: "card" }, table([t("t.id"), t("t.kind"), t("t.title"), t("t.who"), t("t.due"), t("t.state"), t("t.rstatus"), t("t.line")], rows))]);
   }
+
+  var TOURS = ["Tour 1", "Tour 2", "Tour 3"];
+  var storage = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  var queue = window.RigOffline.createQueue(storage, "rig_queue");
+  state.tab = { form: { rig: "", report_date: "", tour: "Tour 1", tour_start: "", tour_end: "", hours_contractor_dp: "", activities: [{}] }, msg: null, errs: [] };
+  function sendOne(r) {
+    var body = new URLSearchParams(); Object.keys(r).forEach(function (k) { body.append(k, r[k]); });
+    return fetch("/api/method/rig_platform.api.receive_report", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "", Accept: "application/json" }, body: body })
+      .then(function (res) { if (!res.ok) throw new Error("HTTP " + res.status); return res.json(); }).then(function (j) { return j.message; });
+  }
+  function syncNow() {
+    return queue.sync(sendOne).then(function (o) { state.tab.msg = o.stopped ? { bad: true, text: t("tb.stopped") } : { text: t("tb.ok", o.stored, o.duplicate, o.conflict) }; render(); });
+  }
+  function collect() {
+    var g = function (id) { var e = document.getElementById(id); return e ? e.value : ""; }, f = state.tab.form;
+    f.rig = g("f-rig"); f.report_date = g("f-date"); f.tour = g("f-tour") || f.tour; f.tour_start = g("f-start"); f.tour_end = g("f-end"); f.hours_contractor_dp = g("f-hours");
+    f.activities = f.activities.map(function (_, i) { return { start_time: g("a-start-" + i), end_time: g("a-end-" + i), operation_code: g("a-code-" + i), remarks: g("a-rem-" + i) }; });
+  }
+  function fieldRow(label, id, type, val, extra) { return h("label", { class: "fld" }, [h("span", {}, label), h("input", Object.assign({ id: id, type: type, value: val || "" }, extra || {}))]); }
+  function pageTablet() {
+    var f = state.tab.form, rigs = (state.data && state.data.rigs) || [];
+    var rigSel = h("select", { id: "f-rig" }, [h("option", { value: "" }, "")].concat(rigs.map(function (r) { var o = h("option", { value: r.name }, r.rig_name || r.name); if (r.name === f.rig) o.selected = true; return o; })));
+    var tourSel = h("select", { id: "f-tour" }, TOURS.map(function (x) { var o = h("option", { value: x }, x); if (x === f.tour) o.selected = true; return o; }));
+    var acts = f.activities.map(function (a, i) {
+      return h("div", { class: "actrow" }, [fieldRow(t("tb.a.start"), "a-start-" + i, "datetime-local", a.start_time), fieldRow(t("tb.a.end"), "a-end-" + i, "datetime-local", a.end_time), fieldRow(t("tb.a.code"), "a-code-" + i, "number", a.operation_code, { min: "1", step: "1" }), fieldRow(t("tb.a.rem"), "a-rem-" + i, "text", a.remarks)]);
+    });
+    var errs = state.tab.errs.map(function (k) { var p = k.split(":"); return h("div", { class: "notice" }, t("tb.err." + p[0], p[1] === undefined ? "" : String(Number(p[1]) + 1))); });
+    function submit() {
+      collect(); state.tab.errs = M.validateForm(f); state.tab.msg = null;
+      if (state.tab.errs.length) { render(); return; }
+      var id = "tab-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+      queue.add(M.buildReport(f, id)); state.tab.msg = { text: t("tb.saved_local") };
+      f.activities = [{}]; f.tour_start = f.tour_end = f.hours_contractor_dp = ""; render(); syncNow();
+    }
+    return h("div", {}, [h("h1", {}, t("tb.title")), h("p", { class: "sub" }, t("tb.sub")), h("div", { class: "card form" }, [].concat(errs, [
+      h("div", { class: "grid2" }, [h("label", { class: "fld" }, [h("span", {}, t("tb.rig")), rigSel]), fieldRow(t("tb.date"), "f-date", "date", f.report_date), h("label", { class: "fld" }, [h("span", {}, t("tb.tour")), tourSel]), fieldRow(t("tb.hours"), "f-hours", "number", f.hours_contractor_dp, { min: "0", step: "0.25" }), fieldRow(t("tb.start"), "f-start", "datetime-local", f.tour_start), fieldRow(t("tb.end"), "f-end", "datetime-local", f.tour_end)]),
+      h("h3", {}, t("tb.acts"))], acts, [
+      h("div", { class: "btnrow" }, [h("button", { class: "btn alt", id: "b-add", onclick: function () { collect(); f.activities.push({}); render(); } }, t("tb.addrow")), h("button", { class: "btn", id: "b-save", onclick: submit }, t("tb.save")), h("button", { class: "btn alt", id: "b-sync", onclick: function () { syncNow(); } }, t("tb.sendnow"))]),
+      h("p", { class: "sub", id: "tb-pending" }, t("tb.pending", queue.pending().length)),
+      state.tab.msg ? h("div", { class: "notice" + (state.tab.msg.bad ? "" : " okmsg"), id: "tb-msg" }, state.tab.msg.text) : h("span")]))]);
+  }
   function go(p) { state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
@@ -122,7 +163,7 @@
     var view;
     if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
     else if (!state.data && state.page !== "schedule" && state.page !== "decisions") view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions }[state.page] || pageFlow)();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }

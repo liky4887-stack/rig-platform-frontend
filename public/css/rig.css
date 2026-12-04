@@ -46,3 +46,6 @@ code.fp { background:var(--bg); border:1px solid var(--line); border-radius:8px;
 .kpi .v.sm { font-size:20px; direction:ltr; unicode-bidi:isolate; text-align:start; }
 .num { white-space:nowrap; direction:ltr; unicode-bidi:isolate; display:inline-block; }
 .pill { white-space:nowrap; }
+.form { padding:18px; } .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; } .actrow { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:10px; }
+.fld { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); } .fld input,.fld select { font:inherit; font-size:16px; padding:10px; border:1px solid var(--line); border-radius:10px; background:#fff; color:inherit; min-height:44px; }
+.btnrow { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; } .btn.alt { background:var(--teal); } .notice.okmsg { background:var(--teal-soft); color:var(--teal); }

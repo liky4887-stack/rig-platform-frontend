@@ -130,5 +130,33 @@
     return out;
   }
 
-  return { dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
+
+  /* Tablet form. dt() turns a datetime-local value into the Frappe format. Errors are keys, the UI translates them. */
+  function dt(v) { return v ? v.replace("T", " ") + (v.length === 16 ? ":00" : "") : ""; }
+  function validateForm(f) {
+    var e = [];
+    if (!f.rig) e.push("rig");
+    if (!f.report_date) e.push("date");
+    if (!f.tour) e.push("tour");
+    if (!f.tour_start || !f.tour_end) e.push("tour_time");
+    else if (dt(f.tour_end) <= dt(f.tour_start)) e.push("tour_order");
+    (f.activities || []).forEach(function (a, i) {
+      if (!a.start_time && !a.end_time && !a.operation_code && !a.remarks) return; // empty row, skipped
+      if (!a.start_time || !a.end_time || a.operation_code === "" || a.operation_code === undefined) e.push("act_incomplete:" + i);
+      else if (dt(a.end_time) <= dt(a.start_time)) e.push("act_order:" + i);
+    });
+    return e;
+  }
+  function buildReport(f, clientId) {
+    var acts = (f.activities || []).filter(function (a) { return a.start_time || a.end_time || a.operation_code || a.remarks; }).map(function (a) {
+      var o = { start_time: dt(a.start_time), end_time: dt(a.end_time), operation_code: parseInt(a.operation_code, 10) };
+      if (a.remarks) o.remarks = a.remarks;
+      return o;
+    });
+    var fields = { tour_start: dt(f.tour_start), tour_end: dt(f.tour_end), activities: acts };
+    if (f.hours_contractor_dp !== "" && f.hours_contractor_dp !== undefined) fields.hours_contractor_dp = parseFloat(f.hours_contractor_dp);
+    return { client_id: clientId, rig: f.rig, report_date: f.report_date, tour: f.tour, fields: JSON.stringify(fields) };
+  }
+
+  return { validateForm: validateForm, buildReport: buildReport, dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
 });

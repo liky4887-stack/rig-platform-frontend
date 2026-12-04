@@ -140,3 +140,20 @@ test("item counts add up to the number of items", () => {
 test("every item has a review line and an id", () => {
   items.items.forEach((i) => { assert.ok(i.id && i.line > 0, JSON.stringify(i)); });
 });
+
+test("tablet form: validation keys and the built report", () => {
+  const M = require(require("path").join(__dirname, "..", "..", "apps", "rig_platform", "rig_platform", "public", "js", "model.js"));
+  const ok = { rig: "DEMO-1", report_date: "2027-05-02", tour: "Tour 1", tour_start: "2027-05-02T00:00", tour_end: "2027-05-02T12:00", hours_contractor_dp: "6", activities: [{ start_time: "2027-05-02T00:00", end_time: "2027-05-02T06:00", operation_code: "2" }, {}] };
+  assert.deepStrictEqual(M.validateForm(ok), []);
+  const r = M.buildReport(ok, "tab-1");
+  assert.strictEqual(r.client_id, "tab-1");
+  const f = JSON.parse(r.fields);
+  assert.strictEqual(f.tour_start, "2027-05-02 00:00:00");
+  assert.strictEqual(f.activities.length, 1);
+  assert.strictEqual(f.activities[0].operation_code, 2);
+  assert.strictEqual(f.hours_contractor_dp, 6);
+  assert.deepStrictEqual(M.validateForm({ activities: [] }), ["rig", "date", "tour", "tour_time"]);
+  assert.deepStrictEqual(M.validateForm({ ...ok, tour_end: "2027-05-01T12:00" }), ["tour_order"]);
+  assert.deepStrictEqual(M.validateForm({ ...ok, activities: [{ start_time: "2027-05-02T01:00" }] }), ["act_incomplete:0"]);
+  assert.deepStrictEqual(M.validateForm({ ...ok, activities: [{ start_time: "2027-05-02T05:00", end_time: "2027-05-02T01:00", operation_code: "2" }] }), ["act_order:0"]);
+});
