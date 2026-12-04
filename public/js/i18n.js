@@ -1,0 +1,61 @@
+/* Arabic is the default language, English is the switch. Own wording. Stored data values stay English; only display is translated. */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.RigI18n = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  var DEFAULT = "ar";
+  var DIR = { ar: "rtl", en: "ltr" };
+  var S = {
+    ar: {
+      brand_a: "منصة", brand_b: "الحفارات",
+      "page.flow": "خطوات الإعداد", "page.overview": "نظرة عامة", "page.fleet": "الأسطول", "page.reports": "التقارير اليومية",
+      "page.proposals": "مقترحات المساعد", "page.schedule": "الجدول الزمني", "page.decisions": "القرارات (غير موصول)", "page.billing": "الفوترة (R2، لم تُبنَ)",
+      "flow.title": "الإعداد", "flow.sub": "اتصل، حمّل الحفارات، تحقق، ثم تُفتح النظرة العامة.", "flow.open": "افتح النظرة العامة",
+      "step.connect": "الاتصال", "step.rigs": "تحميل الحفارات", "step.verify": "التحقق", "step.ready": "جاهز",
+      "d.no_data": "لا توجد بيانات من الخادم", "d.signed_in": "مسجّل الدخول باسم {0}", "d.rigs_in": "{0} من {1} حفارة في النظام", "d.waiting": "بانتظار الاتصال",
+      "d.needs_all": "يحتاج كل الحفارات ({0})", "d.problems": "{0} مشكلة", "d.all_pass": "كل الفحوص ناجحة", "d.unlocked": "النظرة العامة مفتوحة", "d.not_ready": "غير جاهز",
+      "p.status": "الحفارة {0}: الحالة '{1}' ليست من الحالات المسموحة", "p.fp": "التقرير {0}: مُرسل بدون بصمة من 12 حرفًا على الأقل",
+      "ov.title": "نظرة عامة", "ov.sub": "أرقام يعيدها النظام فقط. أي رقم غيرها يظهر «لم يُحسب».", "ov.fleet": "الأسطول",
+      "k.rigs": "الحفارات المحمّلة", "k.operating": "قيد التشغيل", "k.preparing": "قيد التجهيز", "k.idle": "متوقفة", "k.signed": "تقارير موقّعة", "k.pending": "مقترحات معلّقة",
+      "nc": "لم يُحسب", "of": "من",
+      "fleet.title": "الأسطول", "fleet.sub": "الحالات: قيد التشغيل أو قيد التجهيز أو متوقفة.", "t.rig": "الحفارة", "t.status": "الحالة", "t.pilot": "حفارة تجريبية",
+      "rep.title": "التقارير اليومية", "rep.sub": "التقارير الموقّعة تحمل بصمة.", "t.date": "التاريخ", "t.tour": "الوردية", "t.daywork": "ساعات العمل", "t.state": "الحالة", "t.fp": "البصمة",
+      "rep.signed": "موقّع", "rep.cancelled": "ملغى", "rep.draft": "مسودة",
+      "pr.title": "مقترحات المساعد", "pr.sub": "المساعد يقترح والناس يعتمدون. لا أحد يعتمد مقترحه بنفسه.", "t.proposal": "المقترح", "t.requester": "مقدّم الطلب", "t.ai": "صياغة آلية",
+      "sc.title": "الجدول الزمني", "sc.sub": "من المراجعة: {0} إلى {1} (الشهر 1 إلى {2}). أرقام الأسطر في ملف المراجعة.", "sc.missing": "بيانات الجدول غير محمّلة", "t.dates": "التواريخ", "t.work": "العمل", "t.line": "سطر المراجعة",
+      "yes": "نعم", "no": "لا", "none": "بدون", "empty": "لا توجد سجلات بعد", "load_err": "تعذر تحميل البيانات: {0}", "loading": "جارٍ التحميل", "lang": "English",
+      "st.Operating": "قيد التشغيل", "st.Being prepared": "قيد التجهيز", "st.Idle": "متوقفة",
+    },
+    en: {
+      brand_a: "Rig", brand_b: "platform",
+      "page.flow": "Setup flow", "page.overview": "Overview", "page.fleet": "Fleet", "page.reports": "Daily reports",
+      "page.proposals": "Copilot proposals", "page.schedule": "Schedule", "page.decisions": "Decisions (not connected)", "page.billing": "Billing (R2, not built)",
+      "flow.title": "Setup", "flow.sub": "Connect, load the rigs, verify, then the overview opens.", "flow.open": "Open overview",
+      "step.connect": "Connect", "step.rigs": "Load rigs", "step.verify": "Verify", "step.ready": "Ready",
+      "d.no_data": "No data from the server", "d.signed_in": "Signed in as {0}", "d.rigs_in": "{0} of {1} rigs in the system", "d.waiting": "Waiting for Connect",
+      "d.needs_all": "Needs all {0} rigs", "d.problems": "{0} problem(s)", "d.all_pass": "All checks pass", "d.unlocked": "Overview unlocked", "d.not_ready": "Not ready",
+      "p.status": "Rig {0}: status '{1}' is not an allowed status", "p.fp": "Report {0}: submitted without a fingerprint of at least 12 characters",
+      "ov.title": "Overview", "ov.sub": "Only numbers the system returns. Anything else says not computed.", "ov.fleet": "Fleet",
+      "k.rigs": "Rigs loaded", "k.operating": "Operating", "k.preparing": "Being prepared", "k.idle": "Idle", "k.signed": "Signed reports", "k.pending": "Proposals pending",
+      "nc": "not computed", "of": "of",
+      "fleet.title": "Fleet", "fleet.sub": "Statuses are Operating, Being prepared or Idle.", "t.rig": "Rig", "t.status": "Status", "t.pilot": "Pilot rig",
+      "rep.title": "Daily reports", "rep.sub": "Signed reports carry a fingerprint.", "t.date": "Date", "t.tour": "Tour", "t.daywork": "Daywork h", "t.state": "State", "t.fp": "Fingerprint",
+      "rep.signed": "Signed", "rep.cancelled": "Cancelled", "rep.draft": "Draft",
+      "pr.title": "Copilot proposals", "pr.sub": "The copilot proposes, people approve. Nobody approves their own.", "t.proposal": "Proposal", "t.requester": "Requester", "t.ai": "AI drafted",
+      "sc.title": "Schedule", "sc.sub": "From the review: {0} to {1} (month 1 to {2}). Source lines are in the review file.", "sc.missing": "Schedule data not loaded", "t.dates": "Dates", "t.work": "Work", "t.line": "Review line",
+      "yes": "Yes", "no": "No", "none": "none", "empty": "No records yet", "load_err": "Could not load data: {0}", "loading": "Loading", "lang": "العربية",
+      "st.Operating": "Operating", "st.Being prepared": "Being prepared", "st.Idle": "Idle",
+    },
+  };
+
+  function t(lang, key) {
+    var args = Array.prototype.slice.call(arguments, 2);
+    var table = S[lang] || S[DEFAULT];
+    var s = table[key];
+    if (s === undefined) s = S.en[key];
+    if (s === undefined) return key;
+    return s.replace(/\{(\d+)\}/g, function (_, i) { return args[+i] === undefined ? "" : String(args[+i]); });
+  }
+  function other(lang) { return lang === "ar" ? "en" : "ar"; }
+  return { DEFAULT: DEFAULT, DIR: DIR, S: S, t: t, other: other };
+});
