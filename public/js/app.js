@@ -3,7 +3,7 @@
   var M = window.RigModel, I = window.RigI18n;
   var saved = null;
   try { saved = localStorage.getItem("rig_lang"); } catch (e) {}
-  var state = { page: "flow", data: null, schedule: null, error: null, lang: saved === "en" || saved === "ar" ? saved : I.DEFAULT };
+  var state = { page: "flow", data: null, schedule: null, items: null, error: null, lang: saved === "en" || saved === "ar" ? saved : I.DEFAULT };
   function t() { return I.t.apply(null, [state.lang].concat([].slice.call(arguments))); }
   function applyLang() { document.documentElement.lang = state.lang; document.documentElement.dir = I.DIR[state.lang]; }
 
@@ -20,7 +20,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", "ready"], ["fleet", "ready"], ["reports", "ready"], ["proposals", "ready"], ["schedule", true], ["decisions", false], ["billing", false],
+    ["flow", true], ["overview", "ready"], ["fleet", "ready"], ["reports", "ready"], ["proposals", "ready"], ["schedule", true], ["decisions", true], ["billing", false],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -99,6 +99,19 @@
   }
 
   function setLang(l) { state.lang = l; try { localStorage.setItem("rig_lang", l); } catch (e) {} applyLang(); render(); }
+  function pageDecisions() {
+    if (!state.items) return h("div", { class: "notice" }, t("dec.missing"));
+    var today = new Date();
+    var c = M.itemCounts(state.items.items, today);
+    var cls = { overdue: "bad", soon: "warn", later: "idle", none: "idle", closed: "ok" };
+    var rows = state.items.items.slice().sort(function (x, y) { return (x.due || "9999") < (y.due || "9999") ? -1 : 1; }).map(function (it) {
+      var ds = M.dueState(it, today);
+      return [it.id, t("kind." + it.kind), h("span", { dir: "auto" }, it.title), h("span", { dir: "auto" }, it.who), h("span", { class: "num" }, it.due || ""), h("span", { class: "pill " + cls[ds] }, t("due." + ds)), h("span", { dir: "auto" }, it.status), "L" + it.line];
+    });
+    return h("div", {}, [h("h1", {}, t("dec.title")), h("p", { class: "sub" }, t("dec.sub", state.items.review_date)),
+      h("div", { class: "cards" }, [kpi(t("dec.k.overdue"), c.overdue, "coral"), kpi(t("dec.k.soon"), c.soon), kpi(t("dec.k.later"), c.later + c.none), kpi(t("dec.k.closed"), c.closed, "teal")]),
+      h("div", { class: "card" }, table([t("t.id"), t("t.kind"), t("t.title"), t("t.who"), t("t.due"), t("t.state"), t("t.rstatus"), t("t.line")], rows))]);
+  }
   function go(p) { state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
@@ -108,8 +121,8 @@
     }))]);
     var view;
     if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
-    else if (!state.data && state.page !== "schedule") view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule }[state.page] || pageFlow)();
+    else if (!state.data && state.page !== "schedule" && state.page !== "decisions") view = pageFlow();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }
@@ -120,6 +133,7 @@
       .then(function (j) { state.data = j.message; })
       .catch(function (e) { state.error = e.message; })
       .then(function () { return fetch("/assets/rig_platform/data/schedule.json").then(function (r) { return r.json(); }).then(function (s) { state.schedule = s; }).catch(function () {}); })
+      .then(function () { return fetch("/assets/rig_platform/data/items.json").then(function (r) { return r.json(); }).then(function (s) { state.items = s; }).catch(function () {}); })
       .then(function () { if (M.isReady(state.data)) state.page = "overview"; render(); });
   }
   applyLang();

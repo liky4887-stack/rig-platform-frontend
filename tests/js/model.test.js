@@ -115,3 +115,28 @@ test("plan position is null when the schedule has no numeric kickoff", () => {
   assert.strictEqual(M.planPosition({ rows: [], months: 37 }, new Date()), null);
   assert.strictEqual(M.planPosition(null, new Date()), null);
 });
+
+const items = require(path.join(P, "data", "items.json"));
+
+test("items file has 17 decisions, 10 actions and 6 approvals", () => {
+  const n = (k) => items.items.filter((i) => i.kind === k).length;
+  assert.deepStrictEqual([n("decision"), n("action"), n("approval")], [17, 10, 6]);
+});
+
+test("due state: overdue, soon, later, none, closed", () => {
+  const today = new Date(2026, 11, 4);
+  assert.strictEqual(M.dueState({ status: "Open", due: "2026-12-01" }, today), "overdue");
+  assert.strictEqual(M.dueState({ status: "Open", due: "2026-12-11" }, today), "soon");
+  assert.strictEqual(M.dueState({ status: "Open", due: "2026-12-12" }, today), "later");
+  assert.strictEqual(M.dueState({ status: "Open", due: null }, today), "none");
+  assert.strictEqual(M.dueState({ status: "Approved", due: "2026-01-01" }, today), "closed");
+});
+
+test("item counts add up to the number of items", () => {
+  const c = M.itemCounts(items.items, new Date(2026, 11, 4));
+  assert.strictEqual(Object.values(c).reduce((a, b) => a + b, 0), items.items.length);
+});
+
+test("every item has a review line and an id", () => {
+  items.items.forEach((i) => { assert.ok(i.id && i.line > 0, JSON.stringify(i)); });
+});

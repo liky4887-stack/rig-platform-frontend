@@ -114,5 +114,21 @@
     return { month: month, before_kickoff: month < 1, finished: month > schedule.months, next: next };
   }
 
-  return { localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
+  /* Due state of a review item against a date: overdue, soon (within 7 days), later, none. Closed statuses never count as overdue. */
+  var CLOSED = ["Approved", "Done", "Closed", "Deferred on purpose"];
+  function dueState(item, today) {
+    if (CLOSED.indexOf(item.status) >= 0) return "closed";
+    if (!item.due) return "none";
+    var d = new Date(item.due + "T00:00:00");
+    var t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    var days = Math.round((d - t0) / 86400000);
+    return days < 0 ? "overdue" : days <= 7 ? "soon" : "later";
+  }
+  function itemCounts(items, today) {
+    var out = { overdue: 0, soon: 0, later: 0, none: 0, closed: 0 };
+    items.forEach(function (i) { out[dueState(i, today)]++; });
+    return out;
+  }
+
+  return { dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
 });
