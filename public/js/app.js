@@ -356,13 +356,17 @@
   }
 
   function load() {
-    fetch("/api/method/rig_platform.api.overview", { credentials: "same-origin" })
-      .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
-      .then(function (j) { state.data = j.message; })
-      .catch(function (e) { state.error = e.message; })
-      .then(function () { return fetch("/assets/rig_platform/data/schedule.json").then(function (r) { return r.json(); }).then(function (s) { state.schedule = s; }).catch(function () {}); })
-      .then(function () { return fetch("/assets/rig_platform/data/items.json").then(function (r) { return r.json(); }).then(function (s) { state.items = s; }).catch(function () {}); })
-      .then(function () { return fetch("/api/method/rig_platform.api.my_home", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { state.home = j.message.home; state.clientOnly = !!j.message.client_only; }).catch(function () {}); })
+    // who am I first: a client-only user must never call the internal overview (it would answer 403)
+    fetch("/api/method/rig_platform.api.my_home", { credentials: "same-origin" }).then(function (r) { return r.json(); }).then(function (j) { state.home = j.message.home; state.clientOnly = !!j.message.client_only; }).catch(function () {})
+      .then(function () {
+        if (state.clientOnly) return null;
+        return fetch("/api/method/rig_platform.api.overview", { credentials: "same-origin" })
+          .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
+          .then(function (j) { state.data = j.message; })
+          .catch(function (e) { state.error = e.message; })
+          .then(function () { return fetch("/assets/rig_platform/data/schedule.json").then(function (r) { return r.json(); }).then(function (s) { state.schedule = s; }).catch(function () {}); })
+          .then(function () { return fetch("/assets/rig_platform/data/items.json").then(function (r) { return r.json(); }).then(function (s) { state.items = s; }).catch(function () {}); });
+      })
       .then(function () { if (state.clientOnly) state.page = "documents"; else if (M.isReady(state.data)) state.page = state.home || "overview"; if (state.page === "tablet" || state.page === "decisions" || state.page === "documents") go(state.page); render(); });
   }
   applyLang();
