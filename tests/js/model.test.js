@@ -157,3 +157,12 @@ test("tablet form: validation keys and the built report", () => {
   assert.deepStrictEqual(M.validateForm({ ...ok, activities: [{ start_time: "2027-05-02T01:00" }] }), ["act_incomplete:0"]);
   assert.deepStrictEqual(M.validateForm({ ...ok, activities: [{ start_time: "2027-05-02T05:00", end_time: "2027-05-02T01:00", operation_code: "2" }] }), ["act_order:0"]);
 });
+
+test("parallel run: no verdict without a threshold or an external amount", () => {
+  assert.deepStrictEqual(M.parallelDiff(1050, 1000, 5), { pct: 5, within: true });
+  assert.deepStrictEqual(M.parallelDiff(1100, 1000, 5), { pct: 10, within: false });
+  assert.deepStrictEqual(M.parallelDiff(900, 1000, ""), { pct: -10, within: null });
+  assert.deepStrictEqual(M.parallelDiff(null, 1000, 5), { pct: null, within: null });
+  assert.deepStrictEqual(M.parallelDiff(1000, "", 5), { pct: null, within: null });
+  assert.deepStrictEqual(M.parallelDiff(1000, 0, 5), { pct: null, within: null });
+});

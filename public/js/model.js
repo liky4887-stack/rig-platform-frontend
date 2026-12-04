@@ -158,5 +158,15 @@
     return { client_id: clientId, rig: f.rig, report_date: f.report_date, tour: f.tour, fields: JSON.stringify(fields) };
   }
 
-  return { validateForm: validateForm, buildReport: buildReport, dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
+  /* Parallel run (review L127): system amount against the amount from the current process. The threshold is D10, OPEN, so the user enters it;
+     with no threshold or no external amount there is no verdict. Returns null fields rather than a guess. */
+  function parallelDiff(system, external, thresholdPct) {
+    var num = function (v) { return v === "" || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v); };
+    system = num(system); external = num(external); thresholdPct = num(thresholdPct);
+    if (system === null || external === null || external === 0) return { pct: null, within: null };
+    var pct = Math.round(((system - external) / external) * 10000) / 100;
+    return { pct: pct, within: thresholdPct === null ? null : Math.abs(pct) <= thresholdPct };
+  }
+
+  return { parallelDiff: parallelDiff, validateForm: validateForm, buildReport: buildReport, dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
 });
