@@ -20,7 +20,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true],
+    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -185,7 +185,89 @@
         h("div", { class: "grid2" }, [h("label", { class: "fld" }, [h("span", {}, t("bl.par.ext")), extIn]), h("label", { class: "fld" }, [h("span", {}, t("bl.par.thr")), thrIn])]),
         h("div", { class: "btnrow" }, [h("button", { class: "btn", id: "p-calc", onclick: calc }, t("bl.par.calc"))].concat(tail))])]);
   }
-  function go(p) { if (p === "billing") loadBilling(); state.page = p; render(); }
+
+  state.auto = { data: null, kind: "daily", err: null, runErr: null };
+  function loadAuto() {
+    fetch("/api/method/rig_platform.api.automation_overview", { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
+      .then(function (j) { state.auto.data = j.message; state.auto.err = null; }).catch(function (e) { state.auto.err = e.message; }).then(function () { if (state.page === "automation") render(); });
+  }
+  function runAuto() {
+    var k = state.auto.kind === "daily" ? "Daily" : "Weekly", body = new URLSearchParams(); body.append("kind", k);
+    fetch("/api/method/rig_platform.api.run_rollup", { method: "POST", credentials: "same-origin", headers: { "X-Frappe-CSRF-Token": window.rig_csrf || "", Accept: "application/json" }, body: body })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function () { state.auto.runErr = null; loadAuto(); })
+      .catch(function (e) { state.auto.runErr = e.message; render(); });
+  }
+  function pageAutomation() {
+    var a = state.auto, head = [h("h1", {}, t("au.title")), h("p", { class: "sub" }, t("au.sub")), h("div", { class: "notice okmsg", id: "au-boundary" }, t("au.boundary"))];
+    if (a.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", a.err))));
+    if (!a.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var rec = a.data[a.kind], tabs = h("div", { class: "btnrow" }, ["daily", "weekly"].map(function (k) { return h("button", { class: "btn" + (a.kind === k ? "" : " alt"), id: "au-" + k, onclick: function () { a.kind = k; render(); } }, t("au." + k)); }).concat(
+      a.data.can_run ? [h("button", { class: "btn", id: "au-run", onclick: runAuto }, t("au.run"))] : [h("span", { class: "sub" }, t("au.can_not"))]));
+    var out = head.concat([tabs]);
+    if (a.runErr) out.push(h("div", { class: "notice" }, t("au.run_err", a.runErr)));
+    if (!rec) { out.push(h("div", { class: "card empty" }, t("au.none"))); return h("div", {}, out); }
+    var s = rec.summary, sevCls = { high: "bad", medium: "warn", info: "idle" }, roleName = function (r) { return r === "Rig Company Man" ? t("role.cm") : t("role.ap"); };
+    var count = function (code) { var x = s.alerts.filter(function (y) { return y.code === code; })[0]; return x ? x.count : 0; };
+    out.push(h("p", { class: "sub" }, t("au.period", s.period_start, s.period_end) + " | " + t("au.gen", String(rec.generated_on).slice(0, 16))));
+    out.push(h("div", { class: "cards" }, [kpi(t("au.k.alerts"), s.alerts.length, s.alerts.length ? "coral" : "teal"), kpi(t("au.k.missing"), s.missing_reports.length), kpi(t("au.k.drafts"), s.unsigned_drafts.length), kpi(t("au.k.overdue"), s.overdue_items.length), kpi(t("au.k.pending"), s.proposals_pending)]));
+    out.push(h("div", { class: "card form" }, [h("h3", {}, t("au.alerts"))].concat(s.alerts.length ? s.alerts.map(function (x) {
+      return h("div", { class: "alertrow" }, [h("span", { class: "pill " + sevCls[x.severity] }, t("sev." + x.severity)), h("span", { dir: "auto" }, t("alert." + x.code)), h("span", { class: "num" }, x.count), h("span", { class: "sub" }, t("au.to", x.roles.map(roleName).join("، ")))]);
+    }) : [h("div", { class: "empty" }, t("au.noalerts"))])));
+    var hrs = Object.keys(s.hours_per_rig).map(function (k) { return [k, h("span", { class: "num" }, s.hours_per_rig[k])]; });
+    var mix = Object.keys(s.status_mix).map(function (k) { return [k === "none" ? t("none") : t("st." + k), h("span", { class: "num" }, s.status_mix[k])]; });
+    var miss = s.missing_reports.slice(0, 12).map(function (m) { return [m.rig, h("span", { class: "num" }, m.date), h("span", { class: "num" }, m.tour)]; });
+    var aging = Object.keys(s.draft_aging).map(function (k) { return [h("span", { class: "num" }, k), h("span", { class: "num" }, s.draft_aging[k])]; });
+    var over = s.overdue_items.slice(0, 8).map(function (i) { return [i.id, h("span", { dir: "auto" }, i.title), h("span", { class: "num" }, i.due)]; });
+    var b = s.billing;
+    out.push(h("div", { class: "grid2 wide" }, [
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.hours")), hrs.length ? table([t("t.rig"), t("bl.t.hours")], hrs) : h("div", { class: "empty" }, t("au.nohours"))]),
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.mix")), table([t("t.status"), "#"], mix)]),
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.missing")), miss.length ? table([t("t.rig"), t("t.date"), t("t.tour")], miss) : h("div", { class: "empty" }, t("au.noalerts")), s.missing_reports.length > 12 ? h("p", { class: "sub" }, t("au.more", s.missing_reports.length - 12)) : ""]),
+      h("div", { class: "card form" }, [h("h3", {}, t("au.h.aging")), table([t("t.date"), "#"], aging), h("h3", { style: "margin-top:14px" }, t("au.h.bill")), h("p", { class: "sub" }, t("au.bill_line", b.total_hours === null ? t("nc") : b.total_hours, b.total_amount === null ? t("nc") : b.total_amount))]),
+    ]));
+    out.push(h("div", { class: "card form", style: "margin-top:14px" }, [h("h3", {}, t("au.h.overdue")), over.length ? table([t("t.id"), t("t.title"), t("t.due")], over) : h("div", { class: "empty" }, t("au.noalerts")), s.overdue_items.length > 8 ? h("p", { class: "sub" }, t("au.more", s.overdue_items.length - 8)) : "", h("p", { class: "sub" }, t("au.tracker"))]));
+    return h("div", {}, out);
+  }
+
+  state.kpi = { data: null, err: null }; state.ops = { data: null, err: null };
+  function getJson(method, key) {
+    fetch("/api/method/rig_platform.api." + method, { credentials: "same-origin" })
+      .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
+      .then(function (j) { state[key].data = j.message; state[key].err = null; }).catch(function (e) { state[key].err = e.message; }).then(function () { render(); });
+  }
+  function deskLink(path, label) { return h("a", { class: "btn alt", href: "/app/" + path, style: "display:inline-block;text-decoration:none" }, label); }
+  function pct(v) { return v === null || v === undefined ? t("nc") : h("span", { class: "num" }, v + "%"); }
+  function pageKpi() {
+    var k = state.kpi, head = [h("h1", {}, t("kpi.title")), h("p", { class: "sub" }, t("kpi.sub"))];
+    if (k.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", k.err))));
+    if (!k.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var f = k.data.fleet;
+    if (!k.data.mapped_codes) head.push(h("div", { class: "notice" }, t("kpi.nomap")));
+    else if (f.unmapped) head.push(h("div", { class: "notice" }, t("kpi.partial")));
+    var rows = Object.keys(k.data.rigs).map(function (r) { var x = k.data.rigs[r]; return [r, pct(x.utilisation_pct), pct(x.npt_pct), h("span", { class: "num" }, x.Productive), h("span", { class: "num" }, x.Standby), h("span", { class: "num" }, x.Down), h("span", { class: "num" }, x.Other), h("span", { class: "num" }, x.unmapped), h("span", { class: "num" }, x.logged_hours)]; });
+    return h("div", {}, head.concat([h("div", { class: "cards" }, [kpi(t("kpi.k.util"), f.utilisation_pct === null ? M.NOT_COMPUTED : f.utilisation_pct + "%", "teal"), kpi(t("kpi.k.npt"), f.npt_pct === null ? M.NOT_COMPUTED : f.npt_pct + "%", "coral"), kpi(t("kpi.k.logged"), f.logged_hours), kpi(t("kpi.k.unmapped"), f.unmapped)]),
+      h("div", { class: "card" }, rows.length ? table([t("t.rig"), t("kpi.t.util"), t("kpi.t.npt"), t("kpi.t.prod"), t("kpi.t.standby"), t("kpi.t.down"), t("kpi.t.other"), t("kpi.t.unmapped"), t("bl.t.hours")], rows) : h("div", { class: "empty" }, t("empty"))),
+      h("div", { class: "btnrow" }, [deskLink("code-class", t("kpi.desk"))])]));
+  }
+  var STP = { ok: "ok", valid: "ok", soon: "warn", expiring: "warn", due: "bad", expired: "bad", unknown: "idle" };
+  function stPill(s, low) { return h("span", { class: "pill " + (low ? "bad" : STP[s] || "idle") }, t("op." + (low ? "low" : s === "ok" ? "okk" : s))); }
+  function pageOperations() {
+    var o = state.ops, head = [h("h1", {}, t("op.title")), h("p", { class: "sub" }, t("op.sub"))];
+    if (o.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", o.err))));
+    if (!o.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var d = o.data, sec = function (title, tbl, path) { return h("div", { class: "card form", style: "margin-bottom:14px" }, [h("h3", {}, title), tbl, h("div", { class: "btnrow" }, [deskLink(path, t("op.desk"))])]); };
+    var n = function (v) { return h("span", { class: "num" }, v === null || v === undefined ? t("nc") : v); };
+    var sp = d.spares.map(function (x) { return [x.part_code, x.part_name || "", x.rig || "", n(x.on_hand), n(x.reorder_level), n(x.value), stPill(x.low ? "" : "ok", x.low)]; });
+    var mt = d.maintenance.map(function (x) { return [x.rig, x.equipment, n(x.hours_since), n(x.interval_hours), n(x.pct === null ? null : x.pct + "%"), stPill(x.status)]; });
+    var ce = d.certs.map(function (x) { return [x.person_name, x.certificate_kind, h("span", { class: "num" }, x.expiry_date), n(x.days_left), stPill(x.status)]; });
+    var empty = h("div", { class: "empty" }, t("op.empty"));
+    return h("div", {}, head.concat([h("p", { class: "sub" }, t("op.asof", d.as_of)),
+      sec(t("op.h.spares"), sp.length ? table([t("op.t.part"), t("t.title"), t("t.rig"), t("op.t.onhand"), t("op.t.level"), t("op.t.value"), t("t.state")], sp) : empty, "spare-part"),
+      sec(t("op.h.maint"), mt.length ? table([t("t.rig"), t("op.t.equip"), t("op.t.hours"), t("op.t.interval"), "%", t("t.state")], mt) : empty, "maintenance-rule"),
+      sec(t("op.h.certs"), ce.length ? table([t("op.t.person"), t("op.t.cert"), t("op.t.expiry"), t("op.t.left"), t("t.state")], ce) : empty, "crew-certificate")]));
+  }
+  function go(p) { if (p === "kpi") getJson("npt_summary", "kpi"); if (p === "operations") getJson("operations_overview", "ops"); if (p === "automation") loadAuto(); if (p === "billing") loadBilling(); state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
     var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.map(function (p) {
@@ -193,12 +275,12 @@
       return h("button", { class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
     }))]);
     var view, gated = { overview: 1, proposals: 1, reports: 1 };
-    if (state.error && state.page !== "billing" && state.page !== "tablet") view = h("div", { class: "notice" }, t("load_err", state.error));
+    if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations") view = h("div", { class: "notice" }, t("load_err", state.error));
     else if (gated[state.page] && !ready) view = h("div", {}, [h("div", { class: "notice" }, t("gate.notice")), h("button", { class: "btn", onclick: function () { go("flow"); } }, t("gate.go"))]);
     else if (state.page === "fleet" && !state.data) view = h("div", { class: "notice" }, t("load_err", state.error || "-"));
     else if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
-    else if (!state.data && ["schedule", "decisions", "billing", "tablet"].indexOf(state.page) < 0) view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling }[state.page] || pageFlow)();
+    else if (!state.data && ["schedule", "decisions", "billing", "tablet", "automation", "kpi", "operations"].indexOf(state.page) < 0) view = pageFlow();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling, automation: pageAutomation, kpi: pageKpi, operations: pageOperations }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }
