@@ -168,5 +168,36 @@
     return { pct: pct, within: thresholdPct === null ? null : Math.abs(pct) <= thresholdPct };
   }
 
-  return { parallelDiff: parallelDiff, validateForm: validateForm, buildReport: buildReport, dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass };
+  /* Standalone rigs dashboard (owner's sketch 2026-12-03): group the flat API rows per rig.
+     Branch order is fixed by the sketch: equipment (books, parts, pms), crew (on board, off rig),
+     then location, status, type, MR history. Rows with an empty rig stay out of every rig node. */
+  function rigsTree(data) {
+    var out = [];
+    if (!data || !Array.isArray(data.rigs)) return out;
+    var by = function (list) {
+      var m = {};
+      (list || []).forEach(function (x) { if (x.rig) (m[x.rig] = m[x.rig] || []).push(x); });
+      return m;
+    };
+    var books = by(data.books), parts = by(data.parts), pms = by(data.pms), repairs = by(data.repairs);
+    var crewOn = {}, crewOff = {};
+    (data.crew || []).forEach(function (c) {
+      var m = c.status === "On board" ? crewOn : crewOff;
+      if (c.rig) (m[c.rig] = m[c.rig] || []).push(c);
+    });
+    data.rigs.forEach(function (r) {
+      out.push({
+        rig: r,
+        books: books[r.name] || [],
+        parts: parts[r.name] || [],
+        pms: pms[r.name] || [],
+        crew_on: crewOn[r.name] || [],
+        crew_off: crewOff[r.name] || [],
+        repairs: repairs[r.name] || [],
+      });
+    });
+    return out;
+  }
+
+  return { parallelDiff: parallelDiff, validateForm: validateForm, buildReport: buildReport, dueState: dueState, itemCounts: itemCounts, localizeDates: localizeDates, fleetShares: fleetShares, reportSummary: reportSummary, planPosition: planPosition, STATUSES: STATUSES, NOT_COMPUTED: NOT_COMPUTED, kpis: kpis, problems: problems, flowSteps: flowSteps, isReady: isReady, ganttBars: ganttBars, statusClass: statusClass, rigsTree: rigsTree };
 });

@@ -68,6 +68,10 @@
       "sc.title": "الجدول الزمني", "sc.sub": "من المراجعة: {0} إلى {1} (الشهر 1 إلى {2}). أرقام الأسطر في ملف المراجعة.", "sc.missing": "بيانات الجدول غير محمّلة", "t.dates": "التواريخ", "t.work": "العمل", "t.line": "سطر المراجعة",
       "yes": "نعم", "no": "لا", "none": "بدون", "empty": "لا توجد سجلات بعد", "load_err": "تعذر تحميل البيانات: {0}", "loading": "جارٍ التحميل", "lang": "English",
       "st.Operating": "قيد التشغيل", "st.Being prepared": "قيد التجهيز", "st.Idle": "متوقفة",
+      "page.rigs": "شجرة الحفارات", "rt.title": "لوحة الحفارات", "rt.sub": "من رسمة المالك المؤرخة 2026-12-03: معدات (كتب، قطع، صيانة وقائية)، طاقم (على المتن، خارج الحفار)، ثم الموقع والحالة والنوع وسجل الصيانة والإصلاح.",
+      "rt.root": "الحفارات", "rt.b.equipment": "المعدات", "rt.b.crew": "الطاقم",
+      "rt.l.books": "الكتب", "rt.l.parts": "القطع", "rt.l.pms": "الصيانة الوقائية", "rt.l.onboard": "على متن الحفار", "rt.l.offrig": "خارج الحفار", "rt.l.location": "الموقع", "rt.l.status": "الحالة", "rt.l.type": "النوع", "rt.l.mr": "سجل الصيانة والإصلاح",
+      "rt.t.name": "الاسم", "rt.t.position": "المسمى", "rt.t.last": "آخر صيانة",
     },
     en: {
       brand_a: "Rig", brand_b: "platform",
@@ -131,6 +135,10 @@
       "sc.title": "Schedule", "sc.sub": "From the review: {0} to {1} (month 1 to {2}). Source lines are in the review file.", "sc.missing": "Schedule data not loaded", "t.dates": "Dates", "t.work": "Work", "t.line": "Review line",
       "yes": "Yes", "no": "No", "none": "none", "empty": "No records yet", "load_err": "Could not load data: {0}", "loading": "Loading", "lang": "العربية",
       "st.Operating": "Operating", "st.Being prepared": "Being prepared", "st.Idle": "Idle",
+      "page.rigs": "Rigs tree", "rt.title": "Rigs dashboard", "rt.sub": "From the owner's sketch dated 2026-12-03: equipment (books, parts, PMs), crew (on board, off rig), then location, status, type and the maintenance/repair history.",
+      "rt.root": "Rigs", "rt.b.equipment": "Equipment", "rt.b.crew": "Crew",
+      "rt.l.books": "Books", "rt.l.parts": "Parts", "rt.l.pms": "PMs", "rt.l.onboard": "On board", "rt.l.offrig": "Off rig", "rt.l.location": "Location", "rt.l.status": "Status", "rt.l.type": "Type", "rt.l.mr": "MR History",
+      "rt.t.name": "Name", "rt.t.position": "Position", "rt.t.last": "Last service",
     },
   };
 

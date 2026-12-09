@@ -21,7 +21,7 @@
   }
 
   var PAGES = [
-    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true], ["health", true], ["import", true], ["documents", true], ["work", true], ["audit", true],
+    ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true], ["health", true], ["import", true], ["documents", true], ["work", true], ["audit", true], ["rigs", true],
   ];
 
   function kpi(label, value, cls) { return h("div", { class: "card kpi " + (cls || "") }, [h("div", { class: "v" + (value === M.NOT_COMPUTED ? " nc" : "") + (String(value).length > 8 && value !== M.NOT_COMPUTED ? " sm" : "") }, value === M.NOT_COMPUTED ? t("nc") : String(value)), h("div", { class: "l" }, label)]); }
@@ -69,6 +69,43 @@
   }
   function pageFleetTable() { return table([t("t.rig"), t("t.status"), t("t.pilot")], state.data.rigs.map(function (r) { return [r.rig_name || r.name, pill(r.current_status), r.is_pilot_rig ? t("yes") : ""]; })); }
   function pageFleet() { return h("div", {}, [h("h1", {}, t("fleet.title")), h("p", { class: "sub" }, t("fleet.sub")), h("div", { class: "card" }, pageFleetTable())]); }
+
+  /* Standalone rigs dashboard from the owner's sketch (2026-12-03): a tree on one side, the selected branch on the other.
+     Branch order matches the sketch. Grouping is pure (model.js rigsTree); this only renders it. */
+  function pageRigs() {
+    var o = state.tree, head = [h("h1", {}, t("rt.title")), h("p", { class: "sub" }, t("rt.sub"))];
+    if (o.err) return h("div", {}, head.concat(h("div", { class: "notice" }, t("load_err", o.err))));
+    if (!o.data) return h("div", {}, head.concat(h("div", { class: "notice" }, t("loading"))));
+    var nodes = M.rigsTree(o.data);
+    if (!nodes.length) return h("div", {}, head.concat(h("div", { class: "empty" }, t("empty"))));
+    if (!o.sel || !nodes.some(function (n) { return n.rig.name === o.sel.rig; })) o.sel = { rig: nodes[0].rig.name, leaf: "books" };
+    var cur = nodes.find(function (n) { return n.rig.name === o.sel.rig; });
+    function leafBtn(n, leaf, count) {
+      return h("button", { class: "rt-leaf" + (o.sel.leaf === leaf ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: leaf }; render(); } }, t("rt.l." + leaf) + (count === null ? "" : " (" + count + ")"));
+    }
+    var treeKids = [h("div", { class: "rt-root" }, t("rt.root"))];
+    nodes.forEach(function (n) {
+      treeKids.push(h("button", { class: "rt-rig" + (o.sel.rig === n.rig.name ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: o.sel.leaf }; render(); } }, n.rig.rig_name || n.rig.name));
+      if (o.sel.rig !== n.rig.name) return;
+      treeKids.push(h("div", { class: "rt-grp" }, t("rt.b.equipment")));
+      treeKids.push(leafBtn(n, "books", n.books.length), leafBtn(n, "parts", n.parts.length), leafBtn(n, "pms", n.pms.length));
+      treeKids.push(h("div", { class: "rt-grp" }, t("rt.b.crew")));
+      treeKids.push(leafBtn(n, "onboard", n.crew_on.length), leafBtn(n, "offrig", n.crew_off.length));
+      treeKids.push(leafBtn(n, "location", null), leafBtn(n, "status", null), leafBtn(n, "type", null), leafBtn(n, "mr", n.repairs.length));
+    });
+    var empty = h("div", { class: "empty" }, t("empty")), leaf = o.sel.leaf, panel = empty;
+    if (leaf === "books" && cur.books.length) panel = table([t("dc.t.title"), t("dc.t.kind"), t("dc.t.rev")], cur.books.map(function (b) { return [b.title, b.doc_kind, h("span", { class: "num" }, b.revision || "")]; }));
+    else if (leaf === "parts" && cur.parts.length) panel = table([t("op.t.part"), t("op.t.onhand"), t("op.t.level")], cur.parts.map(function (p) { return [p.part_name || p.part_code, h("span", { class: "num" }, p.on_hand), h("span", { class: "num" }, p.reorder_level)]; }));
+    else if (leaf === "pms" && cur.pms.length) panel = table([t("op.t.equip"), t("op.t.interval"), t("rt.t.last")], cur.pms.map(function (m) { return [m.equipment, h("span", { class: "num" }, m.interval_hours), m.last_service_date || t("nc")]; }));
+    else if (leaf === "onboard" || leaf === "offrig") {
+      var cl = leaf === "onboard" ? cur.crew_on : cur.crew_off;
+      if (cl.length) panel = table([t("rt.t.name"), t("rt.t.position")], cl.map(function (c) { return [c.person_name, c.position || ""]; }));
+    } else if (leaf === "location") panel = h("p", { class: "planline" }, cur.rig.location || t("nc"));
+    else if (leaf === "status") panel = h("p", {}, pill(cur.rig.current_status));
+    else if (leaf === "type") panel = h("p", { class: "planline" }, cur.rig.rig_type || t("nc"));
+    else if (leaf === "mr" && cur.repairs.length) panel = table([t("t.date"), t("op.t.equip"), t("op.t.down"), t("op.t.cost")], cur.repairs.map(function (r) { return [r.repair_date, r.equipment, h("span", { class: "num" }, r.downtime_hours === null || r.downtime_hours === undefined ? t("nc") : r.downtime_hours), h("span", { class: "num" }, r.repair_cost === null || r.repair_cost === undefined ? t("nc") : r.repair_cost)]; }));
+    return h("div", {}, head.concat([h("div", { class: "rt-wrap" }, [h("div", { class: "card rt-tree" }, treeKids), h("div", { class: "card rt-panel" }, [h("h3", {}, t("rt.l." + leaf)), panel])])]));
+  }
   function pageReports() {
     var rs = M.reportSummary(state.data.reports);
     var body = [h("h1", {}, t("rep.title")), h("p", { class: "sub" }, t("rep.sub")),
@@ -252,7 +289,7 @@
     return h("div", {}, out);
   }
 
-  state.kpi = { data: null, err: null }; state.ops = { data: null, err: null }; state.health = { data: null, err: null }; state.docs = { data: null, err: null }; state.work = { data: null, err: null }; state.audit = { data: null, err: null }; state.qual = { data: null, err: null }; state.phc = { data: null, err: null }; state.wit = { text: "", res: null, msg: null }; state.imp = { dt: "Rig", text: "", res: null, msg: null, can: false };
+  state.kpi = { data: null, err: null }; state.ops = { data: null, err: null }; state.health = { data: null, err: null }; state.docs = { data: null, err: null }; state.work = { data: null, err: null }; state.audit = { data: null, err: null }; state.qual = { data: null, err: null }; state.phc = { data: null, err: null }; state.tree = { data: null, err: null, sel: null }; state.wit = { text: "", res: null, msg: null }; state.imp = { dt: "Rig", text: "", res: null, msg: null, can: false };
   function getJson(method, key) {
     fetch("/api/method/rig_platform.api." + method, { credentials: "same-origin" })
       .then(function (r) { if (!r.ok) throw new Error("Server answered " + r.status); return r.json(); })
@@ -382,7 +419,7 @@
       sec(t("op.h.repairs"), rc.length ? table([t("t.rig"), t("op.t.repairs"), t("op.t.cost"), t("op.t.nocost"), t("op.t.down")], rc) : empty, "repair-log"),
       sec(t("op.h.certs"), ce.length ? table([t("op.t.person"), t("op.t.cert"), t("op.t.expiry"), t("op.t.left"), t("t.state")], ce) : empty, "crew-certificate")]));
   }
-  function go(p) { if (p === "kpi") getJson("npt_summary", "kpi"); if (p === "health") getJson("system_health", "health"); if (p === "documents") getJson("documents_overview", "docs"); if (p === "work") getJson("my_work", "work"); if (p === "audit") getJson("change_log", "audit"); if (p === "health") getJson("quality_summary", "qual"); if (p === "reports") getJson("report_photo_counts", "phc"); if (p === "operations") getJson("operations_overview", "ops"); if (p === "automation") loadAuto(); if (p === "billing") loadBilling(); state.page = p; render(); }
+  function go(p) { if (p === "rigs") getJson("rigs_tree", "tree"); if (p === "kpi") getJson("npt_summary", "kpi"); if (p === "health") getJson("system_health", "health"); if (p === "documents") getJson("documents_overview", "docs"); if (p === "work") getJson("my_work", "work"); if (p === "audit") getJson("change_log", "audit"); if (p === "health") getJson("quality_summary", "qual"); if (p === "reports") getJson("report_photo_counts", "phc"); if (p === "operations") getJson("operations_overview", "ops"); if (p === "automation") loadAuto(); if (p === "billing") loadBilling(); state.page = p; render(); }
   function render() {
     var ready = M.isReady(state.data);
     var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.filter(function (p) { return !state.clientOnly || p[0] === "documents"; }).map(function (p) {
@@ -390,12 +427,12 @@
       return h("button", { class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
     }))]);
     var view, gated = { overview: 1, proposals: 1, reports: 1 };
-    if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations" && state.page !== "health" && state.page !== "import" && state.page !== "documents" && state.page !== "work" && state.page !== "audit") view = h("div", { class: "notice" }, t("load_err", state.error));
+    if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations" && state.page !== "health" && state.page !== "import" && state.page !== "documents" && state.page !== "work" && state.page !== "audit" && state.page !== "rigs") view = h("div", { class: "notice" }, t("load_err", state.error));
     else if (gated[state.page] && !ready) view = h("div", {}, [h("div", { class: "notice" }, t("gate.notice")), h("button", { class: "btn", onclick: function () { go("flow"); } }, t("gate.go"))]);
     else if (state.page === "fleet" && !state.data) view = h("div", { class: "notice" }, t("load_err", state.error || "-"));
     else if (state.error) view = h("div", { class: "notice" }, t("load_err", state.error));
-    else if (!state.data && ["schedule", "decisions", "billing", "tablet", "automation", "kpi", "operations", "health", "import", "documents", "work", "audit"].indexOf(state.page) < 0) view = pageFlow();
-    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling, automation: pageAutomation, kpi: pageKpi, operations: pageOperations, health: pageHealth, import: pageImport, documents: pageDocuments, work: pageWork, audit: pageAudit }[state.page] || pageFlow)();
+    else if (!state.data && ["schedule", "decisions", "billing", "tablet", "automation", "kpi", "operations", "health", "import", "documents", "work", "audit", "rigs"].indexOf(state.page) < 0) view = pageFlow();
+    else view = ({ flow: pageFlow, overview: pageOverview, fleet: pageFleet, reports: pageReports, proposals: pageProposals, schedule: pageSchedule, decisions: pageDecisions, tablet: pageTablet, billing: pageBilling, automation: pageAutomation, kpi: pageKpi, operations: pageOperations, health: pageHealth, import: pageImport, documents: pageDocuments, work: pageWork, audit: pageAudit, rigs: pageRigs }[state.page] || pageFlow)();
     var root = document.getElementById("app");
     root.replaceChildren(side, h("main", { class: "main" }, view));
   }
