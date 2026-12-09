@@ -176,7 +176,8 @@ test("rigsTree groups rows per rig, splits crew, drops rigless rows", () => {
     crew: [
       { rig: "DEMO-1", person_name: "A", status: "On board" },
       { rig: "DEMO-1", person_name: "B", status: "Off rig" },
-      { rig: "", person_name: "C", status: "On board" },
+      { rig: "DEMO-2", person_name: "C", status: "Off rig" },
+      { rig: "", person_name: "D", status: "On board" },
     ],
     repairs: [{ rig: "DEMO-1", equipment: "E1" }],
   };
@@ -187,6 +188,9 @@ test("rigsTree groups rows per rig, splits crew, drops rigless rows", () => {
   assert.strictEqual(t[0].parts.length, 1);
   assert.deepStrictEqual(t[0].crew_on.map((c) => c.person_name), ["A"]);
   assert.deepStrictEqual(t[0].crew_off.map((c) => c.person_name), ["B"]);
+  // an off-rig person belongs to their home rig's Off rig branch (rig link = home rig, status = the split)
+  assert.deepStrictEqual(t[1].crew_off.map((c) => c.person_name), ["C"]);
+  assert.strictEqual(t[1].crew_on.length, 0);
   assert.strictEqual(t[0].repairs.length, 1);
   assert.strictEqual(t[1].pms.length, 1);
   assert.strictEqual(t[1].books.length, 0);
