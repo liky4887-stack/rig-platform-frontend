@@ -166,3 +166,34 @@ test("parallel run: no verdict without a threshold or an external amount", () =>
   assert.deepStrictEqual(M.parallelDiff(1000, "", 5), { pct: null, within: null });
   assert.deepStrictEqual(M.parallelDiff(1000, 0, 5), { pct: null, within: null });
 });
+
+test("rigsTree groups rows per rig, splits crew, drops rigless rows", () => {
+  const d = {
+    rigs: [rig("DEMO-1", "Operating"), rig("DEMO-2", "Idle")],
+    books: [{ rig: "DEMO-1", title: "b1" }],
+    parts: [{ rig: "DEMO-1", part_code: "P1" }, { rig: "", part_code: "PX" }],
+    pms: [{ rig: "DEMO-2", equipment: "E1" }],
+    crew: [
+      { rig: "DEMO-1", person_name: "A", status: "On board" },
+      { rig: "DEMO-1", person_name: "B", status: "Off rig" },
+      { rig: "DEMO-2", person_name: "C", status: "Off rig" },
+      { rig: "", person_name: "D", status: "On board" },
+    ],
+    repairs: [{ rig: "DEMO-1", equipment: "E1" }],
+  };
+  const t = M.rigsTree(d);
+  assert.strictEqual(t.length, 2);
+  assert.strictEqual(t[0].rig.rig_name, "DEMO-1");
+  assert.strictEqual(t[0].books.length, 1);
+  assert.strictEqual(t[0].parts.length, 1);
+  assert.deepStrictEqual(t[0].crew_on.map((c) => c.person_name), ["A"]);
+  assert.deepStrictEqual(t[0].crew_off.map((c) => c.person_name), ["B"]);
+  // an off-rig person belongs to their home rig's Off rig branch (rig link = home rig, status = the split)
+  assert.deepStrictEqual(t[1].crew_off.map((c) => c.person_name), ["C"]);
+  assert.strictEqual(t[1].crew_on.length, 0);
+  assert.strictEqual(t[0].repairs.length, 1);
+  assert.strictEqual(t[1].pms.length, 1);
+  assert.strictEqual(t[1].books.length, 0);
+  assert.deepStrictEqual(M.rigsTree(null), []);
+  assert.deepStrictEqual(M.rigsTree({}), []);
+});

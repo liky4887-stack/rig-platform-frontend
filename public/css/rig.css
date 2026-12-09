@@ -51,3 +51,17 @@ code.fp { background:var(--bg); border:1px solid var(--line); border-radius:8px;
 .btnrow { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; } .btn.alt { background:var(--teal); } .notice.okmsg { background:var(--teal-soft); color:var(--teal); }
 .alertrow { display:grid; grid-template-columns:90px 1fr 50px auto; gap:12px; align-items:center; padding:8px 0; border-bottom:1px dashed var(--line); }
 .grid2.wide { grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); }
+/* Rigs tree page (owner's sketch 2026-12-03): tree column + branch panel. */
+.rt-wrap { display:grid; grid-template-columns:280px 1fr; gap:14px; align-items:start; }
+.rt-tree { padding:14px; }
+.rt-root { font-weight:700; margin-bottom:8px; }
+.rt-rig { display:block; width:100%; text-align:start; border:0; background:none; padding:8px 10px; border-radius:10px; font:inherit; font-weight:600; color:var(--ink); cursor:pointer; }
+.rt-rig:hover { background:var(--bg); }
+.rt-rig.on { background:var(--coral-soft); color:var(--coral); }
+.rt-grp { color:var(--muted); font-size:12px; font-weight:600; margin:8px 0 2px; padding-inline-start:12px; }
+.rt-leaf { display:block; width:100%; text-align:start; border:0; background:none; padding:7px 10px; border-radius:10px; font:inherit; color:var(--ink); cursor:pointer; padding-inline-start:26px; }
+.rt-leaf:hover { background:var(--bg); }
+.rt-leaf.on { background:var(--teal-soft); color:var(--teal); font-weight:600; }
+.rt-panel { padding:18px; }
+.rt-panel h3 { margin:0 0 12px; }
+@media (max-width:760px) { .rt-wrap { grid-template-columns:1fr; } }
