@@ -102,7 +102,11 @@
       if (cl.length) panel = table([t("rt.t.name"), t("rt.t.position")], cl.map(function (c) { return [c.person_name, c.position || ""]; }));
     } else if (leaf === "location") panel = h("p", { class: "planline" }, cur.rig.location || t("nc"));
     else if (leaf === "status") panel = h("p", {}, pill(cur.rig.current_status));
-    else if (leaf === "type") panel = h("p", { class: "planline" }, cur.rig.rig_type || t("nc"));
+    else if (leaf === "type") {
+      var tv = cur.rig.rig_type || "";
+      // translate the fixed option set; a value outside it (free text later) shows as stored, never a raw i18n key
+      panel = h("p", { class: "planline" }, tv ? ((I.S[state.lang] || {})["rt.type." + tv.replace(/\W+/g, "_")] || tv) : t("nc"));
+    }
     else if (leaf === "mr" && cur.repairs.length) panel = table([t("t.date"), t("op.t.equip"), t("op.t.down"), t("op.t.cost")], cur.repairs.map(function (r) { return [r.repair_date, r.equipment, h("span", { class: "num" }, r.downtime_hours === null || r.downtime_hours === undefined ? t("nc") : r.downtime_hours), h("span", { class: "num" }, r.repair_cost === null || r.repair_cost === undefined ? t("nc") : r.repair_cost)]; }));
     return h("div", {}, head.concat([h("div", { class: "rt-wrap" }, [h("div", { class: "card rt-tree" }, treeKids), h("div", { class: "card rt-panel" }, [h("h3", {}, t("rt.l." + leaf)), panel])])]));
   }
