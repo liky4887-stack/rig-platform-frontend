@@ -126,7 +126,7 @@
     }
     function view(rig) {
       var s = model(rig), children = [h("p", { class: "sub" }, t("mw.intro"))];
-      if (s.success) children.push(h("p", { class: "notice", role: "status", id: "mw-outcome" }, t(s.success[0], s.success[1])));
+      if (s.success) children.push(h("p", { class: "notice okmsg", role: "status", id: "mw-outcome" }, t(s.success[0], s.success[1])));
       if (s.failure) children.push(h("p", { class: "notice", role: "alert" }, t("mw.error", s.failure)));
       if (s.err) children.push(h("p", { class: "notice", role: "alert" }, t("load_err", s.err)),
         h("button", { class: "btn alt", onclick: function () { load(rig); } }, t("mw.reload")));
