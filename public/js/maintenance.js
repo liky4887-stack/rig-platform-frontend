@@ -18,7 +18,7 @@
   }
 
   async function call(action, payload, post) {
-    var opts = { credentials: "same-origin", headers: { Accept: "application/json" } };
+    var opts = { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" } };
     var url = BASE + action;
     if (post) {
       opts.method = "POST";
@@ -42,7 +42,14 @@
       var s = model(rig);
       if (s.loading) return;
       s.loading = true;
-      try { s.data = await call("rig_orders", { rig: rig }, false); s.err = null; }
+      try {
+        s.data = await call("rig_orders", { rig: rig }, false);
+        if (s.data.csrf_token) {
+          window.rig_csrf = s.data.csrf_token;
+          delete s.data.csrf_token;
+        }
+        s.err = null;
+      }
       catch (e) { s.err = e.message; }
       finally { s.loading = false; render(); }
     }
