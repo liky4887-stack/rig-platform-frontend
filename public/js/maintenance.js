@@ -59,7 +59,7 @@
       } catch (e) { s.failure = e.message; }
       finally { s.busy = false; render(); }
     }
-    function label(key, element) { return h("label", {}, [t(key), element]); }
+    function label(key, element) { return h("label", { class: "fld" }, [t(key), element]); }
     function choices(id, values, value, display, update, busy) {
       var element = h("select", { id: id, disabled: busy, required: "required", onchange: function (e) { update(e.target.value); } },
         [h("option", { value: "" }, t("mw.choose"))].concat(values.map(function (r) { return h("option", { value: String(r.name) }, display(r)); })));
