@@ -20,6 +20,8 @@
     return e;
   }
 
+  var maintenance = window.RigMaintenance(h, t, render);
+
   var PAGES = [
     ["flow", true], ["overview", true], ["fleet", true], ["reports", true], ["proposals", true], ["schedule", true], ["decisions", true], ["tablet", true], ["billing", true], ["automation", true], ["kpi", true], ["operations", true], ["health", true], ["import", true], ["documents", true], ["work", true], ["audit", true], ["rigs", true],
   ];
@@ -81,17 +83,17 @@
     if (!o.sel || !nodes.some(function (n) { return n.rig.name === o.sel.rig; })) o.sel = { rig: nodes[0].rig.name, leaf: "books" };
     var cur = nodes.find(function (n) { return n.rig.name === o.sel.rig; });
     function leafBtn(n, leaf, count) {
-      return h("button", { class: "rt-leaf" + (o.sel.leaf === leaf ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: leaf }; render(); } }, t("rt.l." + leaf) + (count === null ? "" : " (" + count + ")"));
+      return h("button", { class: "rt-leaf" + (o.sel.leaf === leaf ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: leaf }; if (leaf === "maintenance") maintenance.load(n.rig.name); render(); } }, t("rt.l." + leaf) + (count === null ? "" : " (" + count + ")"));
     }
     var treeKids = [h("div", { class: "rt-root" }, t("rt.root"))];
     nodes.forEach(function (n) {
-      treeKids.push(h("button", { class: "rt-rig" + (o.sel.rig === n.rig.name ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: o.sel.leaf }; render(); } }, n.rig.rig_name || n.rig.name));
+      treeKids.push(h("button", { class: "rt-rig" + (o.sel.rig === n.rig.name ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: o.sel.leaf }; if (o.sel.leaf === "maintenance") maintenance.load(n.rig.name); render(); } }, n.rig.rig_name || n.rig.name));
       if (o.sel.rig !== n.rig.name) return;
       treeKids.push(h("div", { class: "rt-grp" }, t("rt.b.equipment")));
       treeKids.push(leafBtn(n, "books", n.books.length), leafBtn(n, "parts", n.parts.length), leafBtn(n, "pms", n.pms.length));
       treeKids.push(h("div", { class: "rt-grp" }, t("rt.b.crew")));
       treeKids.push(leafBtn(n, "onboard", n.crew_on.length), leafBtn(n, "offrig", n.crew_off.length));
-      treeKids.push(leafBtn(n, "location", null), leafBtn(n, "status", null), leafBtn(n, "type", null), leafBtn(n, "mr", n.repairs.length));
+      treeKids.push(leafBtn(n, "location", null), leafBtn(n, "status", null), leafBtn(n, "type", null), leafBtn(n, "mr", n.repairs.length), leafBtn(n, "maintenance", null));
     });
     var empty = h("div", { class: "empty" }, t("empty")), leaf = o.sel.leaf, panel = empty;
     if (leaf === "books" && cur.books.length) panel = table([t("dc.t.title"), t("dc.t.kind"), t("dc.t.rev")], cur.books.map(function (b) { return [b.title, b.doc_kind, h("span", { class: "num" }, b.revision || "")]; }));
@@ -108,6 +110,7 @@
       panel = h("p", { class: "planline" }, tv ? ((I.S[state.lang] || {})["rt.type." + tv.replace(/\W+/g, "_")] || tv) : t("nc"));
     }
     else if (leaf === "mr" && cur.repairs.length) panel = table([t("t.date"), t("op.t.equip"), t("op.t.down"), t("op.t.cost")], cur.repairs.map(function (r) { return [r.repair_date, r.equipment, h("span", { class: "num" }, r.downtime_hours === null || r.downtime_hours === undefined ? t("nc") : r.downtime_hours), h("span", { class: "num" }, r.repair_cost === null || r.repair_cost === undefined ? t("nc") : r.repair_cost)]; }));
+    if (leaf === "maintenance") panel = maintenance.view(cur.rig.name);
     return h("div", {}, head.concat([h("div", { class: "rt-wrap" }, [h("div", { class: "card rt-tree" }, treeKids), h("div", { class: "card rt-panel" }, [h("h3", {}, t("rt.l." + leaf)), panel])])]));
   }
   function pageReports() {
