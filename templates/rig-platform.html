@@ -9,7 +9,9 @@
 </head>
 <body>
 <div id="app" class="app"><p class="loading">جارٍ التحميل</p></div>
-<script>window.rig_csrf = "{{ csrf_token }}";</script>
+<script>window.frappe = window.frappe || {};</script>
+<!-- csrf_token -->
+<script>window.rig_csrf = window.frappe.csrf_token || "";</script>
 <script src="/assets/rig_platform/js/i18n.js"></script>
 <script src="/assets/rig_platform/js/model.js"></script>
 <script src="/assets/rig_platform/js/offline.js"></script>
