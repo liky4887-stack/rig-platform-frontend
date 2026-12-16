@@ -83,7 +83,7 @@
     if (!o.sel || !nodes.some(function (n) { return n.rig.name === o.sel.rig; })) o.sel = { rig: nodes[0].rig.name, leaf: "books" };
     var cur = nodes.find(function (n) { return n.rig.name === o.sel.rig; });
     function leafBtn(n, leaf, count) {
-      return h("button", { class: "rt-leaf" + (o.sel.leaf === leaf ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: leaf }; if (leaf === "maintenance") maintenance.load(n.rig.name); render(); } }, t("rt.l." + leaf) + (count === null ? "" : " (" + count + ")"));
+      return h("button", { "data-leaf": leaf, class: "rt-leaf" + (o.sel.leaf === leaf ? " on" : ""), onclick: function () { o.sel = { rig: n.rig.name, leaf: leaf }; if (leaf === "maintenance") maintenance.load(n.rig.name); render(); } }, t("rt.l." + leaf) + (count === null ? "" : " (" + count + ")"));
     }
     var treeKids = [h("div", { class: "rt-root" }, t("rt.root"))];
     nodes.forEach(function (n) {
@@ -431,7 +431,7 @@
     var ready = M.isReady(state.data);
     var side = h("aside", { class: "side" }, [h("div", { class: "brand" }, [t("brand_a") + " ", h("b", {}, t("brand_b"))]), h("button", { class: "lang", onclick: function () { setLang(I.other(state.lang)); } }, t("lang")), h("nav", { class: "nav" }, PAGES.filter(function (p) { return !state.clientOnly || p[0] === "documents"; }).map(function (p) {
       var enabled = p[1] === true || (p[1] === "ready" && ready);
-      return h("button", { class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
+      return h("button", { "data-page": p[0], class: state.page === p[0] ? "on" : "", disabled: !enabled, onclick: function () { go(p[0]); } }, t("page." + p[0]));
     }))]);
     var view, gated = { overview: 1, proposals: 1, reports: 1 };
     if (state.error && state.page !== "billing" && state.page !== "tablet" && state.page !== "automation" && state.page !== "kpi" && state.page !== "operations" && state.page !== "health" && state.page !== "import" && state.page !== "documents" && state.page !== "work" && state.page !== "audit" && state.page !== "rigs") view = h("div", { class: "notice" }, t("load_err", state.error));
