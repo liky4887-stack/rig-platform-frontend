@@ -93,3 +93,42 @@
 .rp-gate-meter{margin:0;flex:1;min-width:70px}
 .rp-gate-percent{min-width:4ch;white-space:nowrap;text-align:right;font:700 15px system-ui;color:#ffe1b4;font-variant-numeric:tabular-nums}
 .rp-gate-skip{margin-bottom:0}
+
+/* Native 9:16 track: no wide image, no crop, and no landing UI before preload. */
+.rp-loading .rp-nav{visibility:hidden}
+.rp-native-portrait .rp-picture .rp-frame{inset:50% auto auto 50%;width:min(100%,56.25svh);height:auto;aspect-ratio:9/16;transform:translate(-50%,-50%);object-position:center;object-fit:contain;mask-image:linear-gradient(90deg,transparent,#000 5px,#000 calc(100% - 5px),transparent),linear-gradient(180deg,transparent,#000 5px,#000 calc(100% - 5px),transparent);mask-composite:intersect}
+.rp-native-portrait .rp-picture .rp-ambient{display:block;inset:0;width:100%;height:100%;filter:blur(24px) brightness(.64);transform:scale(1.12);object-fit:fill}
+.rp-native-portrait .rp-picture:after{z-index:4;background:linear-gradient(180deg,#0d1425aa 0%,transparent 23%,transparent 62%,#0e1727b5 100%)}
+.rp-native-portrait .rp-preparing .rp-picture:after{background:linear-gradient(0deg,#111b2bcc 0%,transparent 34%)}
+.rp-native-portrait .rp-portrait-meta{top:max(72px,9svh)}
+.rp-native-portrait .rp-portrait-deck{top:auto;bottom:max(clamp(140px,17svh,205px),calc(clamp(77px,11svh,102px) + 77px));max-width:520px}
+.rp-native-portrait .rp-portrait-title{font-size:clamp(25px,5vw,36px)}
+@media(orientation:portrait) and (max-height:740px){.rp-native-portrait .rp-portrait-deck{bottom:90px}}
+
+/* Liquid preload. The wave moves sideways for texture; only decoded progress raises it. */
+.rp-gate{inset:0;width:100%;margin:0;padding:0;border:0;border-radius:0;color:#eef0f4;background:radial-gradient(ellipse at 50% 39%,#20283894 0%,#101a2bd8 55%,#0a1222fb 100%);}.rp-gate[hidden]{display:none}
+.rp-gate-center{position:absolute;inset:clamp(26px,8svh,95px) 18px 25%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+.rp-gate-emblem{position:relative;width:clamp(112px,23svh,174px);aspect-ratio:1;isolation:isolate}
+.rp-gate-emblem svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 12px 24px #060c16a6)}
+.rp-wave-base{fill:#152137}.rp-wave-rim{fill:none;stroke:#d7bc8580;stroke-width:1.3}
+.rp-wave-back{fill:#d9b476;opacity:.39;animation:rp-wave-left 4.6s linear infinite}
+.rp-wave-front{fill:#c79859;opacity:.82;animation:rp-wave-right 3.4s linear infinite}
+@keyframes rp-wave-left{from{transform:translateX(0)}to{transform:translateX(-96px)}}
+@keyframes rp-wave-right{from{transform:translateX(-96px)}to{transform:translateX(0)}}
+.rp-gate-logo{position:absolute;z-index:2;inset:18% 16%;width:68%;height:64%;object-fit:contain;filter:drop-shadow(0 3px 6px #0b111dc7);transform:translateY(var(--rp-logo-y,7px));transition:transform .25s ease-out}
+.rp-gate-company{margin:20px 0 3px;color:#f7efe1;font-size:clamp(26px,6.5vw,42px);font-weight:650;letter-spacing:.012em;line-height:1.12}
+.rp-gate-sector{color:#dacbb6;font-size:clamp(13px,2.8vw,17px);letter-spacing:.07em}
+.rp-gate-controls{position:absolute;inset:auto 0 max(24px,calc(env(safe-area-inset-bottom) + 15px));width:min(calc(100% - 40px),490px);margin-inline:auto;text-align:center}
+.rp-gate-title{font-size:clamp(16px,3.6vw,20px);font-weight:640;line-height:1.32;color:#f3e7d7}
+.rp-gate-status{color:#d4dbe6;font-size:clamp(12px,3.1vw,14px);line-height:1.6;min-height:2.1em;margin:4px 0 11px}
+.rp-gate-progress{margin:0 0 15px;gap:12px}
+.rp-gate-meter{appearance:none;height:6px;background:#7b849246;border-radius:99px;overflow:hidden}
+.rp-gate-meter::-webkit-progress-bar{background:#7b849246;border-radius:99px}
+.rp-gate-meter::-webkit-progress-value{background:linear-gradient(90deg,#ae7e4b,#f6d096);border-radius:99px}
+.rp-gate-meter::-moz-progress-bar{background:linear-gradient(90deg,#ae7e4b,#f6d096);border-radius:99px}
+.rp-gate-percent{font-size:clamp(13px,3.5vw,16px);color:#ffe2b4}
+.rp-gate-buttons{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}
+.rp-gate-skip,.rp-retry{margin:0;background:#202f44a8;font-size:12px}
+.rp-preparing .rp-picture{filter:brightness(.62) saturate(.82)}
+@media(max-height:540px){.rp-gate-center{inset:8px 18px 43%}.rp-gate-emblem{width:clamp(76px,23svh,110px)}.rp-gate-company{font-size:23px;margin:8px 0 3px}.rp-gate-controls{bottom:7px}}
+@media(prefers-reduced-motion:reduce){.rp-wave-back,.rp-wave-front{animation:none}.rp-gate-logo{transition:none;transform:none}}

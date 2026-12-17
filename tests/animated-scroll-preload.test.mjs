@@ -13,8 +13,11 @@ function stub(t, options={}) {
   return {ok:true,headers:new Headers({'content-type':name.endsWith('.png')?'image/png':'image/webp'}),blob:async()=>name};
  });
  t.mock.method(globalThis,'createImageBitmap',async(name)=>{
-  if(name==='terminal.png')await options.terminal;
-  return {name,width:name.startsWith('scroll')?960:1280,height:name.startsWith('scroll')?1350:720,close(){closed.push(name);}};
+  if(name==='terminal.png'||name==='v-last.webp')await options.terminal;
+  const portrait=options.portrait&&name.startsWith('v');
+  const atlas=/^v\d/.test(name);
+  const dims=portrait?(atlas?[576,512*Math.ceil(Math.min(10,options.portrait.samples.length-10*Number(name.slice(1,3)))/2)]:[576,1024]):name.startsWith('scroll')?[960,1350]:[1280,720];
+  return {name,width:dims[0],height:dims[1],close(){closed.push(name);}};
  });
  return {requests,closed};
 }
@@ -49,4 +52,16 @@ test('reduced motion needs just the terminal still',async t=>{
  const {requests}=stub(t);
  const f=new ScrollFilm(directory,(count,total)=>assert.deepEqual([count,total],[1,1]),true);
  await f.load();assert.deepEqual(requests,['terminal.png']);assert.equal(f.frame(747,-1,fakeCanvas()),747);f.close();
+});
+
+
+test('a private native-portrait track only uses its own atlases and exact transition anchors',async t=>{
+ const track={terminal:119,starts:[0,24,48,72,96],samples:[4,8,12,16,20,24,26,48,52,72,96,110]};
+ const {requests}=stub(t,{portrait:track});
+ const f=new ScrollFilm(directory,()=>{},false,track);
+ await f.load();assert.deepEqual(requests,['v-first.webp','v-last.webp','v00.webp','v01.webp']);
+ const drawing={...fakeCanvas(),canvas:{width:576,height:1024}};
+ for(const i of [0,24,48,72,96,119,72,48,0])assert.equal(f.frame(i,-1,drawing),i);
+ assert.equal(f.frame(118,119,drawing),110);
+ f.close();
 });

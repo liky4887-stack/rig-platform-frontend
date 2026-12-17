@@ -3,9 +3,15 @@ const width=480,height=270,terminal=747;
 const samples=[...new Set([...Array.from({length:186},(_,i)=>(i+1)*4),49,194,338,611])].sort((a,b)=>a-b);
 const names=['first.webp','terminal.png',...Array.from({length:Math.ceil(samples.length/10)},(_,i)=>`scroll${String(i).padStart(2,'0')}.webp`)];
 export class ScrollFilm {
- constructor(directory,onProgress,still=false){
-  this.directory=directory;this.progress=onProgress;this.names=still?['terminal.png']:names;this.media=new Map();this.controller=new AbortController();
+ constructor(directory,onProgress,still=false,track=null){
+  this.directory=directory;this.progress=onProgress;this.track=track;
+  this.samples=track?.samples||samples;this.end=track?.terminal||terminal;
+  this.width=track?288:width;this.height=track?512:height;
+  this.first=track?'v-first.webp':'first.webp';this.last=track?'v-last.webp':'terminal.png';
+  this.names=still?[this.last]:track?[this.first,this.last,...Array.from({length:Math.ceil(this.samples.length/10)},(_,i)=>this.atlas(i))]:names;
+  this.media=new Map();this.controller=new AbortController();
  }
+ atlas(index){return `${this.track?'v':'scroll'}${String(index).padStart(2,'0')}.webp`;}
  async load(){
   const signal=this.controller.signal;
   const timeout=setTimeout(()=>this.controller.abort(),180000);
@@ -16,10 +22,10 @@ export class ScrollFilm {
     if(!r.ok||!/^image\/(webp|png)\b/.test(r.headers.get('content-type')||''))throw new Error('Film unavailable');
     const image=await createImageBitmap(await r.blob());
     if(signal.aborted){image.close();throw new Error('Film cancelled');}
-    const atlas=name.startsWith('scroll');
-    const index=atlas?Number(name.slice(6,8)):0;
-    if(atlas?(image.width!==2*width||image.height!==height*Math.ceil(Math.min(10,samples.length-index*10)/2)):
-       Math.abs(image.width/image.height-16/9)>.002){image.close();throw new Error('Invalid film dimensions');}
+    const atlas=name!==this.first&&name!==this.last;
+    const index=atlas?Number(name.slice(this.track?1:6,this.track?3:8)):0;
+    if(atlas?(image.width!==2*this.width||image.height!==this.height*Math.ceil(Math.min(10,this.samples.length-index*10)/2)):
+       Math.abs(image.width/image.height-(this.track?9/16:16/9))>.002){image.close();throw new Error('Invalid film dimensions');}
     this.media.set(name,image);this.progress(this.media.size,this.names.length,name);
    }
   };
@@ -28,12 +34,13 @@ export class ScrollFilm {
   finally{clearTimeout(timeout);}
  }
  frame(target,last,ctx){
+  const {samples,end,width,height}=this;
   let lo=0,hi=samples.length;
   while(lo<hi){const mid=(lo+hi)>>1;if(samples[mid]<=target)lo=mid+1;else hi=mid;}
-  const index=target===0||target>=terminal?-1:lo-1;
-  const frame=target>=terminal?terminal:index<0?0:samples[index];
+  const index=target===0||target>=end?-1:lo-1;
+  const frame=target>=end?end:index<0?0:samples[index];
   if(frame===last)return null;
-  const image=this.media.get(frame===0?'first.webp':frame===terminal?'terminal.png':`scroll${String(Math.floor(index/10)).padStart(2,'0')}.webp`);
+  const image=this.media.get(frame===0?this.first:frame===end?this.last:this.atlas(Math.floor(index/10)));
   if(!image)return null;
   const tile=index%10;
   if(index<0)ctx.drawImage(image,0,0,ctx.canvas.width,ctx.canvas.height);

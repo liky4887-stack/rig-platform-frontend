@@ -1,12 +1,19 @@
 import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,ramp,yardFrameAt} from './animated-yard-frames.mjs';
-import {ScrollFilm} from './animated-scroll-preload.mjs?v=2';
+import {ScrollFilm} from './animated-scroll-preload.mjs?v=3';
 
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
-const film=root.dataset.film==='yes';
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const portrait=window.matchMedia('(orientation: portrait)');
-const cuts=[49,194,338,611,999];
+const manifest=document.querySelector('#rig-portrait-track');
+const nativeTrack=portrait.matches&&manifest?JSON.parse(manifest.textContent):null;
+const film=root.dataset.film==='yes'||Boolean(nativeTrack);
+const terminalFrame=nativeTrack?.terminal||YARD_TERMINAL;
+const span=.94;
+const cuts=nativeTrack?[0,nativeTrack.starts[1],nativeTrack.starts[2],nativeTrack.starts[4],terminalFrame+1]:[49,194,338,611,999];
+const chapterOffsets=nativeTrack?[0,...[1,2,4].map(i=>nativeTrack.starts[i]/terminalFrame*span)]:[0,.265,.465,.8];
+if(nativeTrack)root.classList.add('rp-native-portrait');
+if(film)root.classList.add('rp-loading');
 const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'توجد سجلات إضافية في لوحة التشغيل.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة عربات إقامة الطاقم.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','سكن الطاقم'],['Rig Platform','للقراءة فقط']]};
 const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'Additional records are available in Operations.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the crew caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Crew camp'],['Rig Platform','Read only']]};
 let lang='ar', L=ar, fleet=null, detail=null, current=null, asset=null, activeRequest=null, error=false;
@@ -29,6 +36,11 @@ function paintPortrait(source){
  const width=Math.min(480,Math.ceil(viewportW));
  const height=Math.ceil(viewportH*width/viewportW);
  if(ambient.width!==width||ambient.height!==height){ambient.width=width;ambient.height=height;}
+ if(nativeTrack){
+  ambientContext.drawImage(source,0,0,width,height);
+  ambient.dataset.ready='yes';
+  return;
+ }
  const ratio=parseFloat(getComputedStyle(stage).getPropertyValue('--photo-center'))/100||.425;
  const center=height*ratio, pictureHeight=width*YARD_HEIGHT/YARD_WIDTH;
  const top=Math.max(0,center-pictureHeight/2),bottom=Math.min(height,center+pictureHeight/2);
@@ -50,33 +62,58 @@ function paintPortrait(source){
 }
 if(film){
  ambient=append('canvas','rp-ambient',undefined,picture);ambient.setAttribute('aria-hidden','true');ambientContext=ambient.getContext('2d',{alpha:false});
- surface=append('canvas','rp-frame',undefined,picture);surface.width=1280;surface.height=720;surface.setAttribute('aria-hidden','true');
+ surface=append('canvas','rp-frame',undefined,picture);surface.width=nativeTrack?576:1280;surface.height=nativeTrack?1024:720;surface.setAttribute('aria-hidden','true');
 }
-portrait.addEventListener('change',()=>{if(isReady)paintPortrait(surface);renderPortrait();});
+portrait.addEventListener('change',()=>{if(isReady||stage.dataset.poster==='yes')paintPortrait(surface);renderPortrait();});
 const gate=append('section','rp-gate',undefined,stage);gate.hidden=!film;
-const gateTitle=append('h1','rp-gate-title','',gate);
-const gateStatus=append('p','rp-gate-status','',gate);gateStatus.setAttribute('role','status');
-const progressRow=append('div','rp-gate-progress',undefined,gate);
+const gateCenter=append('div','rp-gate-center',undefined,gate);
+const emblem=append('div','rp-gate-emblem',undefined,gateCenter);
+const SVG='http://www.w3.org/2000/svg';
+function vector(tag,attrs,parent){const el=document.createElementNS(SVG,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);parent.append(el);return el;}
+const wave=vector('svg',{viewBox:'0 0 160 160','aria-hidden':'true'},emblem);
+const defs=vector('defs',{},wave);const clip=vector('clipPath',{id:'rp-water-mask'},defs);
+vector('circle',{cx:80,cy:80,r:75},clip);
+vector('circle',{class:'rp-wave-base',cx:80,cy:80,r:75},wave);
+const water=vector('g',{'clip-path':'url(#rp-water-mask)'},wave);const level=vector('g',{},water);
+const wavePath='M -96 0 Q -72 -9 -48 0 T 0 0 T 48 0 T 96 0 T 144 0 T 192 0 T 240 0 T 288 0 T 336 0 V 180 H -96 Z';
+vector('path',{class:'rp-wave-back',d:wavePath},level);vector('path',{class:'rp-wave-front',d:wavePath},level);
+vector('circle',{class:'rp-wave-rim',cx:80,cy:80,r:76},wave);
+const emblemAsset=root.dataset.loadingBrand||'';
+if(emblemAsset.startsWith('data:image/webp;base64,')){
+ const mark=append('img','rp-gate-logo',undefined,emblem);mark.src=emblemAsset;mark.alt='';
+}
+const company=append('div','rp-gate-company','',gateCenter);
+const sector=append('span','rp-gate-sector','',gateCenter);
+const gateControls=append('div','rp-gate-controls',undefined,gate);
+const gateTitle=append('h1','rp-gate-title','',gateControls);
+const gateStatus=append('p','rp-gate-status','',gateControls);gateStatus.setAttribute('role','status');
+const progressRow=append('div','rp-gate-progress',undefined,gateControls);
 const meter=append('progress','rp-gate-meter',undefined,progressRow);
 const percentage=append('span','rp-gate-percent','',progressRow);percentage.setAttribute('aria-hidden','true');
-const retry=append('button','rp-pill rp-retry','',gate);retry.type='button';retry.onclick=()=>void prepare();
-const skip=link('', '#fleet',gate);skip.classList.add('rp-gate-skip');
+const gateButtons=append('div','rp-gate-buttons',undefined,gateControls);
+const retry=append('button','rp-pill rp-retry','',gateButtons);retry.type='button';retry.onclick=()=>void prepare();
+const skip=link('', '#fleet',gateButtons);skip.classList.add('rp-gate-skip');
 function renderGate(){
  const arabic=lang==='ar';
+ company.textContent=arabic?'فياض برقن':'Faiad Bergin';
+ sector.textContent=arabic?'للخدمات النفطية':'Oil Services';
  gateTitle.textContent=arabic?'جولة موقع الحفارات':'Rig site tour';
  gateStatus.textContent=isSkipped?(arabic?'تم تجاوز الجولة.':'Tour skipped.'):
    isFailed?(arabic?'تعذّر تحميل الجولة كاملة. يمكنك المحاولة مجدداً أو فتح السجلات مباشرة.':'The tour could not finish loading. Retry or open the records directly.'):
    reduced?(arabic?'جاري تجهيز الصورة الثابتة…':'Preparing the still image…'):
    (arabic?'جاري تجهيز الجولة كاملة. يبدأ التمرير بعد اكتمال التحميل.':'Preparing the entire tour. Story scrolling starts when loading finishes.');
  meter.max=Math.max(1,total);meter.value=done;progressRow.hidden=isFailed||isSkipped;
- percentage.textContent=`${Math.floor(100*done/Math.max(1,total))}%`;
+ const real=100*done/Math.max(1,total);
+ percentage.textContent=`${Math.floor(real)}%`;
+ level.setAttribute('transform',`translate(0 ${160-1.6*real})`);
+ emblem.style.setProperty('--rp-logo-y',`${7-.105*real}px`);
  meter.setAttribute('aria-label',arabic?'ملفات الجولة الجاهزة':'Tour assets ready');
  retry.textContent=isSkipped?(arabic?'تحميل الجولة':'Load the tour'):(arabic?'إعادة المحاولة':'Retry');retry.hidden=!(isFailed||isSkipped);
  skip.textContent=arabic?'افتح السجلات بدون الجولة':'Open records without the tour';
 }
 function skipTour(){
  if(!film||isReady)return;
- isSkipped=true;isFailed=false;loader?.close();document.documentElement.classList.remove('rp-story-locked');renderGate();
+ isSkipped=true;isFailed=false;loader?.close();root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');renderGate();
 }
 skip.addEventListener('click',skipTour);toData.addEventListener('click',skipTour);
 function releaseForRecords(){if(location.hash==='#fleet')skipTour();}
@@ -89,7 +126,7 @@ const portraitTitle=append('h1','rp-portrait-title',undefined,portraitMeta);
 const portraitDeck=append('div','rp-portrait-deck',undefined,stage);
 const portraitText=append('p','rp-portrait-text',undefined,portraitDeck);
 const portraitSteps=append('nav','rp-portrait-steps',undefined,stage);
-const chapterButtons=film&&!reduced?[0,.265,.465,.8].map((offset,i)=>{
+const chapterButtons=film&&!reduced?chapterOffsets.map((offset,i)=>{
  const step=append('button','rp-step',String(i+1).padStart(2,'0'),portraitSteps);step.type='button';
  step.onclick=()=>scrollTo({top:yard.getBoundingClientRect().top+scrollY+(yard.offsetHeight-stage.clientHeight)*offset});
  return step;
@@ -103,7 +140,7 @@ let lastPortraitState='';
 function renderPortrait(){
  renderGate();
  const chapter=film?(reduced?3:cuts.findIndex((cut,i)=>i<cuts.length-1&&portraitFrame>=cut&&portraitFrame<cuts[i+1])):-1;
- const final=film&&(reduced||portraitFrame>=YARD_TERMINAL);
+ const final=film&&(reduced||portraitFrame>=terminalFrame);
  const state=`${lang}:${chapter}:${final}`;
  if(state===lastPortraitState)return;
  lastPortraitState=state;
@@ -190,7 +227,8 @@ function display(target){
 function draw(){
  raf=0;if(!isReady||scrollY>top+yard.offsetHeight)return;
  const p=unit((scrollY-top)/range);
- display(yardFrameAt(p+.50001/range));
+ const position=p+.50001/range;
+ display(nativeTrack?Math.floor(unit(position/span)*terminalFrame):yardFrameAt(position));
  const shown=Math.max(0,last);stage.style.setProperty('--rp-progress',String(p));intro.style.opacity=String(1-ramp(shown,12,57));
  cards.forEach((c,i)=>{const start=cuts[i],end=cuts[i+1];const lead=ramp(shown,start,start+15)*(1-ramp(shown,end-18,end));c.el.style.setProperty('--rp-alpha',String(lead));c.el.style.visibility=lead>.02?'visible':'hidden';c.copy.style.opacity=String(ramp(shown,start+15,start+36));[...c.fields.children].forEach((el,k)=>el.style.opacity=String(ramp(shown,start+29+k*15,start+44+k*15)));});
 }
@@ -198,22 +236,26 @@ function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,
 async function prepare(){
  if(!film||isReady)return;
  if(isSkipped){history.replaceState(null,'',location.pathname+location.search);scrollTo(0,0);}
- isSkipped=isFailed=false;done=0;total=reduced?1:21;
+ isSkipped=isFailed=false;done=0;
+ root.classList.add('rp-loading');
  if(!reduced)document.documentElement.classList.add('rp-story-locked');
  const active=new ScrollFilm(`${end}frame?name=`,(loaded,count,name)=>{
   if(active!==loader||isSkipped)return;
-  if(!reduced&&name==='first.webp'&&active.frame(0,-1,ctx)===0){
+  if(!reduced&&name===active.first&&active.frame(0,-1,ctx)===0){
    paintPortrait(surface);stage.dataset.poster='yes';
   }
   done=loaded;total=count;renderGate();
- },reduced);loader=active;renderGate();
+ },reduced,nativeTrack);loader=active;total=active.names.length;renderGate();
  try{
   if(!ctx)throw new Error('Canvas unavailable');
   await active.load();
   if(active!==loader||isSkipped)return;
-  display(reduced?YARD_TERMINAL:0);
+  // Give the real 100% state one paint before revealing either landing.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  if(active!==loader||isSkipped)return;
+  display(reduced?terminalFrame:0);
   isReady=true;stage.classList.remove('rp-preparing');yard.classList.remove('rp-preload-height');gate.hidden=true;
-  document.documentElement.classList.remove('rp-story-locked');resize();
+  root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');resize();
  }catch{
   if(active!==loader||isSkipped)return;
   isFailed=true;renderGate();
