@@ -174,3 +174,18 @@
 .rp-gate-controls[hidden],.rp-gate-center .rp-gate-progress[hidden]{display:none}
 .rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-center{inset-block-end:28%}
 @media(max-height:540px){.rp-gate-center{inset:6% 18px 8%}.rp-gate-center .rp-gate-progress{margin-block-start:12px}.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-center{inset-block-end:37%}}
+/* Decorative motion begins at true zero; only the measured loader changes the progress value. */
+.rp-gate{isolation:isolate;overflow:hidden}
+.rp-gate-atmosphere{position:absolute;z-index:0;pointer-events:none;inset:-22%;opacity:.8;background:radial-gradient(ellipse 34% 35% at 44% 42%,#6683b83f,transparent 78%),radial-gradient(ellipse 26% 37% at 64% 55%,#bc8a5051,transparent 81%);animation:rp-atmosphere-drift 8s ease-in-out infinite alternate}
+.rp-gate-center,.rp-gate-controls{z-index:1}
+.rp-gate-emblem::before{content:"";position:absolute;inset:-25%;z-index:-1;border-radius:50%;background:radial-gradient(circle,#b79c744d 6%,#29416f4a 45%,transparent 72%);animation:rp-halo-breathe 4.2s ease-in-out infinite alternate}
+.rp-gate-emblem .rp-gate-orbit{position:absolute;inset:-11%;width:122%;height:122%;filter:none;pointer-events:none}
+.rp-gate-orbit .rp-orbit-track{fill:none;stroke:#edc28e36;stroke-width:.55;stroke-dasharray:1 5}
+.rp-gate-orbit .rp-orbit-light{fill:none;stroke:#ffdda8;stroke-width:1.45;stroke-linecap:round;stroke-dasharray:11 89;opacity:.82;transform-origin:50% 50%;animation:rp-orbit-spin 6.3s linear infinite}
+.rp-gate-emblem::after{content:"";position:absolute;z-index:3;inset:5%;border-radius:50%;pointer-events:none;overflow:hidden;background:linear-gradient(124deg,transparent 37%,#ffecc227 48%,#fbfcff15 52%,transparent 62%) -95% 0/220% 100% no-repeat;animation:rp-emblem-sheen 4.8s ease-in-out infinite}
+@keyframes rp-atmosphere-drift{from{transform:translate3d(-3%,1%,0) scale(.96);opacity:.58}to{transform:translate3d(4%,-2%,0) scale(1.11);opacity:.93}}
+@keyframes rp-halo-breathe{from{opacity:.48;transform:scale(.91)}to{opacity:.94;transform:scale(1.07)}}
+@keyframes rp-orbit-spin{to{transform:rotate(360deg)}}
+@keyframes rp-emblem-sheen{0%,15%{background-position:115% 0}66%,100%{background-position:-110% 0}}
+.rp-gate:has(.rp-gate-controls:not([hidden])) :is(.rp-gate-atmosphere,.rp-orbit-light),.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-emblem::before,.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-emblem::after{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.rp-gate-atmosphere,.rp-gate-emblem::before,.rp-gate-emblem::after,.rp-gate-orbit .rp-orbit-light{animation:none}}

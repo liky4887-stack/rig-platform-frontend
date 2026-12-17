@@ -1,6 +1,6 @@
 import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-yard-frames.mjs';
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
-import {mountHotspots} from './animated-rig-hotspots.mjs?v=2';
+import {mountHotspots} from './animated-rig-hotspots.mjs?v=5';
 
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=1';
 
@@ -65,15 +65,16 @@ const cuts=nativeTrack?[0,nativeTrack.starts[1],nativeTrack.starts[2],nativeTrac
 const chapterOffsets=nativeTrack?[0,...[1,2,4].map(i=>nativeTrack.starts[i]/terminalFrame*span)]:[0,.265,.465,.8];
 if(nativeTrack)root.classList.add('rp-native-portrait');
 if(film)root.classList.add('rp-loading');
-const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'توجد سجلات إضافية في لوحة التشغيل.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة عربات إقامة الطاقم.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','سكن الطاقم'],['Rig Platform','للقراءة فقط']]};
-const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'Additional records are available in Operations.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the crew caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Crew camp'],['Rig Platform','Read only']]};
+const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'يعرض هذا القسم أول السجلات المتاحة.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة الكرفانات في الساحة.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','كرفانات الموقع'],['Rig Platform','للقراءة فقط']]};
+const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'This view shows the first available records.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Site caravans'],['Rig Platform','Read only']]};
 let lang='ar', L=ar, fleet=null, detail=null, current=null, asset=null, activeRequest=null, error=false;
+let rigTab='overview',entryFromScene=false;
 const node=(n,cls,value)=>{const e=document.createElement(n);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
 const append=(n,cls,value,parent)=>{const e=node(n,cls,value);parent.append(e);return e;};
 const label=(value)=>value===null || value===undefined || value===''?'—':String(value);
 const link=(text,url,parent)=>{const a=append('a','rp-pill',text,parent);a.href=url;return a;};
 const header=append('header','rp-nav',undefined,root);append('strong','rp-brand','Rig Platform',header);
-const actions=append('div','rp-actions',undefined,header);const ops=link(L.ops,'/rig-platform',actions), toData=link(L.read,'#fleet',actions), change=append('button','rp-pill',L.lang,actions);change.type='button';
+const actions=append('div','rp-actions',undefined,header);const toData=link(L.read,'#fleet',actions), change=append('button','rp-pill',L.lang,actions);change.type='button';
 const yard=append('section',film&&!reduced?'rp-yard':'rp-cover',undefined,root);
 const stage=append('div','rp-pin rp-cinematic',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
 let isReady=false, isSkipped=false, isFailed=false, done=0, total=0, loader;
@@ -115,9 +116,12 @@ if(film){
  ambient=append('canvas','rp-ambient',undefined,picture);ambient.setAttribute('aria-hidden','true');ambientContext=ambient.getContext('2d',{alpha:false});
  surface=append('canvas','rp-frame',undefined,picture);surface.width=nativeTrack?720:1280;surface.height=nativeTrack?1280:720;surface.setAttribute('aria-hidden','true');
 }
-const hotspots=mountHotspots(stage,surface,Boolean(nativeTrack),()=>lang);
+const hotspots=mountHotspots(stage,surface,Boolean(nativeTrack),()=>lang,()=>{
+ activeRequest?.abort();current=detail=asset=null;rigTab='overview';entryFromScene=true;render();
+});
 portrait.addEventListener('change',()=>{if(isReady||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();renderPortrait();});
 const gate=append('section','rp-gate',undefined,stage);gate.hidden=!film;
+const atmosphere=append('div','rp-gate-atmosphere',undefined,gate);atmosphere.setAttribute('aria-hidden','true');
 const gateCenter=append('div','rp-gate-center',undefined,gate);
 const emblem=append('div','rp-gate-emblem',undefined,gateCenter);
 const SVG='http://www.w3.org/2000/svg';
@@ -130,6 +134,9 @@ const water=vector('g',{'clip-path':'url(#rp-water-mask)'},wave);const level=vec
 const wavePath='M -96 0 Q -72 -9 -48 0 T 0 0 T 48 0 T 96 0 T 144 0 T 192 0 T 240 0 T 288 0 T 336 0 V 180 H -96 Z';
 vector('path',{class:'rp-wave-back',d:wavePath},level);vector('path',{class:'rp-wave-front',d:wavePath},level);
 vector('circle',{class:'rp-wave-rim',cx:80,cy:80,r:76},wave);
+const orbit=vector('svg',{viewBox:'0 0 180 180',class:'rp-gate-orbit','aria-hidden':'true'},emblem);
+vector('circle',{class:'rp-orbit-track',cx:90,cy:90,r:87},orbit);
+vector('circle',{class:'rp-orbit-light',cx:90,cy:90,r:87,pathLength:100},orbit);
 const emblemAsset=root.dataset.loadingBrand||'';
 if(emblemAsset.startsWith('data:image/webp;base64,')){
  const mark=append('img','rp-gate-logo',undefined,emblem);mark.src=emblemAsset;mark.alt='';
@@ -217,7 +224,7 @@ const data=append('section','rp-data',undefined,root);data.id='fleet';header.cla
 const row=(heading,values,parent)=>{const el=append('div','rp-row',undefined,parent);append('strong','',label(heading),el);values.forEach(v=>append('span','',label(v),el));return el;};
 function group(parent,title,data,draw,sub=''){
  const g=append('section','rp-panel',undefined,parent);append('h3','',title,g);if(sub)append('p','rp-muted',sub,g);
- if(data.status==='restricted')append('p','rp-muted',L.denied,g);else if(!data.rows.length)append('p','rp-muted',L.empty,g);else data.rows.forEach(x=>draw(x,g));
+ if(data.status==='restricted')append('p','rp-muted',L.denied,g);else if(data.status==='unlinked')append('p','rp-muted',rigLabels().noVehicleLink,g);else if(!data.rows.length)append('p','rp-muted',L.empty,g);else data.rows.forEach(x=>draw(x,g));
  if(data.more)append('p','rp-muted',L.limit,g);
  return g;
 }
@@ -225,41 +232,67 @@ async function fetchData(method,query={},signal){
  const r=await fetch(`${end}${method}?${new URLSearchParams(query)}`,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'},signal});
  if(!r.ok)throw Error('not available');const j=await r.json();if(!j.message)throw Error('not available');return j.message;
 }
+const workspaceText={
+ ar:{overview:'النظرة العامة',fleet:'الإدارة والأسطول',daily:'التقارير اليومية',rigSections:'أقسام الحفارة',rigWorkspace:'ملف الحفارة',selectRig:'اختر حفارة',status:'الحالة',type:'النوع',location:'الموقع',vehicles:'مركبات الحفارة',noVehicleLink:'لا توجد في النظام علاقة مباشرة تربط المركبات بهذه الحفارة.',chooseAfterScene:'الحفارة الظاهرة في الجولة غير مربوطة بسجل. اختر حفارة مسجلة لفتح ملفها.',emptyRigTitle:'لا توجد حفارات مسجلة في المعاينة',emptyRigDetail:'عند توفر سجل حفارة، يظهر ملفها هنا: النظرة العامة والإدارة والأسطول والتقارير اليومية.',options:{Operating:'تعمل','Being prepared':'قيد التجهيز',Idle:'متوقفة',Land:'برية','Jack-up':'منصة رفع',Drillship:'سفينة حفر',Other:'أخرى','Tour 1':'الوردية ١','Tour 2':'الوردية ٢','Tour 3':'الوردية ٣'},reportStatus:{0:'مسودة',1:'معتمد',2:'ملغى'}},
+ en:{overview:'Overview',fleet:'Administration & fleet',daily:'Daily reports',rigSections:'Rig sections',rigWorkspace:'Rig workspace',selectRig:'Select a rig',status:'Status',type:'Type',location:'Location',vehicles:'Rig vehicles',noVehicleLink:'This system has no direct link between vehicles and this rig.',chooseAfterScene:'The rig in the film is not linked to a record. Select a registered rig to open its workspace.',emptyRigTitle:'No rigs are registered in this preview',emptyRigDetail:'A registered rig will show its overview, administration and fleet, and daily reports here.',options:{},reportStatus:{0:'Draft',1:'Submitted',2:'Cancelled'}}
+};
+const rigLabels=()=>workspaceText[lang]||workspaceText.ar;
 function render(){
  renderPortrait();
- document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';ops.textContent=L.ops;toData.textContent=L.read;change.textContent=L.lang;source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
+ document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';toData.textContent=L.read;change.textContent=L.lang;source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
  body.replaceChildren();
  if(error){append('p','rp-note',L.failed,body).setAttribute('role','status');return;}
  if(!fleet){append('p','rp-note',L.loading,body).setAttribute('role','status');return;}
  if(fleet.status==='restricted'){append('p','rp-note',L.denied,body);return;}
- if(!fleet.rows.length){append('p','rp-note',L.empty,body);return;}
- const grid=append('div','rp-grid',undefined,body), sidebar=append('aside','rp-panel rp-rigs',undefined,grid), content=append('div','rp-record',undefined,grid);
+ const text=rigLabels();
+ if(entryFromScene)append('p','rp-origin-note',text.chooseAfterScene,body);
+ if(!fleet.rows.length){const empty=append('section','rp-rig-empty rig-glass-record',undefined,body);append('h3','',text.emptyRigTitle,empty);append('p','rp-note',L.empty,empty);append('p','rp-muted',text.emptyRigDetail,empty);return;}
+ const grid=append('div','rp-grid',undefined,body), sidebar=append('aside','rp-panel rp-rigs',undefined,grid), content=append('div','rp-record rig-glass-record',undefined,grid);
+ append('h3','rp-list-heading',text.selectRig,sidebar);
  fleet.rows.forEach(r=>{const button=append('button','rp-pill',r.rig_name||r.name,sidebar);button.type='button';button.setAttribute('aria-pressed',String(r.name===current));button.onclick=()=>select(r.name);});
  if(fleet.more)append('p','rp-muted',L.limit,sidebar);
  if(!current){append('p','rp-note',L.pick,content);return;}
  if(!detail){append('p','rp-note',L.loading,content).setAttribute('role','status');return;}
- append('h3','rp-rig-title',detail.rig.rig_name||detail.rig.name,content);append('p','rp-muted',L.scope,content);
- const names=new Map();
- detail.maintenance.rows.forEach(x=>{if(x.asset)names.set(x.asset,x.equipment||x.asset);});
- detail.movements.rows.forEach(x=>{if(x.asset&&!names.has(x.asset))names.set(x.asset,x.asset);});
- const widgets=append('section','rp-panel',undefined,content);append('h3','',L.component,widgets);
- if(!names.size)append('p','rp-muted',L.noAsset,widgets);else{
-  const selectEl=append('select','rp-select',undefined,widgets);selectEl.setAttribute('aria-label',L.component);
-  const blank=append('option','',lang==='ar'?'كل سجلات الحفارة':'All rig records',selectEl);blank.value='';
-  names.forEach((v,k)=>{const op=append('option','',v,selectEl);op.value=k;});
-  selectEl.value=asset||'';selectEl.onchange=()=>{asset=selectEl.value||null;render();body.querySelector('.rp-select')?.focus();};
+ append('div','rp-rig-eyebrow',text.rigWorkspace,content);
+ append('h3','rp-rig-title',detail.rig.rig_name||detail.rig.name,content);
+ const menu=append('nav','rp-rig-sections',undefined,content);menu.setAttribute('aria-label',text.rigSections);
+ for(const key of ['overview','fleet','daily']){
+  const control=append('button','rp-rig-section',text[key],menu);control.type='button';control.dataset.section=key;
+  control.setAttribute('aria-pressed',String(rigTab===key));
+  control.onclick=()=>{rigTab=key;asset=null;render();body.querySelector(`[data-section=${key}]`)?.focus({preventScroll:true});};
  }
+ const region=append('div','rp-rig-section-content',undefined,content);region.dataset.sectionContent=rigTab;
+ if(rigTab==='overview'){
+  const overview=append('section','rp-panel',undefined,region);append('h3','',text.overview,overview);
+  row(text.status,[text.options[detail.rig.current_status]||detail.rig.current_status],overview);
+  row(text.type,[text.options[detail.rig.rig_type]||detail.rig.rig_type],overview);
+  row(text.location,[detail.rig.location],overview);
+  group(region,L.docs,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));
+  group(region,L.stock,detail.spares,(x,g)=>row(x.part_name,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));
+  return;
+ }
+ if(rigTab==='daily'){
+  group(region,text.daily,detail.daily,(x,g)=>row(x.report_number||x.report_date,[x.report_date,text.options[x.tour]||x.tour,text.reportStatus[x.docstatus]||null],g));
+  return;
+ }
+ const equipment=append('section','rp-panel',undefined,region);append('h3','',L.component,equipment);
+ const byAsset=detail.assets.rows;
+ if(detail.assets.status==='restricted')append('p','rp-muted',L.denied,equipment);
+ else if(!byAsset.length)append('p','rp-muted',L.noAsset,equipment);
+ else {
+  const list=append('div','rp-equipment-points',undefined,equipment);list.setAttribute('role','group');list.setAttribute('aria-label',L.component);
+  byAsset.forEach((item,index)=>{const point=append('button','rp-rig-section',item.asset_name||item.name,list);point.type='button';point.dataset.assetIndex=String(index);point.setAttribute('aria-pressed',String(asset===item.name));point.onclick=()=>{asset=asset===item.name?null:item.name;render();body.querySelector(`[data-asset-index="${index}"]`)?.focus({preventScroll:true});};});
+  if(detail.assets.more)append('p','rp-muted',L.limit,equipment);
+ }
+ if(asset){const linked=byAsset.find(a=>a.name===asset);append('p','rp-muted',L.assetOnly,region);append('h3','rp-selected-asset',linked?.asset_name||asset,region);}
  const scope=s=>asset?{...s,rows:s.rows.filter(x=>x.asset===asset)}:s;
- if(asset)append('p','rp-muted',L.assetOnly,content);else{
-  group(content,L.docs,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));
-  group(content,L.stock,detail.spares,(x,g)=>row(x.part_name||x.part_code,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));
- }
- group(content,L.rules,scope(detail.maintenance),(x,g)=>row(x.equipment||x.asset,[x.interval_hours,x.last_service_date],g));
- group(content,L.moves,scope(detail.movements),(x,g)=>row(x.item,[x.quantity,x.stock_uom],g),L.notStock);
+ group(region,L.rules,scope(detail.maintenance),(x,g)=>row(x.equipment,[x.interval_hours,x.last_service_date],g));
+ group(region,L.moves,scope(detail.movements),(x,g)=>row(x.item,[x.quantity,x.stock_uom],g),L.notStock);
+ group(region,text.vehicles,detail.vehicles,(x,g)=>row([x.make,x.model].filter(Boolean).join(' ')||x.name,[],g));
 }
 async function select(id){
- activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;render();
+ entryFromScene=false;rigTab='overview';activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;render();
  try{const v=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
  catch{if(!control.signal.aborted){const box=body.querySelector('.rp-record');if(box){box.replaceChildren();append('p','rp-note',L.failed,box).setAttribute('role','status');}}}
 }
