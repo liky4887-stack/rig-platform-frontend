@@ -3,6 +3,8 @@
  const card=document.querySelector('body.rig-glass-login[data-path=login] .for-login .page-card-head');
  if(!card)return;
  const english=document.documentElement.lang==='en';
+ const submit=card.closest('.for-login')?.querySelector('button[type=submit]');
+ if(submit)submit.textContent=english?'Sign in':'تسجيل الدخول';
  const logo=card.querySelector('.app-logo');
  if(logo){
   const brand=document.createElement('div');brand.className='rp-login-brand';

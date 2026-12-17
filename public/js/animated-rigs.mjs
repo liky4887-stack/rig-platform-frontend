@@ -16,6 +16,15 @@ history.scrollRestoration='manual';
 // A new document starts the tour; in-page records links still use #fleet.
 if(initialUrl.hash==='#fleet'){initialUrl.hash='';history.replaceState(history.state,'',initialUrl);}
 const urlMode=initialUrl.searchParams;
+const enterRecords=urlMode.get('entry')==='records';
+const tourURL=new URL(location.pathname,location.origin);
+for(const key of ['view','quality','_rig_track'])if(urlMode.has(key))tourURL.searchParams.set(key,urlMode.get(key));
+const returnURL=new URL(tourURL);returnURL.searchParams.set('entry','records');
+const loginLink=language=>{
+ const target=new URL('/login',location.origin);target.searchParams.set('redirect-to',returnURL.pathname+returnURL.search);
+ if(language==='en')target.searchParams.set('_lang','en');return target.pathname+target.search;
+};
+if(enterRecords)root.dataset.entry='records';
 const knownTrack=value=>value==='portrait'||value==='landscape'?value:null;
 const explicitView=knownTrack(urlMode.get('view'));
 const autoHint=knownTrack(urlMode.get('_rig_track'));
@@ -29,7 +38,7 @@ const nativeTrack=verticalTrack&&selectedTrack==='portrait'?verticalTrack:null;
 root.dataset.track=nativeTrack?'portrait':'landscape';
 // Some tablet browsers settle or rotate after module evaluation. Give the
 // viewport time to settle, then reopen that mode before showing any other clip.
-if(verticalTrack&&!explicitView){
+if(verticalTrack&&!explicitView&&!enterRecords){
  let orientationTimer;
  const reconcile=()=>{
   clearTimeout(orientationTimer);
@@ -102,6 +111,10 @@ records.action.classList.add('rp-nimbus-active');new ResizeObserver(positionBubb
 
 const yard=append('section',film&&!reduced?'rp-yard':'rp-cover',undefined,root);
 const stage=append('div','rp-pin rp-cinematic',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
+const quick=append('nav','rp-quick-access',undefined,stage);
+const quickRecords=link('', '#fleet',quick),quickLogin=link('',loginLink(lang),quick);
+quickRecords.classList.add('rp-quick-rigs');quickLogin.classList.add('rp-quick-login');
+quickRecords.addEventListener('click',()=>{selectBubble(records);skipTour();});
 let isReady=false, isSkipped=false, isFailed=false, done=0, total=0, loader, retryTimer=0, playbackRecovered=false;
 if(film){stage.classList.add('rp-preparing');if(!reduced){document.documentElement.classList.add('rp-story-locked');yard.classList.add('rp-preload-height');}}
 let surface,ambient,ambientContext;
@@ -219,7 +232,7 @@ function skipTour(){
 }
 skip.addEventListener('click',skipTour);toData.addEventListener('click',()=>{selectBubble(records);skipTour();});
 platform.action.addEventListener('click',e=>{
- e.preventDefault();selectBubble(platform);
+ e.preventDefault();if(enterRecords){location.assign(tourURL.pathname+tourURL.search);return;}selectBubble(platform);
  if(location.hash){const clean=new URL(location.href);clean.hash='';history.replaceState(history.state,'',clean);}
  scrollTo(0,0);if(film&&isSkipped){isSkipped=false;void prepare();}
 });
@@ -267,7 +280,7 @@ function renderPortrait(){
 const intro=append('div','rp-intro',undefined,stage);const introTitle=append('h1','',L.intro,intro),introCopy=append('p','',film?L.hint:L.noFilm,intro);
 const cards=Array.from({length:4},(_,i)=>{const el=append('div','rp-beat',undefined,stage);const tag=append('small','',`0${i+1} / 04 · ${L.tag}`,el), title=append('h2','',L.parts[i],el), copy=append('p','',L.detail[i],el), fields=append('div','rp-tags',undefined,el);return {el,tag,title,copy,fields};});
 const rail=append('div','rp-rail',undefined,stage);rail.setAttribute('aria-hidden','true');
-const data=append('section','rp-data',undefined,root);data.id='fleet';data.append(header);const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
+const data=append('section','rp-data',undefined,root);data.id='fleet';data.append(header);const recordLogin=link('',loginLink(lang),header);recordLogin.classList.add('rp-record-login');const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
 const localizeStory=mountPostTour(root,data,skipTour);
 const row=(heading,values,parent)=>{const el=append('div','rp-row',undefined,parent);append('strong','',label(heading),el);values.forEach(v=>append('span','',label(v),el));return el;};
 function group(parent,title,data,draw,sub=''){
@@ -289,6 +302,9 @@ const demoText=()=>lang==='ar'?'بيانات توضيحية للمعاينة ف�
 const demoName=r=>demo&&r.name.startsWith('PREVIEW-DEMO-')?(r[lang]||r.en):r.rig_name||r.name;
 function render(){
  renderPortrait();localizeStory(lang);
+ quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
+ quickRecords.textContent=lang==='ar'?'عرض الحفارات':'View rigs';
+ for(const entry of [quickLogin,recordLogin]){entry.href=loginLink(lang);entry.textContent=lang==='ar'?'تسجيل الدخول':'Sign in';}
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';header.setAttribute('aria-label',lang==='ar'?'التنقل في منصة الحفارات':'Rig Platform navigation');platform.action.setAttribute('aria-label',lang==='ar'?'Rig Platform، بداية الجولة':'Rig Platform, back to the tour');records.title.textContent=L.read;language.title.textContent=L.lang;positionBubble();source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
  body.replaceChildren();
@@ -436,5 +452,5 @@ async function prepare(attempt=0){
 if(film){
  const geometry=new ResizeObserver(resize);geometry.observe(yard);geometry.observe(stage);
  window.addEventListener('scroll',queue,{passive:true});
- scrollTo(0,0);void prepare();
+ scrollTo(0,0);if(enterRecords)skipTour();else void prepare();
 }

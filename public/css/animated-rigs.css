@@ -203,3 +203,12 @@
 .rp-gate-fill{display:block;width:100%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ae7e4b,#f6d096);transform-origin:left;transform:scaleX(0);will-change:transform}
 .rp-gate-percent{min-width:3ch;font-variant-numeric:tabular-nums}
 @media(forced-colors:active){.rp-gate-progress>.rp-gate-meter{position:static;inline-size:auto;block-size:6px;min-width:70px;clip-path:none;appearance:auto}.rp-gate-track{display:none}}
+
+/* One discreet entry on the first screen; the signed-in tour and loader are
+   otherwise unchanged. The same address opens Frappe sign-in if needed. */
+.rp-quick-access{position:absolute;z-index:12;inset-block-start:max(14px,env(safe-area-inset-top));inset-inline-end:max(14px,env(safe-area-inset-right));display:flex;gap:5px;max-width:calc(100% - 28px);padding:4px;border:1px solid #cadbf566;border-radius:999px;background:#0f1c2bed;box-shadow:0 5px 15px #030b19a8}
+.rp-quick-access .rp-pill,.rp-record-login{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:6px 12px;border-radius:999px;line-height:1.2;text-decoration:none;white-space:nowrap;font-size:clamp(11px,2.8vw,14px);color:#edf6ff}
+.rp-quick-access .rp-quick-rigs{background:linear-gradient(145deg,#527597,#233b54);border-color:#a4bfe0;text-shadow:0 1px 2px #081c30}
+.rp-record-nav{gap:6px;flex-wrap:wrap}
+.rp-record-login{align-self:center;background:#273447;border-color:#889cb24f}
+#rig-animated[data-entry=records] :is(.rp-yard,.rp-cover,.rp-story){display:none}
