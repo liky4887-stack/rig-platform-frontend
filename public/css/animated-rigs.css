@@ -45,31 +45,22 @@
  .rp-rail{bottom:71px}
 }
 
-/* Portrait art direction. The alternate immersive preview uses a crop for the
-   background only and retains a full-frame view from the same decoded pixels. */
-.rp-portrait-steps,.rp-portrait-wide-label{display:none}
+/* Portrait extends the scene above and below without cropping the source. */
+.rp-portrait-steps{display:none}
 @media(max-width:620px) and (orientation:portrait){
  .rp-pin{--photo-center:42.5%}
- .rp-picture .rp-ambient{filter:blur(5px) brightness(.76) saturate(.87);object-position:54% 50%;inset:-4%;width:108%;height:108%}
- .rp-picture:after{background:linear-gradient(180deg,#0d1425e8 1%,#111a2eba 16%,#171d2b72 32%,#1720310d 50%,#111a2e5c 65%,#111a2ec9 85%,#101727 100%)}
+ .rp-picture .rp-ambient{filter:blur(5px);object-fit:fill;inset:0;width:100%;height:100%;transform:scaleX(1.04)}
+ .rp-picture:after{background:linear-gradient(180deg,#0d1425e5 0%,#1018277d 12%,transparent calc(var(--photo-center) - var(--photo-half)),transparent calc(var(--photo-center) + var(--photo-half)),#111a2e97 79%,#0e1727ed 100%)}
+ .rp-picture .rp-first,.rp-picture .rp-terminal,.rp-picture .rp-frame{box-shadow:none;mask-image:linear-gradient(transparent,#000 4px,#000 calc(100% - 4px),transparent)}
  .rp-portrait-meta{top:clamp(72px,10.6svh,105px)}
  .rp-portrait-deck{top:calc(var(--photo-center) + var(--photo-half) + clamp(15px,3svh,27px));background:#101a2bed;backdrop-filter:blur(5px)}
  .rp-portrait-steps:not(:empty){position:absolute;z-index:6;inset-inline:clamp(16px,5.3vw,30px);bottom:calc(clamp(77px,11svh,102px) + 17px);display:flex;gap:7px;align-items:center;justify-content:flex-start}
  .rp-step{display:grid;place-items:center;min-height:44px;min-width:44px;padding:0 5px;background:#111a2be8;color:var(--rp-paper);border:1px solid #f0d2a86a;border-radius:8px;cursor:pointer;font:600 12px system-ui;letter-spacing:.08em}
  .rp-step[aria-current=step]{background:#eac088;border-color:#eac088;color:#17202d}
  .rp-step:focus-visible{outline:2px solid #fff5de;outline-offset:2px}
- #rig-animated[data-portrait=immersive] .rp-picture{--wide-top:56%;--wide-width:73%}
- #rig-animated[data-portrait=immersive] .rp-picture .rp-first,#rig-animated[data-portrait=immersive] .rp-picture .rp-terminal,#rig-animated[data-portrait=immersive] .rp-picture .rp-frame{inset:0;width:100%;height:100%;aspect-ratio:auto;transform:none;object-position:var(--portrait-focus,53%) 50%;object-fit:cover;z-index:1;box-shadow:none}
- #rig-animated[data-portrait=immersive] .rp-picture:after{background:linear-gradient(180deg,#0f1729e8 1%,#101827a3 20%,#15345405 40%,#1018271c 52%,#0e1829b8 70%,#0f1728 95%)}
- #rig-animated[data-portrait=immersive] .rp-picture .rp-ambient{inset:var(--wide-top) auto auto;inset-inline-start:clamp(16px,5.3vw,30px);width:var(--wide-width);height:auto;aspect-ratio:16/9;object-fit:contain;filter:none;border:1px solid #ffdfaaac;border-radius:9px;box-shadow:0 8px 24px #080f20a0;z-index:4;background:#121b2c}
- #rig-animated[data-portrait=immersive] .rp-portrait-wide-label:not([hidden]){display:block;position:absolute;z-index:6;inset-inline-start:clamp(21px,6vw,36px);top:56%;transform:translateY(-52%);padding:4px 8px;border:1px solid #ffdfaa80;border-radius:6px;background:#101928f0;color:#ffe8bf;font-size:11px;pointer-events:none}
- #rig-animated[data-portrait=immersive] .rp-portrait-deck{top:auto;bottom:calc(clamp(77px,11svh,102px) + 13px);padding-block:8px}
- #rig-animated[data-portrait=immersive] .rp-portrait-steps{display:none}
 }
 @media(max-width:620px) and (orientation:portrait) and (max-height:740px){
  .rp-pin{--photo-center:43%}
  .rp-portrait-meta{top:65px}
  .rp-portrait-steps:not(:empty){display:none}
- #rig-animated[data-portrait=immersive] .rp-picture{--wide-top:49%;--wide-width:59%}
- #rig-animated[data-portrait=immersive] .rp-portrait-wide-label:not([hidden]){top:49%}
 }

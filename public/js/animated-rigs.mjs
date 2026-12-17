@@ -6,8 +6,6 @@ const film=root.dataset.film==='yes';
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const portrait=window.matchMedia('(max-width: 620px) and (orientation: portrait)');
 const cuts=[49,194,338,611,999];
-const immersivePortrait=new URLSearchParams(location.search).get('portrait')==='immersive';
-if(immersivePortrait)root.dataset.portrait='immersive';
 const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'توجد سجلات إضافية في لوحة التشغيل.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة عربات إقامة الطاقم.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','سكن الطاقم'],['Rig Platform','للقراءة فقط']]};
 const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'Additional records are available in Operations.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the crew caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Crew camp'],['Rig Platform','Read only']]};
 let lang='ar', L=ar, fleet=null, detail=null, current=null, asset=null, activeRequest=null, error=false;
@@ -23,7 +21,28 @@ let surface,terminal,first,ambient,ambientContext;
 let portraitFrame=0;
 function paintPortrait(source){
  if(!portrait.matches||!ambientContext||!source||('complete' in source&&!source.naturalWidth))return;
- ambientContext.drawImage(source,0,0,ambient.width,ambient.height);
+ const {width:viewportW,height:viewportH}=stage.getBoundingClientRect();
+ if(!viewportW||!viewportH)return;
+ const width=Math.min(480,Math.ceil(viewportW));
+ const height=Math.ceil(viewportH*width/viewportW);
+ if(ambient.width!==width||ambient.height!==height){ambient.width=width;ambient.height=height;}
+ const ratio=parseFloat(getComputedStyle(stage).getPropertyValue('--photo-center'))/100||.425;
+ const center=height*ratio, pictureHeight=width*YARD_HEIGHT/YARD_WIDTH;
+ const top=Math.max(0,center-pictureHeight/2),bottom=Math.min(height,center+pictureHeight/2);
+ const sw=source.naturalWidth||source.width,sh=source.naturalHeight||source.height;
+ const topBand=Math.max(2,Math.round(sh*.20)),bottomBand=Math.max(2,Math.round(sh*.24));
+ // Reflect only sky/ground edge strips vertically. The source scene itself is untouched.
+ ambientContext.save();
+ ambientContext.translate(0,top);
+ ambientContext.scale(1,-1);
+ ambientContext.drawImage(source,0,2,sw,topBand,0,-3,width,top+3);
+ ambientContext.restore();
+ ambientContext.save();
+ ambientContext.translate(0,height);
+ ambientContext.scale(1,-1);
+ ambientContext.drawImage(source,0,sh-bottomBand,sw,bottomBand,0,0,width,height-bottom+1);
+ ambientContext.restore();
+ ambientContext.drawImage(source,0,0,sw,sh,0,top,width,bottom-top);
  ambient.dataset.ready='yes';
 }
 if(film){ambient=append('canvas','rp-ambient',undefined,picture);ambient.width=480;ambient.height=270;ambient.setAttribute('aria-hidden','true');ambientContext=ambient.getContext('2d',{alpha:false});first=append('img','rp-first',undefined,picture);first.src=`${end}frame?name=first.webp`;first.alt='';terminal=append('img','rp-terminal',undefined,picture);terminal.src=`${end}frame?name=terminal.png`;terminal.alt='';if(reduced)terminal.style.visibility='visible';else{surface=append('canvas','rp-frame',undefined,picture);surface.width=YARD_WIDTH;surface.height=YARD_HEIGHT;}}
@@ -38,7 +57,6 @@ const portraitCounter=append('div','rp-portrait-counter',undefined,portraitEyebr
 const portraitTitle=append('h1','rp-portrait-title',undefined,portraitMeta);
 const portraitDeck=append('div','rp-portrait-deck',undefined,stage);
 const portraitText=append('p','rp-portrait-text',undefined,portraitDeck);
-const wideLabel=append('span','rp-portrait-wide-label',undefined,stage);
 const portraitSteps=append('nav','rp-portrait-steps',undefined,stage);
 const chapterButtons=film&&!reduced?[0,.265,.465,.8].map((offset,i)=>{
  const step=append('button','rp-step',String(i+1).padStart(2,'0'),portraitSteps);step.type='button';
@@ -60,9 +78,6 @@ function renderPortrait(){
  portraitLabel.textContent=L.tag;
  const current=String(Math.max(1,chapter+1)).padStart(2,'0');
  portraitCounter.textContent=film?`${current} / 04`:'';
- picture.style.setProperty('--portrait-focus',['43%','50%','39%','75%'][Math.max(0,chapter)]);
- wideLabel.textContent=film?(lang==='ar'?'المشهد الكامل':'Full scene'):'';
- wideLabel.hidden=!film;
  portraitSteps.setAttribute('aria-label',lang==='ar'?'فصول الجولة':'Tour chapters');
  chapterButtons.forEach((button,i)=>{button.setAttribute('aria-label',L.parts[i]);if(i===Math.max(0,chapter))button.setAttribute('aria-current','step');else button.removeAttribute('aria-current');});
  portraitTitle.textContent=chapter<0?L.intro:L.parts[chapter];
@@ -141,7 +156,7 @@ if(surface){
    const shown=Math.max(0,last);stage.style.setProperty('--rp-progress',String(p));intro.style.opacity=String(1-ramp(shown,12,57));
    cards.forEach((c,i)=>{const start=cuts[i],end=cuts[i+1];const lead=ramp(shown,start,start+15)*(1-ramp(shown,end-18,end));c.el.style.setProperty('--rp-alpha',String(lead));c.el.style.visibility=lead>.02?'visible':'hidden';c.copy.style.opacity=String(ramp(shown,start+15,start+36));[...c.fields.children].forEach((el,k)=>el.style.opacity=String(ramp(shown,start+29+k*15,start+44+k*15)));});
   }
-  function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);queue();}
+  function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);if(last>=0)paintPortrait(last===YARD_TERMINAL?terminal:surface);queue();}
   new ResizeObserver(resize).observe(yard);window.addEventListener('scroll',queue,{passive:true});resize();
  }
 }
