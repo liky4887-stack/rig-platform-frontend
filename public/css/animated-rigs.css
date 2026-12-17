@@ -4,7 +4,7 @@
 /* Portrait uses the uncropped source over a tonal extension of the same frame.
    Keep text and tap targets outside the image, and leave desktop untouched. */
 .rp-ambient,.rp-portrait-meta,.rp-portrait-deck,.rp-portrait-footer{display:none}
-@media(max-width:620px) and (orientation:portrait){
+@media(orientation:portrait){
  .rp-nav{inset:max(10px,env(safe-area-inset-top)) 12px auto;gap:4px;align-items:center}
  .rp-brand,.rp-actions{background:#101929ed;border-color:#f6d4a82e;border-radius:11px}
  .rp-brand{padding:0 8px;min-height:44px;font-size:12px;white-space:nowrap}
@@ -34,7 +34,7 @@
  .rp-content>.rp-note{border:1px solid #d6b48942;border-radius:10px;padding:13px 15px;background:#1a2638}
  .rp-cover .rp-pin{min-height:unset;height:100svh}
 }
-@media(max-width:620px) and (orientation:portrait) and (max-height:700px){
+@media(orientation:portrait) and (max-height:700px){
  .rp-pin{--photo-center:43%}
  .rp-portrait-meta{top:65px}
  .rp-portrait-eyebrow{padding-block:5px}
@@ -47,7 +47,7 @@
 
 /* Portrait extends the scene above and below without cropping the source. */
 .rp-portrait-steps{display:none}
-@media(max-width:620px) and (orientation:portrait){
+@media(orientation:portrait){
  .rp-pin{--photo-center:42.5%}
  .rp-picture .rp-ambient{filter:blur(5px);object-fit:fill;inset:0;width:100%;height:100%;transform:scaleX(1.04)}
  .rp-picture:after{background:linear-gradient(180deg,#0d1425e5 0%,#1018277d 12%,transparent calc(var(--photo-center) - var(--photo-half)),transparent calc(var(--photo-center) + var(--photo-half)),#111a2e97 79%,#0e1727ed 100%)}
@@ -59,8 +59,37 @@
  .rp-step[aria-current=step]{background:#eac088;border-color:#eac088;color:#17202d}
  .rp-step:focus-visible{outline:2px solid #fff5de;outline-offset:2px}
 }
-@media(max-width:620px) and (orientation:portrait) and (max-height:740px){
+@media(orientation:portrait) and (max-height:740px){
  .rp-pin{--photo-center:43%}
  .rp-portrait-meta{top:65px}
  .rp-portrait-steps:not(:empty){display:none}
 }
+
+/* A single fully decoded canvas is the only foreground at every breakpoint. */
+.rp-picture .rp-frame{visibility:visible}
+.rp-story-locked,.rp-story-locked body{overflow:hidden;overscroll-behavior:none}
+.rp-yard.rp-preload-height{height:100svh}
+.rp-preparing .rp-picture,.rp-preparing .rp-intro,.rp-preparing .rp-beat,.rp-preparing .rp-rail,.rp-preparing .rp-portrait-meta,.rp-preparing .rp-portrait-deck,.rp-preparing .rp-portrait-steps,.rp-preparing .rp-portrait-footer{visibility:hidden!important}
+.rp-gate{position:absolute;z-index:10;inset:50% 0 auto;transform:translateY(-50%);width:min(calc(100% - 32px),520px);margin-inline:auto;padding:24px;border:1px solid #eac28b74;border-radius:12px;background:#172438;color:var(--rp-paper)}
+.rp-gate[hidden],.rp-gate [hidden]{display:none}
+.rp-gate-title{margin:0;font-size:clamp(23px,5vw,36px);line-height:1.1}
+.rp-gate-status{color:var(--rp-ink);line-height:1.6;min-height:3.2em}
+.rp-gate-meter{display:block;width:100%;height:13px;accent-color:var(--rp-gold);direction:ltr;margin:0 0 18px}
+.rp-gate-skip,.rp-retry{display:inline-flex;align-items:center;min-height:44px;margin-inline-end:7px;margin-block-end:6px}
+@media(orientation:portrait) and (min-width:621px){
+ .rp-pin{--photo-center:46%}
+ .rp-portrait-eyebrow,.rp-portrait-deck,.rp-portrait-footer,.rp-portrait-steps{max-width:520px}
+ .rp-portrait-meta,.rp-portrait-deck,.rp-portrait-footer,.rp-portrait-steps:not(:empty){inset-inline:clamp(31px,6vw,72px)}
+ .rp-portrait-meta{top:clamp(72px,8.6svh,105px)}
+}
+
+/* The already-decoded opening still is the only visible image during preload. */
+.rp-pin.rp-preparing[data-poster=yes] .rp-picture{visibility:visible!important}
+.rp-preparing .rp-picture:after{background:linear-gradient(0deg,#111b2beb 0%,#101a2680 23%,transparent 45%)}
+.rp-gate{inset:auto 0 max(18px,env(safe-area-inset-bottom));transform:none;padding:clamp(13px,3vw,22px);background:#142033f5}
+.rp-gate-title{font-size:clamp(21px,4vw,29px)}
+.rp-gate-status{min-height:auto;margin:.55em 0 .7em}
+.rp-gate-progress{display:flex;align-items:center;gap:10px;direction:ltr;margin:0 0 9px}
+.rp-gate-meter{margin:0;flex:1;min-width:70px}
+.rp-gate-percent{min-width:4ch;white-space:nowrap;text-align:right;font:700 15px system-ui;color:#ffe1b4;font-variant-numeric:tabular-nums}
+.rp-gate-skip{margin-bottom:0}
