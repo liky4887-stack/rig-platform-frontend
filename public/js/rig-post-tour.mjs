@@ -20,12 +20,12 @@ export function mountPostTour(parent,before,onRecords){
  const parts=storyCopy.ar.chapters.map((_,i)=>{
   const section=item('section','rp-story-scene',main);section.style.setProperty('--rp-story-layer',String(i+1));if(i) section.classList.add('rp-story-incoming');
   const shell=item('div','rp-story-shell',section),top=item('div','rp-story-top',shell),mark=item('div','rp-story-count',top);mark.textContent=`0${i+1} / 05`;mark.dir='ltr';
-  const kicker=item('p','rp-story-kicker',top),card=item('div','rp-story-card',shell),title=item('h2','rp-story-title',card),body=item('p','rp-story-copy',card),tags=item('ul','rp-story-tags',card);
+  const words=item('div','rp-story-words',shell),title=item('h2','rp-story-title',words),body=item('p','rp-story-copy',words);
   title.id=`rig-story-heading-${i+1}`;section.setAttribute('aria-labelledby',title.id);
   const dots=item('div','rp-story-index',shell);dots.setAttribute('aria-hidden','true');for(let j=0;j<5;j++){const dot=item('span',j===i?'rp-story-current':'',dots);}
-  const cta=i===4?item('a','rp-story-cta',card):null;
+  const cta=i===4?item('a','rp-story-cta',words):null;
   if(cta){cta.href='#fleet';cta.addEventListener('click',onRecords);}
-  return {section,shell,kicker,title,body,tags,cta};
+  return {section,shell,title,body,cta};
  });
  const motion=matchMedia('(prefers-reduced-motion: reduce)'), compact=matchMedia('(max-height: 558px)');
  let raf=0,measureRaf=0, height=0, geometry=[];
@@ -52,8 +52,12 @@ export function mountPostTour(parent,before,onRecords){
  window.addEventListener('scroll',queue,{passive:true});window.addEventListener('resize',queueMeasure,{passive:true});
  window.visualViewport?.addEventListener('resize',queueMeasure,{passive:true});motion.addEventListener('change',queueMeasure);compact.addEventListener('change',queueMeasure);
  const observer=new ResizeObserver(queueMeasure);observer.observe(parent);for(const {section} of parts)observer.observe(section);queueMeasure();
- return lang=>{
-  const copy=storyCopy[lang]||storyCopy.ar;main.setAttribute('aria-label',copy.label);
-  parts.forEach((part,i)=>{const [name,title,description,tags]=copy.chapters[i];part.kicker.textContent=name;part.title.textContent=title;part.body.textContent=description;part.tags.replaceChildren();tags.forEach(label=>{item('li','',part.tags).textContent=label;});if(part.cta)part.cta.textContent=copy.open;});queueMeasure();
+ let image;
+ return {
+  setImage(url){if(image)URL.revokeObjectURL(image);image=url;main.style.setProperty('--rp-story-image',`url("${url}")`);},
+  localize(lang){
+   const copy=storyCopy[lang]||storyCopy.ar;main.setAttribute('aria-label',copy.label);
+   parts.forEach((part,i)=>{const [,title,description]=copy.chapters[i];part.title.textContent=title;part.body.textContent=description;if(part.cta)part.cta.textContent=copy.open;});queueMeasure();
+  }
  };
 }

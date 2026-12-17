@@ -1,36 +1,21 @@
-/* These panels follow the film pin in document order. Each incoming panel covers its predecessor. */
+/* Clean editorial scenes. One already-decoded still supplies the backdrop;
+   gradients and flat typography don't rerasterize SVG filters as pages rotate. */
 .rp-story{position:relative;isolation:isolate;overflow-x:clip;background:#101a26}
-.rp-story-scene{--rp-story-glow:#365271;--rp-story-back:#111e32;min-height:100svh;min-height:100dvh;position:relative;z-index:var(--rp-story-layer,1)}
-.rp-story-scene:nth-child(2){--rp-story-glow:#30636d;--rp-story-back:#122b33}
-.rp-story-scene:nth-child(3){--rp-story-glow:#4f596e;--rp-story-back:#242838}
-.rp-story-scene:nth-child(4){--rp-story-glow:#3c5f8b;--rp-story-back:#142441}
-.rp-story-scene:nth-child(5){--rp-story-glow:#327079;--rp-story-back:#122735}
-.rp-story-shell{position:relative;min-height:inherit;display:grid;grid-template-rows:auto 1fr auto;gap:clamp(24px,5svh,55px);padding:clamp(26px,6vw,72px) clamp(23px,7vw,110px);background:radial-gradient(ellipse at 85% 4%,var(--rp-story-glow),transparent 67%),linear-gradient(152deg,var(--rp-story-back),#0b1627);transform-origin:bottom left;isolation:isolate}
-.rp-story-shell::before{position:absolute;inset:0;content:"";z-index:-1;pointer-events:none;background:url('../images/rig-vesper-ribbons.svg') center/cover no-repeat;opacity:.54}
-.rp-story-top{display:flex;align-items:center;justify-content:space-between;gap:15px;padding-block-end:clamp(10px,2.4vw,22px);border-block-end:1px solid #c6d6ee4d}
-.rp-story-count,.rp-story-kicker{font-size:clamp(12px,2vw,15px);font-weight:650;color:#d6e8fb;margin:0}
-.rp-story-kicker{letter-spacing:.015em}.rp-story-count{display:inline-flex;align-items:center;gap:10px;color:#d1e6ff;font-variant-numeric:tabular-nums}
-.rp-story-count::before,.rp-story-current{content:"";width:10px;height:10px;border-radius:50%;background:var(--rp-bubble-fill);box-shadow:var(--rp-bubble-rim)}
-.rp-story-card{align-self:center;position:relative;isolation:isolate;padding:clamp(32px,8vw,86px) clamp(23px,7vw,86px) clamp(36px,8vw,88px);min-width:0}
-.rp-story-card::before{position:absolute;inset:0;z-index:-1;content:"";pointer-events:none;background:url('../images/rig-vesper-plate.svg') center/100% 100% no-repeat;filter:drop-shadow(0 22px 28px #030814a0)}
-.rp-story-title{margin:0;color:#f2f7ff;font-weight:690;font-size:clamp(29px,7vw,96px);line-height:1.14;text-wrap:balance}
-.rp-story-copy{margin:clamp(16px,3.3vw,35px) 0 0;max-width:55ch;color:#dfedfb;font-size:clamp(14px,2.45vw,22px);line-height:1.65;text-wrap:pretty}
-.rp-story-tags{display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:clamp(16px,3vw,29px) 0 0}
-.rp-story-tags li,.rp-story-cta{display:inline-flex;align-items:center;border-radius:999px;border:1px solid #aad3f260;padding:7px 13px;background:#223b56a0;color:#e4f1fe;font-size:clamp(11px,1.7vw,14px);line-height:1.45}
-.rp-story-index{display:flex;gap:10px;align-items:center;justify-content:center;min-height:15px}.rp-story-index span{width:7px;height:7px;background:#aec7de66;border-radius:50%}.rp-story-index .rp-story-current{width:10px;height:10px;background:var(--rp-bubble-fill)}
-.rp-story-cta{margin-block-start:clamp(16px,3.5vw,32px);min-height:44px;color:#071a2e;background:#b1d9f5;box-shadow:var(--rp-bubble-rim);font-weight:700;text-decoration:none}
-.rp-story-cta:hover{background:#e4f3ff}.rp-story-cta:focus-visible{outline:2px solid #d6ecff;outline-offset:4px}
+.rp-story-scene{--rp-story-back:#15283b;--rp-story-wash:#46648861;--rp-story-position:50% 57%;min-height:100svh;min-height:100dvh;position:relative;z-index:var(--rp-story-layer,1)}
+.rp-story-scene:nth-child(2){--rp-story-back:#132a2c;--rp-story-wash:#3769646b;--rp-story-position:43% 50%}
+.rp-story-scene:nth-child(3){--rp-story-back:#2b2330;--rp-story-wash:#73616c62;--rp-story-position:61% 58%}
+.rp-story-scene:nth-child(4){--rp-story-back:#152641;--rp-story-wash:#4360866b;--rp-story-position:53% 48%}
+.rp-story-scene:nth-child(5){--rp-story-back:#152b33;--rp-story-wash:#3d6d777a;--rp-story-position:58% 55%}
+.rp-story-shell{position:relative;min-height:inherit;display:grid;grid-template-rows:auto 1fr auto;gap:clamp(24px,5svh,55px);padding:clamp(25px,5.2vw,74px) clamp(25px,9vw,136px);background:var(--rp-story-back);transform-origin:bottom left;isolation:isolate}
+.rp-story-shell::before{position:absolute;inset:0;content:'';z-index:-1;pointer-events:none;background:linear-gradient(0deg,#081321 4%,#0b1727ee 18%,#0c1929bb 49%,#0c1c2e47 76%,#091521a8),linear-gradient(152deg,var(--rp-story-wash),#0b152a32),var(--rp-story-image,none) var(--rp-story-position)/cover no-repeat}
+.rp-story-top{display:flex;align-items:center;justify-content:flex-start;gap:15px;padding-block-end:12px;border-block-end:1px solid #e7eef74a}
+.rp-story-count{font-size:clamp(12px,2vw,15px);font-weight:550;color:#dce6f1;font-variant-numeric:tabular-nums;letter-spacing:.12em}
+.rp-story-words{align-self:center;margin-block-start:clamp(110px,31svh,380px);max-width:800px;min-width:0}
+.rp-story-title{margin:0;color:#fff7ee;font-weight:740;font-size:clamp(34px,7.7vw,100px);line-height:1.11;text-wrap:balance;letter-spacing:-.026em;text-shadow:0 3px 24px #06111bc4}
+.rp-story-copy{margin:clamp(16px,3.5vw,30px) 0 0;max-width:52ch;color:#e7e9ed;font-weight:400;font-size:clamp(16px,2.6vw,23px);line-height:1.78;text-wrap:pretty;text-shadow:0 2px 15px #040b16}
+.rp-story-cta{display:inline-flex;align-items:center;min-height:44px;margin-block-start:clamp(16px,3.5vw,32px);padding:7px 16px;border:1px solid #edf2fa75;border-radius:4px;color:#0f1c2b;background:#e4ecf4;font-weight:650;text-decoration:none}
+.rp-story-cta:hover{background:#fff}.rp-story-cta:focus-visible{outline:2px solid #d6ecff;outline-offset:4px}
+.rp-story-index{display:flex;gap:10px;align-items:center;justify-content:flex-start;min-height:15px}.rp-story-index span{width:6px;height:6px;border-radius:50%;background:#b4c5d57f}.rp-story-index .rp-story-current{width:9px;height:9px;background:#f1e8df}
 @media(prefers-reduced-motion:no-preference) and (min-height:559px){.rp-story-scene:not(:last-child){position:sticky;top:0}.rp-story-incoming .rp-story-shell{will-change:transform;transform:rotate(var(--rp-story-turn,30deg))}}
-@media(max-height:558px){.rp-story-shell{padding-block:22px;gap:19px}.rp-story-card{padding-block:31px}.rp-story-title{font-size:clamp(26px,4.7vw,58px)}}
-@media(forced-colors:active){.rp-story-card,.rp-story-cta{border:1px solid CanvasText}.rp-story-card::before,.rp-story-shell::before{display:none}}
-
-@media(forced-colors:none){.rp-story-card.rp-vesper-baked::before{display:none}}
-
-/* Story cards are over an opaque static set, not a moving film. Keep their
-   tinted backing and cached optics, without resampling the full story surface. */
-.rp-story-card .rp-vesper-diffuser{backdrop-filter:none}
-.rp-story-card>.rp-vesper-optics,.rp-story-card:not(.rp-vesper-baked)>.rp-vesper-diffuser{display:none}
-.rp-vesper-baked-art{position:absolute;z-index:-1;display:none;pointer-events:none}
-@media(forced-colors:none){
- .rp-story-card.rp-vesper-baked>.rp-vesper-baked-art{display:block}
-}
+@media(max-height:558px){.rp-story-shell{padding-block:20px;gap:14px}.rp-story-words{margin-block-start:25px}.rp-story-title{font-size:clamp(27px,5vw,56px)}}
+@media(forced-colors:active){.rp-story-shell::before{display:none}.rp-story-cta{border:1px solid CanvasText}}

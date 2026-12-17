@@ -61,7 +61,7 @@ export function mountHotspots(stage,surface,isVertical,language,openRecords){
  const foot=create('div','rp-point-footer',panel);
  const caveat=create('p','rp-point-data',foot);
  const records=create('a','rp-pill rp-point-records',foot);records.href='#fleet';
- for(const link of [records,rigRecords])link.addEventListener('click',()=>{closePoint(false);openRecords?.();});
+ for(const link of [records,rigRecords])link.addEventListener('click',event=>{closePoint(false);openRecords?.(event);});
  const switcher=create('div','rp-point-switcher',panel);switcher.setAttribute('role','group');
  let active=null, open=null, visible=false, pointFocus=null, rigs=[];
  function labels(){return copy[language()]||copy.ar;}

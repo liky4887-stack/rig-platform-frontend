@@ -207,8 +207,18 @@
 /* One discreet entry on the first screen; the signed-in tour and loader are
    otherwise unchanged. The same address opens Frappe sign-in if needed. */
 .rp-quick-access{position:absolute;z-index:12;inset-block-start:max(14px,env(safe-area-inset-top));inset-inline-end:max(14px,env(safe-area-inset-right));display:flex;gap:5px;max-width:calc(100% - 28px);padding:4px;border:1px solid #cadbf566;border-radius:999px;background:#0f1c2bed;box-shadow:0 5px 15px #030b19a8}
-.rp-quick-access .rp-pill,.rp-record-login{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:6px 12px;border-radius:999px;line-height:1.2;text-decoration:none;white-space:nowrap;font-size:clamp(11px,2.8vw,14px);color:#edf6ff}
+.rp-quick-access .rp-pill{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:6px 12px;border-radius:999px;line-height:1.2;text-decoration:none;white-space:nowrap;font-size:clamp(11px,2.8vw,14px);color:#edf6ff}
 .rp-quick-access .rp-quick-rigs{background:linear-gradient(145deg,#527597,#233b54);border-color:#a4bfe0;text-shadow:0 1px 2px #081c30}
 .rp-record-nav{gap:6px;flex-wrap:wrap}
-.rp-record-login{align-self:center;background:#273447;border-color:#889cb24f}
-#rig-animated[data-entry=records] :is(.rp-yard,.rp-cover,.rp-story){display:none}
+/* Records are a native modal within the tour document, not a scroll target. */
+html:has(#rig-animated.rp-records-open){overflow:hidden}
+.rp-records-overlay{box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(97vw,1100px);max-width:97vw;max-height:calc(100dvh - 24px);padding:0;border:1px solid #a5bfd77a;border-radius:23px;color:var(--rp-paper);background:linear-gradient(145deg,#142134,#101a27 63%);box-shadow:0 24px 70px #050b14bd;overflow:auto;overscroll-behavior:contain}
+.rp-records-overlay::backdrop{background:#070e19b3}
+.rp-records-overlay .rp-data{min-height:0;padding:clamp(15px,3.8vw,42px)}
+.rp-records-overlay .rp-record-nav{margin-block-end:12px}
+.rp-close-records{align-self:center;min-height:43px;border-radius:999px;font-size:13px;padding-inline:14px}
+.rp-account-state{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-block:1px 12px;color:#dceaf6;font-size:13px}
+.rp-session-active{display:inline-flex;align-items:center;gap:8px}.rp-session-active::before{content:'';width:7px;height:7px;border-radius:50%;background:#84d1ac}
+.rp-signout{border-radius:999px;min-height:38px;font-size:12px}.rp-auth-status{margin-top:0}
+#rp-fleet-heading:focus{outline:none}
+@media(max-width:520px){.rp-records-overlay{width:calc(100vw - 16px);max-width:none;max-height:calc(100dvh - 16px);border-radius:17px}.rp-records-overlay .rp-record-nav{row-gap:8px}.rp-records-overlay .rp-data{padding:16px}}

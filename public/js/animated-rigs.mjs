@@ -1,9 +1,9 @@
 import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-yard-frames.mjs';
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
-import {mountHotspots} from './animated-rig-hotspots.mjs?v=6';
+import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=2';
-import {mountPostTour} from './rig-post-tour.mjs?v=2';
+import {mountPostTour} from './rig-post-tour.mjs?v=3';
 
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
@@ -13,10 +13,12 @@ const manifest=document.querySelector('#rig-portrait-track');
 const verticalTrack=manifest?JSON.parse(manifest.textContent):null;
 const initialUrl=new URL(location.href);
 history.scrollRestoration='manual';
-// A new document starts the tour; in-page records links still use #fleet.
-if(initialUrl.hash==='#fleet'){initialUrl.hash='';history.replaceState(history.state,'',initialUrl);}
+// Preserve history traversal, while ordinary reloads of an old anchor still
+// restart the tour. An explicit post-login entry always opens the same overlay.
+const historyEntry=performance.getEntriesByType('navigation')[0]?.type==='back_forward';
+if(initialUrl.hash==='#fleet'&&!historyEntry){initialUrl.hash='';history.replaceState(history.state,'',initialUrl);}
 const urlMode=initialUrl.searchParams;
-const enterRecords=urlMode.get('entry')==='records';
+const enterRecords=urlMode.get('entry')==='records'||initialUrl.hash==='#fleet';
 const tourURL=new URL(location.pathname,location.origin);
 for(const key of ['view','quality','_rig_track'])if(urlMode.has(key))tourURL.searchParams.set(key,urlMode.get(key));
 const returnURL=new URL(tourURL);returnURL.searchParams.set('entry','records');
@@ -24,7 +26,6 @@ const loginLink=language=>{
  const target=new URL('/login',location.origin);target.searchParams.set('redirect-to',returnURL.pathname+returnURL.search);
  if(language==='en')target.searchParams.set('_lang','en');return target.pathname+target.search;
 };
-if(enterRecords)root.dataset.entry='records';
 const knownTrack=value=>value==='portrait'||value==='landscape'?value:null;
 const explicitView=knownTrack(urlMode.get('view'));
 const autoHint=knownTrack(urlMode.get('_rig_track'));
@@ -38,13 +39,13 @@ const nativeTrack=verticalTrack&&selectedTrack==='portrait'?verticalTrack:null;
 root.dataset.track=nativeTrack?'portrait':'landscape';
 // Some tablet browsers settle or rotate after module evaluation. Give the
 // viewport time to settle, then reopen that mode before showing any other clip.
-if(verticalTrack&&!explicitView&&!enterRecords){
+if(verticalTrack&&!explicitView){
  let orientationTimer;
  const reconcile=()=>{
   clearTimeout(orientationTimer);
-  root.classList.toggle('rp-track-switch',location.hash!=='#fleet'&&deviceTrack()!==selectedTrack);
+  root.classList.toggle('rp-track-switch',!root.classList.contains('rp-records-open')&&location.hash!=='#fleet'&&deviceTrack()!==selectedTrack);
   orientationTimer=setTimeout(()=>{
-   if(document.hidden||location.hash==='#fleet')return;
+   if(document.hidden||root.classList.contains('rp-records-open')||location.hash==='#fleet'||urlMode.get('entry')==='records')return;
    const next=deviceTrack();
    if(next===selectedTrack)return;
    const target=new URL(location.href);target.searchParams.set('_rig_track',next);
@@ -112,9 +113,9 @@ records.action.classList.add('rp-nimbus-active');new ResizeObserver(positionBubb
 const yard=append('section',film&&!reduced?'rp-yard':'rp-cover',undefined,root);
 const stage=append('div','rp-pin rp-cinematic',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
 const quick=append('nav','rp-quick-access',undefined,stage);
-const quickRecords=link('', '#fleet',quick),quickLogin=link('',loginLink(lang),quick);
-quickRecords.classList.add('rp-quick-rigs');quickLogin.classList.add('rp-quick-login');
-quickRecords.addEventListener('click',()=>{selectBubble(records);skipTour();});
+const quickRecords=link('', '#fleet',quick),quickLogin=append('button','rp-pill rp-quick-login','',quick);
+quickRecords.classList.add('rp-quick-rigs');quickRecords.setAttribute('aria-haspopup','dialog');quickLogin.type='button';quickLogin.setAttribute('aria-haspopup','dialog');
+quickRecords.addEventListener('click',openRecords);quickLogin.addEventListener('click',openRecords);
 let isReady=false, isSkipped=false, isFailed=false, done=0, total=0, loader, retryTimer=0, playbackRecovered=false;
 if(film){stage.classList.add('rp-preparing');if(!reduced){document.documentElement.classList.add('rp-story-locked');yard.classList.add('rp-preload-height');}}
 let surface,ambient,ambientContext;
@@ -154,8 +155,8 @@ if(film){
  ambient=append('canvas','rp-ambient',undefined,picture);ambient.setAttribute('aria-hidden','true');ambientContext=ambient.getContext('2d',{alpha:false});
  surface=append('canvas','rp-frame',undefined,picture);surface.width=nativeTrack?720:1280;surface.height=nativeTrack?1280:720;surface.setAttribute('aria-hidden','true');
 }
-const hotspots=mountHotspots(stage,surface,Boolean(nativeTrack),()=>lang,()=>{
- activeRequest?.abort();current=detail=asset=null;rigTab='overview';entryFromScene=true;render();
+const hotspots=mountHotspots(stage,surface,Boolean(nativeTrack),()=>lang,event=>{
+ activeRequest?.abort();current=detail=asset=null;rigTab='overview';entryFromScene=true;render();openRecords(event);
 });
 portrait.addEventListener('change',()=>{if(isReady||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();renderPortrait();});
 const gate=append('section','rp-gate',undefined,stage);gate.hidden=!film;
@@ -226,18 +227,33 @@ function renderGate(){
  retry.textContent=arabic?'إعادة المحاولة':'Retry';retry.hidden=!isFailed;
  skip.textContent=arabic?'افتح السجلات بدون الجولة':'Open records without the tour';
 }
-function skipTour(){
- if(!film||isReady)return;
- isSkipped=true;isFailed=false;clearTimeout(retryTimer);loader?.close();gate.hidden=true;yard.hidden=true;root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');renderGate();
+let backPending=false, filmStarted=false, opener=null;
+function openRecords(event,doHistory=true){
+ event?.preventDefault();
+ if(event?.currentTarget instanceof HTMLElement && !overlay.contains(event.currentTarget))opener=event.currentTarget;
+ selectBubble(records);
+ if(!overlay.open){root.classList.add('rp-records-open');overlay.showModal();positionBubble();overlay.scrollTop=0;dataTitle.focus({preventScroll:true});}
+ if(doHistory&&location.hash!=='#fleet'){
+  const u=new URL(location.href);u.hash='#fleet';history.pushState({...history.state,rigRecords:true},'',u);
+ }
 }
-skip.addEventListener('click',skipTour);toData.addEventListener('click',()=>{selectBubble(records);skipTour();});
-platform.action.addEventListener('click',e=>{
- e.preventDefault();if(enterRecords){location.assign(tourURL.pathname+tourURL.search);return;}selectBubble(platform);
- if(location.hash){const clean=new URL(location.href);clean.hash='';history.replaceState(history.state,'',clean);}
- scrollTo(0,0);if(film&&isSkipped){isSkipped=false;void prepare();}
-});
-function releaseForRecords(){if(location.hash==='#fleet')skipTour();}
-window.addEventListener('hashchange',releaseForRecords);
+function startFilm(){if(film&&!filmStarted){filmStarted=true;void prepare();}}
+function closeRecords(fromHistory=false){
+ if(overlay.open){overlay.close();root.classList.remove('rp-records-open');if(opener)(opener.getClientRects().length?opener:quickRecords).focus({preventScroll:true});opener=null;}
+ if(!fromHistory&&location.hash==='#fleet'&&history.state?.rigRecords){backPending=true;history.back();}
+ else if(!fromHistory){const u=new URL(location.href);u.hash='';u.searchParams.delete('entry');urlMode.delete('entry');history.replaceState(history.state,'',u);}
+ startFilm();
+}
+function matchRecordsHistory(){
+ if(location.hash==='#fleet')openRecords(null,false);
+ else if(backPending){backPending=false;}
+ else if(overlay.open)closeRecords(true);
+}
+window.addEventListener('popstate',matchRecordsHistory);
+window.addEventListener('hashchange',matchRecordsHistory);
+window.addEventListener('pageshow',e=>{if(e.persisted)matchRecordsHistory();});
+skip.addEventListener('click',openRecords);toData.addEventListener('click',openRecords);
+platform.action.addEventListener('click',e=>{e.preventDefault();closeRecords();});
 const portraitMeta=append('div','rp-portrait-meta',undefined,stage);
 const portraitEyebrow=append('div','rp-portrait-eyebrow',undefined,portraitMeta);
 const portraitLabel=append('div','rp-portrait-label',undefined,portraitEyebrow);
@@ -255,7 +271,7 @@ const portraitTags=append('div','rp-tags rp-portrait-tags',undefined,portraitDec
 const portraitFooter=append('div','rp-portrait-footer',undefined,stage);
 const portraitPrompt=append('span','rp-portrait-prompt',undefined,portraitFooter);
 const portraitLink=link('', '#fleet',portraitFooter);
-portraitLink.classList.add('rp-portrait-cta');
+portraitLink.classList.add('rp-portrait-cta');portraitLink.addEventListener('click',openRecords);
 let lastPortraitState='';
 function renderPortrait(){
  renderGate();
@@ -280,8 +296,28 @@ function renderPortrait(){
 const intro=append('div','rp-intro',undefined,stage);const introTitle=append('h1','',L.intro,intro),introCopy=append('p','',film?L.hint:L.noFilm,intro);
 const cards=Array.from({length:4},(_,i)=>{const el=append('div','rp-beat',undefined,stage);const tag=append('small','',`0${i+1} / 04 · ${L.tag}`,el), title=append('h2','',L.parts[i],el), copy=append('p','',L.detail[i],el), fields=append('div','rp-tags',undefined,el);return {el,tag,title,copy,fields};});
 const rail=append('div','rp-rail',undefined,stage);rail.setAttribute('aria-hidden','true');
-const data=append('section','rp-data',undefined,root);data.id='fleet';data.append(header);const recordLogin=link('',loginLink(lang),header);recordLogin.classList.add('rp-record-login');const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
-const localizeStory=mountPostTour(root,data,skipTour);
+const overlay=append('dialog','rp-records-overlay',undefined,root);overlay.id='fleet';overlay.setAttribute('aria-labelledby','rp-fleet-heading');
+const data=append('section','rp-data',undefined,overlay);data.append(header);
+const closeButton=append('button','rp-pill rp-close-records','',header);closeButton.type='button';closeButton.onclick=()=>closeRecords();
+const account=append('div','rp-account-state',undefined,data);
+const signedState=append('span','rp-session-active','',account);
+const signOut=append('button','rp-pill rp-signout','',account);signOut.type='button';
+const authStatus=append('p','rp-note rp-auth-status','',data);authStatus.hidden=true;authStatus.setAttribute('role','status');
+const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);dataTitle.id='rp-fleet-heading';dataTitle.tabIndex=-1;
+const body=append('div','rp-content',undefined,data);body.setAttribute('aria-live','polite');
+overlay.addEventListener('cancel',e=>{e.preventDefault();closeRecords();});
+const story=mountPostTour(root,overlay,openRecords);const localizeStory=story.localize;
+signOut.onclick=async()=>{
+ if(!window.confirm(lang==='ar'?'تسجيل الخروج من المعاينة؟':'Sign out of this preview?'))return;
+ signOut.disabled=true;authStatus.hidden=true;
+ try{
+  const csrf=document.querySelector('meta[name=rig-csrf]')?.content;
+  if(!csrf)throw Error('Missing native CSRF token');
+  const response=await fetch('/api/method/logout',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'X-Frappe-CSRF-Token':csrf,Accept:'application/json'}});
+  if(!response.ok)throw Error('Native sign-out failed');
+  location.replace(loginLink(lang));
+ }catch{authStatus.textContent=lang==='ar'?'تعذر تسجيل الخروج. حدّث الصفحة وحاول مرة أخرى.':'Could not sign out. Refresh and try again.';authStatus.hidden=false;signOut.disabled=false;}
+};
 const row=(heading,values,parent)=>{const el=append('div','rp-row',undefined,parent);append('strong','',label(heading),el);values.forEach(v=>append('span','',label(v),el));return el;};
 function group(parent,title,data,draw,sub=''){
  const g=append('section','rp-panel',undefined,parent);append('h3','',title,g);if(sub)append('p','rp-muted',sub,g);
@@ -304,7 +340,10 @@ function render(){
  renderPortrait();localizeStory(lang);
  quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
  quickRecords.textContent=lang==='ar'?'عرض الحفارات':'View rigs';
- for(const entry of [quickLogin,recordLogin]){entry.href=loginLink(lang);entry.textContent=lang==='ar'?'تسجيل الدخول':'Sign in';}
+ quickLogin.textContent=lang==='ar'?'الحساب':'Account';
+ signedState.textContent=lang==='ar'?'أنت مسجّل الدخول':'You are signed in';
+ signOut.textContent=lang==='ar'?'تسجيل الخروج':'Sign out';
+ closeButton.textContent=lang==='ar'?'العودة للجولة':'Back to the tour';
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';header.setAttribute('aria-label',lang==='ar'?'التنقل في منصة الحفارات':'Rig Platform navigation');platform.action.setAttribute('aria-label',lang==='ar'?'Rig Platform، بداية الجولة':'Rig Platform, back to the tour');records.title.textContent=L.read;language.title.textContent=L.lang;positionBubble();source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
  body.replaceChildren();
@@ -440,6 +479,12 @@ async function prepare(attempt=0){
    requestAnimationFrame(settle);
   });
   if(active!==loader||isSkipped)return;
+  // The poster comes from a frame already decoded for this authorized tour.
+  // No private media is requested, copied to disk or added to the source tree.
+  const poster=document.createElement('canvas');poster.width=nativeTrack?540:960;poster.height=nativeTrack?960:540;
+  if(active.frame(terminalFrame,-1,poster.getContext('2d',{alpha:false}))===terminalFrame){
+   poster.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);story.setImage(url);},'image/webp',.82);
+  }
   display(reduced?terminalFrame:0);
   isReady=true;stage.classList.remove('rp-preparing');yard.classList.remove('rp-preload-height');gate.hidden=true;
   root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');resize();
@@ -452,5 +497,7 @@ async function prepare(attempt=0){
 if(film){
  const geometry=new ResizeObserver(resize);geometry.observe(yard);geometry.observe(stage);
  window.addEventListener('scroll',queue,{passive:true});
- scrollTo(0,0);if(enterRecords)skipTour();else void prepare();
+ scrollTo(0,0);
 }
+
+if(enterRecords)openRecords(null,false);else startFilm();
