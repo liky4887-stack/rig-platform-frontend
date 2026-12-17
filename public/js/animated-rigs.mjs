@@ -1,0 +1,91 @@
+import {YardFrames,YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,ramp,yardFrameAt} from './animated-yard-frames.mjs';
+
+const root=document.querySelector('#rig-animated');
+const end='/api/method/rig_platform.animated_rigs.';
+const film=root.dataset.film==='yes';
+const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'توجد سجلات إضافية في لوحة التشغيل.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة عربات إقامة الطاقم.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','سكن الطاقم'],['Rig Platform','للقراءة فقط']]};
+const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'Additional records are available in Operations.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the crew caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Crew camp'],['Rig Platform','Read only']]};
+let lang='ar', L=ar, fleet=null, detail=null, current=null, asset=null, activeRequest=null, error=false;
+const node=(n,cls,value)=>{const e=document.createElement(n);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
+const append=(n,cls,value,parent)=>{const e=node(n,cls,value);parent.append(e);return e;};
+const label=(value)=>value===null || value===undefined || value===''?'—':String(value);
+const link=(text,url,parent)=>{const a=append('a','rp-pill',text,parent);a.href=url;return a;};
+const header=append('header','rp-nav',undefined,root);append('strong','rp-brand','Rig Platform',header);
+const actions=append('div','rp-actions',undefined,header);const ops=link(L.ops,'/rig-platform',actions), toData=link(L.read,'#fleet',actions), change=append('button','rp-pill',L.lang,actions);change.type='button';
+const yard=append('section',film&&!reduced?'rp-yard':'rp-cover',undefined,root);
+const stage=append('div','rp-pin',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
+let surface,terminal;
+if(film){const first=append('img','rp-first',undefined,picture);first.src=`${end}frame?name=first.webp`;first.alt='';terminal=append('img','rp-terminal',undefined,picture);terminal.src=`${end}frame?name=terminal.png`;terminal.alt='';if(reduced)terminal.style.visibility='visible';else{surface=append('canvas','rp-frame',undefined,picture);surface.width=YARD_WIDTH;surface.height=YARD_HEIGHT;}}
+const intro=append('div','rp-intro',undefined,stage);const introTitle=append('h1','',L.intro,intro),introCopy=append('p','',film?L.hint:L.noFilm,intro);
+const cards=Array.from({length:4},(_,i)=>{const el=append('div','rp-beat',undefined,stage);const tag=append('small','',`0${i+1} / 04 · ${L.tag}`,el), title=append('h2','',L.parts[i],el), copy=append('p','',L.detail[i],el), fields=append('div','rp-tags',undefined,el);return {el,tag,title,copy,fields};});
+const rail=append('div','rp-rail',undefined,stage);rail.setAttribute('aria-hidden','true');
+const data=append('section','rp-data',undefined,root);data.id='fleet';const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
+const row=(heading,values,parent)=>{const el=append('div','rp-row',undefined,parent);append('strong','',label(heading),el);values.forEach(v=>append('span','',label(v),el));return el;};
+function group(parent,title,data,draw,sub=''){
+ const g=append('section','rp-panel',undefined,parent);append('h3','',title,g);if(sub)append('p','rp-muted',sub,g);
+ if(data.status==='restricted')append('p','rp-muted',L.denied,g);else if(!data.rows.length)append('p','rp-muted',L.empty,g);else data.rows.forEach(x=>draw(x,g));
+ if(data.more)append('p','rp-muted',L.limit,g);
+ return g;
+}
+async function fetchData(method,query={},signal){
+ const r=await fetch(`${end}${method}?${new URLSearchParams(query)}`,{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'},signal});
+ if(!r.ok)throw Error('not available');const j=await r.json();if(!j.message)throw Error('not available');return j.message;
+}
+function render(){
+ document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';ops.textContent=L.ops;toData.textContent=L.read;change.textContent=L.lang;source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
+ cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
+ body.replaceChildren();
+ if(error){append('p','rp-note',L.failed,body).setAttribute('role','status');return;}
+ if(!fleet){append('p','rp-note',L.loading,body).setAttribute('role','status');return;}
+ if(fleet.status==='restricted'){append('p','rp-note',L.denied,body);return;}
+ if(!fleet.rows.length){append('p','rp-note',L.empty,body);return;}
+ const grid=append('div','rp-grid',undefined,body), sidebar=append('aside','rp-panel rp-rigs',undefined,grid), content=append('div','rp-record',undefined,grid);
+ fleet.rows.forEach(r=>{const button=append('button','rp-pill',r.rig_name||r.name,sidebar);button.type='button';button.setAttribute('aria-pressed',String(r.name===current));button.onclick=()=>select(r.name);});
+ if(fleet.more)append('p','rp-muted',L.limit,sidebar);
+ if(!current){append('p','rp-note',L.pick,content);return;}
+ if(!detail){append('p','rp-note',L.loading,content).setAttribute('role','status');return;}
+ append('h3','rp-rig-title',detail.rig.rig_name||detail.rig.name,content);append('p','rp-muted',L.scope,content);
+ const names=new Map();
+ detail.maintenance.rows.forEach(x=>{if(x.asset)names.set(x.asset,x.equipment||x.asset);});
+ detail.movements.rows.forEach(x=>{if(x.asset&&!names.has(x.asset))names.set(x.asset,x.asset);});
+ const widgets=append('section','rp-panel',undefined,content);append('h3','',L.component,widgets);
+ if(!names.size)append('p','rp-muted',L.noAsset,widgets);else{
+  const selectEl=append('select','rp-select',undefined,widgets);selectEl.setAttribute('aria-label',L.component);
+  const blank=append('option','',lang==='ar'?'كل سجلات الحفارة':'All rig records',selectEl);blank.value='';
+  names.forEach((v,k)=>{const op=append('option','',v,selectEl);op.value=k;});
+  selectEl.value=asset||'';selectEl.onchange=()=>{asset=selectEl.value||null;render();body.querySelector('.rp-select')?.focus();};
+ }
+ const scope=s=>asset?{...s,rows:s.rows.filter(x=>x.asset===asset)}:s;
+ if(asset)append('p','rp-muted',L.assetOnly,content);else{
+  group(content,L.docs,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));
+  group(content,L.stock,detail.spares,(x,g)=>row(x.part_name||x.part_code,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));
+ }
+ group(content,L.rules,scope(detail.maintenance),(x,g)=>row(x.equipment||x.asset,[x.interval_hours,x.last_service_date],g));
+ group(content,L.moves,scope(detail.movements),(x,g)=>row(x.item,[x.quantity,x.stock_uom],g),L.notStock);
+}
+async function select(id){
+ activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;render();
+ try{const v=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
+ catch{if(!control.signal.aborted){const box=body.querySelector('.rp-record');if(box){box.replaceChildren();append('p','rp-note',L.failed,box).setAttribute('role','status');}}}
+}
+change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;render();};render();
+fetchData('fleet').then(x=>{fleet=x;render();},()=>{error=true;render();});
+
+if(surface){
+ const ctx=surface.getContext('2d',{alpha:false}); const cuts=[49,194,338,611,999];
+ if(ctx){
+  let top=0,range=1,last=-1,raf=0;
+  const frames=new YardFrames(`${end}frame?name=`,ctx,queue);
+  function queue(){if(!raf)raf=requestAnimationFrame(draw);}
+  function draw(){
+   raf=0;if(scrollY>top+yard.offsetHeight)return;
+   const p=unit((scrollY-top)/range),target=yardFrameAt(p+.50001/range), next=frames.draw(target,last);
+   if(next!==null){last=next;stage.dataset.frame=String(last);surface.style.visibility=last===YARD_TERMINAL?'hidden':'visible';terminal.style.visibility=last===YARD_TERMINAL?'visible':'hidden';}
+   const shown=Math.max(0,last);stage.style.setProperty('--rp-progress',String(p));intro.style.opacity=String(1-ramp(shown,12,57));
+   cards.forEach((c,i)=>{const start=cuts[i],end=cuts[i+1];const lead=ramp(shown,start,start+15)*(1-ramp(shown,end-18,end));c.el.style.setProperty('--rp-alpha',String(lead));c.el.style.visibility=lead>.02?'visible':'hidden';c.copy.style.opacity=String(ramp(shown,start+15,start+36));[...c.fields.children].forEach((el,k)=>el.style.opacity=String(ramp(shown,start+29+k*15,start+44+k*15)));});
+  }
+  function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);queue();}
+  new ResizeObserver(resize).observe(yard);window.addEventListener('scroll',queue,{passive:true});resize();
+ }
+}
