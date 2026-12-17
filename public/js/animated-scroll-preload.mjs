@@ -1,17 +1,21 @@
 // Must match scripts/prepare_rig_scroll_preload.py. Ten tiles per two-column atlas.
 const width=480,height=270,terminal=747;
 const samples=[...new Set([...Array.from({length:186},(_,i)=>(i+1)*4),49,194,338,611])].sort((a,b)=>a-b);
+export const enhancedLandscape={kind:'wide',terminal:747,samples:[...new Set([...Array.from({length:248},(_,i)=>(i+1)*3),49,194,338,611])].sort((a,b)=>a-b)};
 const names=['first.webp','terminal.png',...Array.from({length:Math.ceil(samples.length/10)},(_,i)=>`scroll${String(i).padStart(2,'0')}.webp`)];
 export class ScrollFilm {
  constructor(directory,onProgress,still=false,track=null){
   this.directory=directory;this.progress=onProgress;this.track=track;
   this.samples=track?.samples||samples;this.end=track?.terminal||terminal;
-  this.width=track?288:width;this.height=track?512:height;
-  this.first=track?'v-first.webp':'first.webp';this.last=track?'v-last.webp':'terminal.png';
+  this.vertical=Boolean(track&&track.kind!=='wide');
+  const high=track?.kind==='portrait-high';
+  this.width=this.vertical?(high?360:288):track?640:width;this.height=this.vertical?(high?640:512):track?360:height;
+  this.prefix=this.vertical?(high?'h':'v'):track?'wide':'scroll';
+  this.first=this.vertical?`${this.prefix}-first.webp`:'first.webp';this.last=this.vertical?`${this.prefix}-last.webp`:'terminal.png';
   this.names=still?[this.last]:track?[this.first,this.last,...Array.from({length:Math.ceil(this.samples.length/10)},(_,i)=>this.atlas(i))]:names;
   this.media=new Map();this.controller=new AbortController();
  }
- atlas(index){return `${this.track?'v':'scroll'}${String(index).padStart(2,'0')}.webp`;}
+ atlas(index){return `${this.prefix}${String(index).padStart(2,'0')}.webp`;}
  async load(){
   const signal=this.controller.signal;
   const timeout=setTimeout(()=>this.controller.abort(),180000);
@@ -23,9 +27,9 @@ export class ScrollFilm {
     const image=await createImageBitmap(await r.blob());
     if(signal.aborted){image.close();throw new Error('Film cancelled');}
     const atlas=name!==this.first&&name!==this.last;
-    const index=atlas?Number(name.slice(this.track?1:6,this.track?3:8)):0;
+    const index=atlas?Number(name.slice(this.prefix.length,this.prefix.length+2)):0;
     if(atlas?(image.width!==2*this.width||image.height!==this.height*Math.ceil(Math.min(10,this.samples.length-index*10)/2)):
-       Math.abs(image.width/image.height-(this.track?9/16:16/9))>.002){image.close();throw new Error('Invalid film dimensions');}
+       Math.abs(image.width/image.height-(this.vertical?9/16:16/9))>.002){image.close();throw new Error('Invalid film dimensions');}
     this.media.set(name,image);this.progress(this.media.size,this.names.length,name);
    }
   };

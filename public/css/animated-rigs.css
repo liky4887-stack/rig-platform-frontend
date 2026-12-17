@@ -134,3 +134,43 @@
 @media(prefers-reduced-motion:reduce){.rp-wave-back,.rp-wave-front{animation:none}.rp-gate-logo{transition:none;transform:none}}
 
 .rp-track-switch .rp-yard,.rp-track-switch .rp-nav{visibility:hidden}
+
+/* The film is the only initial canvas. Rig selection reveals scene markers. */
+.rp-cinematic .rp-intro,.rp-cinematic .rp-beat,.rp-cinematic .rp-portrait-meta,.rp-cinematic .rp-portrait-deck,.rp-cinematic .rp-portrait-steps,.rp-cinematic .rp-portrait-footer,.rp-cinematic .rp-rail{display:none!important}
+.rp-rig-targets{position:absolute;z-index:8;pointer-events:none}
+.rp-rig-targets[hidden],.rp-point-panel[hidden]{display:none}
+.rp-rig-areas,.rp-rig-points{position:absolute;inset:0;pointer-events:none}
+.rp-rig-area,.rp-rig-point{position:absolute;transform:translate(-50%,-50%);background:transparent;border:0;cursor:pointer;pointer-events:auto;-webkit-tap-highlight-color:transparent}
+.rp-rig-area{min-width:44px;min-height:44px;border-radius:8px}
+.rp-rig-area:focus-visible{outline:2px dashed #ffd566;outline-offset:2px}
+.rp-rig-point{display:grid;place-items:center;z-index:2;width:44px;height:44px;padding:0;border-radius:50%}
+.rp-rig-point::before{content:"";width:14px;height:14px;border-radius:50%;background:#ffd454;border:2px solid #fff0ad;box-shadow:0 0 0 4px #533e1ab8,0 0 12px #ffe382b0}
+.rp-rig-point[aria-expanded=true]::before,.rp-rig-point:focus-visible::before{outline:2px solid #fff0ad;outline-offset:5px}
+.rp-point-panel{position:absolute;z-index:9;bottom:max(22px,calc(env(safe-area-inset-bottom) + 12px));inset-inline-end:clamp(18px,5vw,65px);width:min(415px,calc(100% - 36px));padding:16px 18px;background:#101a2bf5;border:1px solid #e3bc6480;border-inline-start:3px solid #ffd454;border-radius:10px;box-shadow:0 15px 35px #040a13aa;text-align:start}
+.rp-point-title{margin:0;padding-inline-end:43px;color:#ffe6a3;font-size:clamp(18px,4.4vw,24px)}
+.rp-point-description,.rp-point-data{margin:6px 0;color:#e4eaf4;line-height:1.55;font-size:13px}
+.rp-point-data{color:#bccee1}.rp-point-records{display:inline-flex;margin-top:5px}.rp-point-close{position:absolute;inset:6px auto auto 7px;border:0;background:transparent;color:#fff;font-size:27px;width:44px;height:44px;cursor:pointer}
+[dir=ltr] .rp-point-close{inset:6px 7px auto auto}
+.rp-preparing .rp-rig-targets,.rp-track-switch .rp-rig-targets{visibility:hidden}
+
+/* No site chrome on the cinematic viewport; navigation lives below the film. */
+.rp-record-nav{position:static;inset:auto;margin-block:0 clamp(15px,4vw,32px);align-items:center}
+.rp-record-nav .rp-actions,.rp-record-nav .rp-brand{position:static}
+@media(orientation:portrait) and (min-aspect-ratio:9/16){
+ .rp-native-portrait .rp-picture .rp-ambient{display:none}
+ .rp-native-portrait .rp-picture .rp-frame{inset:0;width:100%;height:100%;aspect-ratio:auto;transform:none;object-fit:cover;object-position:center;mask:none}
+}
+
+/* Fill the actual viewport, never a blurred duplicate of the film. */
+.rp-cinematic .rp-picture .rp-ambient,.rp-cinematic .rp-picture:after{display:none!important}
+.rp-cinematic .rp-picture .rp-frame{inset:0;width:100%;height:100%;aspect-ratio:auto;transform:none;object-fit:cover;object-position:50% 50%;mask:none}
+@media(orientation:portrait) and (max-aspect-ratio:9/16){
+ .rp-native-portrait .rp-cinematic .rp-picture .rp-frame{object-position:100% 50%}
+}
+
+/* The normal loading screen is a single mark, company name and actual progress. */
+.rp-gate-center{inset:8% 18px 10%}
+.rp-gate-center .rp-gate-progress{width:min(68vw,310px);margin:18px 0 0}
+.rp-gate-controls[hidden],.rp-gate-center .rp-gate-progress[hidden]{display:none}
+.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-center{inset-block-end:28%}
+@media(max-height:540px){.rp-gate-center{inset:6% 18px 8%}.rp-gate-center .rp-gate-progress{margin-block-start:12px}.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-center{inset-block-end:37%}}

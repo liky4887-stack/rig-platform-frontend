@@ -1,5 +1,6 @@
-import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,ramp,yardFrameAt} from './animated-yard-frames.mjs';
-import {ScrollFilm} from './animated-scroll-preload.mjs?v=3';
+import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-yard-frames.mjs';
+import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
+import {mountHotspots} from './animated-rig-hotspots.mjs?v=2';
 
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
@@ -50,6 +51,9 @@ if(verticalTrack&&!explicitView){
  reconcile();
 }
 const film=root.dataset.film==='yes'||Boolean(nativeTrack);
+const compact=navigator.deviceMemory>0&&navigator.deviceMemory<=2;
+const wideEnhancement=!nativeTrack&&root.dataset.enhancedWide==='yes'&&!compact?enhancedLandscape:null;
+const loadTrack=nativeTrack?nativeTrack.enhanced&&!compact?{...nativeTrack,kind:'portrait-high'}:nativeTrack:wideEnhancement;
 const terminalFrame=nativeTrack?.terminal||YARD_TERMINAL;
 const span=.94;
 const cuts=nativeTrack?[0,nativeTrack.starts[1],nativeTrack.starts[2],nativeTrack.starts[4],terminalFrame+1]:[49,194,338,611,999];
@@ -66,13 +70,13 @@ const link=(text,url,parent)=>{const a=append('a','rp-pill',text,parent);a.href=
 const header=append('header','rp-nav',undefined,root);append('strong','rp-brand','Rig Platform',header);
 const actions=append('div','rp-actions',undefined,header);const ops=link(L.ops,'/rig-platform',actions), toData=link(L.read,'#fleet',actions), change=append('button','rp-pill',L.lang,actions);change.type='button';
 const yard=append('section',film&&!reduced?'rp-yard':'rp-cover',undefined,root);
-const stage=append('div','rp-pin',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
+const stage=append('div','rp-pin rp-cinematic',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
 let isReady=false, isSkipped=false, isFailed=false, done=0, total=0, loader;
 if(film){stage.classList.add('rp-preparing');if(!reduced){document.documentElement.classList.add('rp-story-locked');yard.classList.add('rp-preload-height');}}
 let surface,ambient,ambientContext;
 let portraitFrame=0;
 function paintPortrait(source){
- if(!portrait.matches||!ambientContext||!source||('complete' in source&&!source.naturalWidth))return;
+ if(stage.classList.contains('rp-cinematic')||!portrait.matches||!ambientContext||!source||('complete' in source&&!source.naturalWidth))return;
  const {width:viewportW,height:viewportH}=stage.getBoundingClientRect();
  if(!viewportW||!viewportH)return;
  const width=Math.min(480,Math.ceil(viewportW));
@@ -104,9 +108,10 @@ function paintPortrait(source){
 }
 if(film){
  ambient=append('canvas','rp-ambient',undefined,picture);ambient.setAttribute('aria-hidden','true');ambientContext=ambient.getContext('2d',{alpha:false});
- surface=append('canvas','rp-frame',undefined,picture);surface.width=nativeTrack?576:1280;surface.height=nativeTrack?1024:720;surface.setAttribute('aria-hidden','true');
+ surface=append('canvas','rp-frame',undefined,picture);surface.width=nativeTrack?720:1280;surface.height=nativeTrack?1280:720;surface.setAttribute('aria-hidden','true');
 }
-portrait.addEventListener('change',()=>{if(isReady||stage.dataset.poster==='yes')paintPortrait(surface);renderPortrait();});
+const hotspots=mountHotspots(stage,surface,Boolean(nativeTrack),()=>lang);
+portrait.addEventListener('change',()=>{if(isReady||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();renderPortrait();});
 const gate=append('section','rp-gate',undefined,stage);gate.hidden=!film;
 const gateCenter=append('div','rp-gate-center',undefined,gate);
 const emblem=append('div','rp-gate-emblem',undefined,gateCenter);
@@ -129,7 +134,7 @@ const sector=append('span','rp-gate-sector','',gateCenter);
 const gateControls=append('div','rp-gate-controls',undefined,gate);
 const gateTitle=append('h1','rp-gate-title','',gateControls);
 const gateStatus=append('p','rp-gate-status','',gateControls);gateStatus.setAttribute('role','status');
-const progressRow=append('div','rp-gate-progress',undefined,gateControls);
+const progressRow=append('div','rp-gate-progress',undefined,gateCenter);
 const meter=append('progress','rp-gate-meter',undefined,progressRow);
 const percentage=append('span','rp-gate-percent','',progressRow);percentage.setAttribute('aria-hidden','true');
 const gateButtons=append('div','rp-gate-buttons',undefined,gateControls);
@@ -139,7 +144,8 @@ function renderGate(){
  const arabic=lang==='ar';
  company.textContent=arabic?'فياض برقن':'Faiad Bergin';
  sector.textContent=arabic?'للخدمات النفطية':'Oil Services';
- gateTitle.textContent=arabic?'جولة موقع الحفارات':'Rig site tour';
+ gateControls.hidden=!(isFailed||isSkipped);
+ gateTitle.textContent=arabic?'تعذّر تحميل الجولة':'Could not load the tour';
  gateStatus.textContent=isSkipped?(arabic?'تم تجاوز الجولة.':'Tour skipped.'):
    isFailed?(arabic?'تعذّر تحميل الجولة كاملة. يمكنك المحاولة مجدداً أو فتح السجلات مباشرة.':'The tour could not finish loading. Retry or open the records directly.'):
    reduced?(arabic?'جاري تجهيز الصورة الثابتة…':'Preparing the still image…'):
@@ -181,6 +187,7 @@ portraitLink.classList.add('rp-portrait-cta');
 let lastPortraitState='';
 function renderPortrait(){
  renderGate();
+ hotspots.localize();
  const chapter=film?(reduced?3:cuts.findIndex((cut,i)=>i<cuts.length-1&&portraitFrame>=cut&&portraitFrame<cuts[i+1])):-1;
  const final=film&&(reduced||portraitFrame>=terminalFrame);
  const state=`${lang}:${chapter}:${final}`;
@@ -201,7 +208,7 @@ function renderPortrait(){
 const intro=append('div','rp-intro',undefined,stage);const introTitle=append('h1','',L.intro,intro),introCopy=append('p','',film?L.hint:L.noFilm,intro);
 const cards=Array.from({length:4},(_,i)=>{const el=append('div','rp-beat',undefined,stage);const tag=append('small','',`0${i+1} / 04 · ${L.tag}`,el), title=append('h2','',L.parts[i],el), copy=append('p','',L.detail[i],el), fields=append('div','rp-tags',undefined,el);return {el,tag,title,copy,fields};});
 const rail=append('div','rp-rail',undefined,stage);rail.setAttribute('aria-hidden','true');
-const data=append('section','rp-data',undefined,root);data.id='fleet';const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
+const data=append('section','rp-data',undefined,root);data.id='fleet';header.classList.add('rp-record-nav');data.append(header);const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
 const row=(heading,values,parent)=>{const el=append('div','rp-row',undefined,parent);append('strong','',label(heading),el);values.forEach(v=>append('span','',label(v),el));return el;};
 function group(parent,title,data,draw,sub=''){
  const g=append('section','rp-panel',undefined,parent);append('h3','',title,g);if(sub)append('p','rp-muted',sub,g);
@@ -263,7 +270,7 @@ function display(target){
   last=portraitFrame=next;
   paintPortrait(surface);
   stage.dataset.frame=String(last);
-  renderPortrait();
+  hotspots.sync(last,terminalFrame);
  }
 }
 function draw(){
@@ -271,10 +278,9 @@ function draw(){
  const p=unit((scrollY-top)/range);
  const position=p+.50001/range;
  display(nativeTrack?Math.floor(unit(position/span)*terminalFrame):yardFrameAt(position));
- const shown=Math.max(0,last);stage.style.setProperty('--rp-progress',String(p));intro.style.opacity=String(1-ramp(shown,12,57));
- cards.forEach((c,i)=>{const start=cuts[i],end=cuts[i+1];const lead=ramp(shown,start,start+15)*(1-ramp(shown,end-18,end));c.el.style.setProperty('--rp-alpha',String(lead));c.el.style.visibility=lead>.02?'visible':'hidden';c.copy.style.opacity=String(ramp(shown,start+15,start+36));[...c.fields.children].forEach((el,k)=>el.style.opacity=String(ramp(shown,start+29+k*15,start+44+k*15)));});
+
 }
-function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);if(last>=0||stage.dataset.poster==='yes')paintPortrait(surface);queue();}
+function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);if(last>=0||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();queue();}
 async function prepare(){
  if(!film||isReady)return;
  if(isSkipped){history.replaceState(null,'',location.pathname+location.search);scrollTo(0,0);}
@@ -287,7 +293,7 @@ async function prepare(){
    paintPortrait(surface);stage.dataset.poster='yes';
   }
   done=loaded;total=count;renderGate();
- },reduced,nativeTrack);loader=active;total=active.names.length;renderGate();
+ },reduced,loadTrack);loader=active;total=active.names.length;renderGate();
  try{
   if(!ctx)throw new Error('Canvas unavailable');
   await active.load();
