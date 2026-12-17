@@ -2,6 +2,8 @@ import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=2';
 
+import {SourceScrollFilm} from './source-scroll-film.mjs?v=1';
+
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,6 +56,9 @@ const film=root.dataset.film==='yes'||Boolean(nativeTrack);
 const compact=navigator.deviceMemory>0&&navigator.deviceMemory<=2;
 const wideEnhancement=!nativeTrack&&root.dataset.enhancedWide==='yes'&&!compact?enhancedLandscape:null;
 const loadTrack=nativeTrack?nativeTrack.enhanced&&!compact?{...nativeTrack,kind:'portrait-high'}:nativeTrack:wideEnhancement;
+const wantsSource=urlMode.get('quality')==='source';
+const sourceTrack=!wantsSource?null:nativeTrack&&root.dataset.sourcePortrait==='yes'&&nativeTrack.samples.length===192?{...nativeTrack,kind:'portrait'}:!nativeTrack&&root.dataset.sourceLandscape==='yes'?{...enhancedLandscape,kind:'landscape'}:null;
+root.dataset.quality=sourceTrack?'source':wantsSource?'unavailable':compact?'compact':'enhanced';
 const terminalFrame=nativeTrack?.terminal||YARD_TERMINAL;
 const span=.94;
 const cuts=nativeTrack?[0,nativeTrack.starts[1],nativeTrack.starts[2],nativeTrack.starts[4],terminalFrame+1]:[49,194,338,611,999];
@@ -264,20 +269,30 @@ fetchData('fleet').then(x=>{fleet=x;render();},()=>{error=true;render();});
 const ctx=surface?.getContext('2d',{alpha:false});
 let top=0,range=1,last=-1,raf=0;
 function queue(){if(isReady&&!reduced&&!raf)raf=requestAnimationFrame(draw);}
+function painted(next){
+ if(next===last)return;
+ last=portraitFrame=next;
+ paintPortrait(surface);
+ stage.dataset.frame=String(last);
+ hotspots.sync(last,terminalFrame);
+}
 function display(target){
  const next=loader.frame(target,last,ctx);
- if(next!==null){
-  last=portraitFrame=next;
-  paintPortrait(surface);
-  stage.dataset.frame=String(last);
-  hotspots.sync(last,terminalFrame);
- }
+ if(next!==null)painted(next);
+}
+function sourceFailed(){
+ if(!isReady||isSkipped)return;
+ loader.close();isReady=false;isFailed=true;last=-1;hotspots.sync(-1,terminalFrame);
+ stage.classList.add('rp-preparing');gate.hidden=false;
+ root.classList.add('rp-loading');document.documentElement.classList.add('rp-story-locked');
+ yard.classList.add('rp-preload-height');scrollTo(0,0);renderGate();
 }
 function draw(){
  raf=0;if(!isReady||scrollY>top+yard.offsetHeight)return;
  const p=unit((scrollY-top)/range);
  const position=p+.50001/range;
- display(nativeTrack?Math.floor(unit(position/span)*terminalFrame):yardFrameAt(position));
+ const target=nativeTrack?Math.floor(unit(position/span)*terminalFrame):yardFrameAt(position);
+ if(sourceTrack)loader.request(target,last,ctx,painted,sourceFailed);else display(target);
 
 }
 function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);if(last>=0||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();queue();}
@@ -287,13 +302,15 @@ async function prepare(){
  isSkipped=isFailed=false;done=0;
  root.classList.add('rp-loading');
  if(!reduced)document.documentElement.classList.add('rp-story-locked');
- const active=new ScrollFilm(`${end}frame?name=`,(loaded,count,name)=>{
+ if(wantsSource&&!sourceTrack){isFailed=true;renderGate();return;}
+ const Loader=sourceTrack?SourceScrollFilm:ScrollFilm;
+ const active=new Loader(`${end}${sourceTrack?'source_pack':'frame'}?name=`,(loaded,count,name)=>{
   if(active!==loader||isSkipped)return;
   if(!reduced&&name===active.first&&active.frame(0,-1,ctx)===0){
    paintPortrait(surface);stage.dataset.poster='yes';
   }
   done=loaded;total=count;renderGate();
- },reduced,loadTrack);loader=active;total=active.names.length;renderGate();
+ },reduced,sourceTrack||loadTrack);loader=active;total=active.names.length;renderGate();
  try{
   if(!ctx)throw new Error('Canvas unavailable');
   await active.load();
