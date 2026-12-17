@@ -1,7 +1,32 @@
 // Decorative adaptation of the supplied Vesper glass optics. No form or data hooks.
 (() => {
  const svgNS='http://www.w3.org/2000/svg';
- const nodes=new Map();let serial=0;
+ const nodes=new Map();let serial=0,reflections;
+ const artURL='/assets/rig_platform/images/rig-vesper-reflections.svg';
+ async function bake(card,s,w,h){
+  const dpr=Math.min(2,window.devicePixelRatio||1),key=`${w}/${h}/${dpr}`;
+  if(s.bakeKey===key)return;s.bakeKey=key;
+  reflections??=fetch(artURL).then(r=>{if(!r.ok)throw Error('Vesper reflections unavailable');return r.blob();}).then(blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);})).catch(()=>null);
+  const embedded=await reflections;
+  if(!embedded||s.bakeKey!==key||!card.isConnected)return;
+  const svg=s.svg.cloneNode(true);svg.setAttribute('xmlns',svgNS);svg.setAttribute('width',w);svg.setAttribute('height',h);
+  for(const image of svg.querySelectorAll('image'))image.setAttribute('href',embedded);
+  svg.querySelector('.rp-vesper-rim-glint').style.filter='blur(.85px)';
+  const source=new XMLSerializer().serializeToString(svg);
+  const image=new Image();image.src=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+  try{await image.decode();if(s.bakeKey!==key||!card.isConnected)return;
+   const pad=96,canvas=s.canvas;
+   canvas.width=Math.ceil((w+2*pad)*dpr);canvas.height=Math.ceil((h+2*pad)*dpr);
+   canvas.style.cssText=`left:-${pad}px;top:-${pad}px;width:${w+2*pad}px;height:${h+2*pad}px`;
+   const ctx=canvas.getContext('2d');
+   // Draw the original optics at their exact CSS dimensions. Put the shadow in
+   // the same static texture so rotations don't rerun SVG filters or shadows.
+   if('filter' in ctx)ctx.filter=`drop-shadow(0 ${20*dpr}px ${26*dpr}px #050a15b3)`;
+   else {ctx.shadowColor='#050a15b3';ctx.shadowBlur=52*dpr;ctx.shadowOffsetY=20*dpr;}
+   ctx.drawImage(image,pad*dpr,pad*dpr,w*dpr,h*dpr);card.classList.add('rp-vesper-baked');
+  }catch{/* Leave the lightweight static plate in place on render failure. */}
+ }
+
  const selector='.rig-glass-login[data-path=login] .for-login .page-card,.rp-point-panel.rig-glass-detail,.rig-glass-record,.rp-story-card';
  const add=(parent,tag,attrs={})=>{const elem=document.createElementNS(svgNS,tag);for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);parent.append(elem);return elem;};
  const set=(elem,attrs)=>{for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);};
@@ -33,7 +58,9 @@
   const edge=add(svg,'path',{fill:'none',stroke:url('rim'),'stroke-width':1.65});
   const inside=add(svg,'path',{fill:'none',stroke:url('rim'),'stroke-width':.85,opacity:.49});
   const shards=['tl','br'].map(corner=>{const group=add(svg,'g',{'data-glass-fragment':corner});add(group,'path',{d:shard,fill:url('gem'),stroke:url('rim'),'stroke-width':1.35});add(group,'path',{d:shardGlint,fill:'none',stroke:'#e5f5ff','stroke-opacity':.37,'stroke-width':.75});return group;});
-  const shapes={svg,diffuser,clip,rimClip,shell,glare,bevel,distortion,edge,inside,highlight,shards};
+  const canvas=card.classList.contains('rp-story-card')?document.createElement('canvas'):null;
+  if(canvas){canvas.className='rp-vesper-baked-art';canvas.setAttribute('aria-hidden','true');card.append(canvas);}
+  const shapes={svg,diffuser,clip,rimClip,shell,glare,bevel,distortion,edge,inside,highlight,shards,canvas};
   nodes.set(card,shapes);resize.observe(card);
  }
  const resize=new ResizeObserver(changes=>{
@@ -46,6 +73,7 @@
    s.diffuser.style.clipPath=`path("${inside}")`;set(s.highlight,{d:lens(w,h,cut,inset*.34),'stroke-width':inset*.26});
    for(const art of [s.glare,s.distortion])set(art,{width:w,height:h});
    set(s.shards[0],{transform:`scale(${fragment})`});set(s.shards[1],{transform:`translate(${w} ${h}) rotate(180) scale(${fragment})`});
+   if(s.canvas)void bake(target,s,w,h);
    target.classList.add('rp-vesper-ready');
   }
  });
@@ -53,5 +81,7 @@
   for(const card of nodes.keys())if(!card.isConnected){resize.unobserve(card);nodes.delete(card);}
   for(const card of document.querySelectorAll(selector))if(!nodes.has(card))make(card);
  }
- refresh();new MutationObserver(refresh).observe(document.body,{childList:true,subtree:true});
+ refresh();new MutationObserver(changes=>{
+  if(changes.some(c=>[...c.addedNodes,...c.removedNodes].some(node=>node.nodeType===1)))refresh();
+ }).observe(document.body,{childList:true,subtree:true});
 })();

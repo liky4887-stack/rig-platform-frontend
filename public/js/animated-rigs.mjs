@@ -2,8 +2,8 @@ import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=6';
 
-import {SourceScrollFilm} from './source-scroll-film.mjs?v=1';
-import {mountPostTour} from './rig-post-tour.mjs?v=1';
+import {SourceScrollFilm} from './source-scroll-film.mjs?v=2';
+import {mountPostTour} from './rig-post-tour.mjs?v=2';
 
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
@@ -173,10 +173,32 @@ const gateTitle=append('h1','rp-gate-title','',gateControls);
 const gateStatus=append('p','rp-gate-status','',gateControls);gateStatus.setAttribute('role','status');
 const progressRow=append('div','rp-gate-progress',undefined,gateCenter);
 const meter=append('progress','rp-gate-meter',undefined,progressRow);
+const visualTrack=append('span','rp-gate-track',undefined,progressRow);visualTrack.setAttribute('aria-hidden','true');
+const visualFill=append('span','rp-gate-fill',undefined,visualTrack);
 const percentage=append('span','rp-gate-percent','',progressRow);percentage.setAttribute('aria-hidden','true');
 const gateButtons=append('div','rp-gate-buttons',undefined,gateControls);
 const retry=append('button','rp-pill rp-retry','',gateButtons);retry.type='button';retry.onclick=()=>void prepare();
 const skip=link('', '#fleet',gateButtons);skip.classList.add('rp-gate-skip');
+let displayed=0,gateTarget=0,gateRaf=0,gateTime=0;
+function paintGateProgress(value){
+ displayed=value;visualFill.style.transform=`scaleX(${value/100})`;
+ const text=`${Math.floor(value)}%`;if(percentage.textContent!==text)percentage.textContent=text;
+ level.setAttribute('transform',`translate(0 ${160-1.6*value})`);
+ emblem.style.setProperty('--rp-logo-y',`${7-.105*value}px`);
+}
+function tickGate(now){
+ gateRaf=0;if(gate.hidden||isFailed||isSkipped)return;
+ const dt=Math.max(1,Math.min(34,gateTime?now-gateTime:1000/60));gateTime=now;
+ const gap=gateTarget-displayed;
+ if(reduced||gap<=.065)paintGateProgress(gateTarget);
+ else {paintGateProgress(displayed+gap*(1-Math.exp(-dt/(gateTarget===100?90:165))));gateRaf=requestAnimationFrame(tickGate);}
+}
+function setGateProgress(next,count){
+ done=next;total=Math.max(1,count);meter.max=total;meter.value=done;gateTarget=100*done/total;
+ if(reduced)paintGateProgress(gateTarget);
+ else if(!gateRaf&&!gate.hidden&&!isFailed&&!isSkipped)gateRaf=requestAnimationFrame(tickGate);
+}
+function resetGateProgress(){cancelAnimationFrame(gateRaf);gateRaf=gateTarget=gateTime=0;paintGateProgress(0);}
 function renderGate(){
  const arabic=lang==='ar';
  company.textContent=arabic?'فياض برقن':'Faiad Bergin';
@@ -186,11 +208,7 @@ function renderGate(){
  gateStatus.textContent=isFailed?(arabic?'تعذّر تحميل الجولة كاملة. يمكنك المحاولة مجدداً أو فتح السجلات مباشرة.':'The tour could not finish loading. Retry or open the records directly.'):
    reduced?(arabic?'جاري تجهيز الصورة الثابتة…':'Preparing the still image…'):
    (arabic?'جاري تجهيز الجولة كاملة. يبدأ التمرير بعد اكتمال التحميل.':'Preparing the entire tour. Story scrolling starts when loading finishes.');
- meter.max=Math.max(1,total);meter.value=done;progressRow.hidden=isFailed||isSkipped;
- const real=100*done/Math.max(1,total);
- percentage.textContent=`${Math.floor(real)}%`;
- level.setAttribute('transform',`translate(0 ${160-1.6*real})`);
- emblem.style.setProperty('--rp-logo-y',`${7-.105*real}px`);
+ progressRow.hidden=isFailed||isSkipped;
  meter.setAttribute('aria-label',arabic?'ملفات الجولة الجاهزة':'Tour assets ready');
  retry.textContent=arabic?'إعادة المحاولة':'Retry';retry.hidden=!isFailed;
  skip.textContent=arabic?'افتح السجلات بدون الجولة':'Open records without the tour';
@@ -346,8 +364,8 @@ fetchData('fleet').then(async x=>{
 },()=>{error=true;render();});
 
 const ctx=surface?.getContext('2d',{alpha:false});
-let top=0,range=1,last=-1,raf=0;
-function queue(){if(isReady&&!reduced&&!raf)raf=requestAnimationFrame(draw);}
+let top=0,range=1,bottom=0,last=-1,raf=0;
+function queue(){if(isReady&&!reduced&&!raf&&scrollY<=bottom)raf=requestAnimationFrame(draw);}
 function painted(next){
  if(next===last)return;
  last=portraitFrame=next;
@@ -368,19 +386,19 @@ function sourceFailed(){
  if(!playbackRecovered){playbackRecovered=true;retryTimer=setTimeout(()=>{if(!isSkipped)void prepare(1);},900);}
 }
 function draw(){
- raf=0;if(!isReady||scrollY>top+yard.offsetHeight)return;
+ raf=0;if(!isReady||scrollY>bottom)return;
  const p=unit((scrollY-top)/range);
  const position=p+.50001/range;
  const target=nativeTrack?Math.floor(unit(position/span)*terminalFrame):yardFrameAt(position);
  if(sourceTrack)loader.request(target,last,ctx,painted,sourceFailed);else display(target);
 
 }
-function resize(){top=yard.getBoundingClientRect().top+scrollY;range=Math.max(1,yard.offsetHeight-stage.clientHeight);if(last>=0||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();queue();}
+function resize(){top=yard.getBoundingClientRect().top+scrollY;const height=yard.offsetHeight;bottom=top+height;range=Math.max(1,height-stage.clientHeight);if(last>=0||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();queue();}
 async function prepare(attempt=0){
  if(!film||isReady)return;
  if(isSkipped){history.replaceState(null,'',location.pathname+location.search);scrollTo(0,0);}
  clearTimeout(retryTimer);yard.hidden=false;gate.hidden=false;
- isSkipped=isFailed=false;done=0;
+ isSkipped=isFailed=false;resetGateProgress();
  root.classList.add('rp-loading');
  if(!reduced)document.documentElement.classList.add('rp-story-locked');
  if(wantsSource&&!sourceTrack){isFailed=true;renderGate();return;}
@@ -390,14 +408,21 @@ async function prepare(attempt=0){
   if(!reduced&&name===active.first&&active.frame(0,-1,ctx)===0){
    paintPortrait(surface);stage.dataset.poster='yes';
   }
-  done=loaded;total=count;renderGate();
- },reduced,sourceTrack||loadTrack);loader=active;total=active.names.length;renderGate();
+  if(!sourceTrack)setGateProgress(Math.min(loaded,count-1),count);
+ },reduced,sourceTrack||loadTrack,(decoded,count)=>{
+  if(active===loader&&!isSkipped)setGateProgress(decoded,count);
+ });loader=active;setGateProgress(0,active.progressTotal||active.names.length);renderGate();
  try{
   if(!ctx)throw new Error('Canvas unavailable');
   await active.load();
   if(active!==loader||isSkipped)return;
-  // Give the real 100% state one paint before revealing either landing.
-  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  setGateProgress(total,total);
+  // Complete the same visual meter only once verification succeeds. Yield one
+  // paint at 100%, and never unlock a cancelled, skipped, or replaced load.
+  await new Promise(resolve=>{
+   function settle(){if(active!==loader||isSkipped||displayed===100)requestAnimationFrame(resolve);else requestAnimationFrame(settle);}
+   requestAnimationFrame(settle);
+  });
   if(active!==loader||isSkipped)return;
   display(reduced?terminalFrame:0);
   isReady=true;stage.classList.remove('rp-preparing');yard.classList.remove('rp-preload-height');gate.hidden=true;

@@ -20,8 +20,17 @@
 .rp-story-index{display:flex;gap:10px;align-items:center;justify-content:center;min-height:15px}.rp-story-index span{width:7px;height:7px;background:#aec7de66;border-radius:50%}.rp-story-index .rp-story-current{width:10px;height:10px;background:var(--rp-bubble-fill)}
 .rp-story-cta{margin-block-start:clamp(16px,3.5vw,32px);min-height:44px;color:#071a2e;background:#b1d9f5;box-shadow:var(--rp-bubble-rim);font-weight:700;text-decoration:none}
 .rp-story-cta:hover{background:#e4f3ff}.rp-story-cta:focus-visible{outline:2px solid #d6ecff;outline-offset:4px}
-@media(prefers-reduced-motion:no-preference) and (min-height:559px){.rp-story-scene:not(:last-child){position:sticky;top:0}.rp-story-incoming .rp-story-shell{transform:rotate(var(--rp-story-turn,30deg))}}
+@media(prefers-reduced-motion:no-preference) and (min-height:559px){.rp-story-scene:not(:last-child){position:sticky;top:0}.rp-story-incoming .rp-story-shell{will-change:transform;transform:rotate(var(--rp-story-turn,30deg))}}
 @media(max-height:558px){.rp-story-shell{padding-block:22px;gap:19px}.rp-story-card{padding-block:31px}.rp-story-title{font-size:clamp(26px,4.7vw,58px)}}
 @media(forced-colors:active){.rp-story-card,.rp-story-cta{border:1px solid CanvasText}.rp-story-card::before,.rp-story-shell::before{display:none}}
 
-@media(forced-colors:none){.rp-story-card.rp-vesper-ready::before{display:none}}
+@media(forced-colors:none){.rp-story-card.rp-vesper-baked::before{display:none}}
+
+/* Story cards are over an opaque static set, not a moving film. Keep their
+   tinted backing and cached optics, without resampling the full story surface. */
+.rp-story-card .rp-vesper-diffuser{backdrop-filter:none}
+.rp-story-card>.rp-vesper-optics,.rp-story-card:not(.rp-vesper-baked)>.rp-vesper-diffuser{display:none}
+.rp-vesper-baked-art{position:absolute;z-index:-1;display:none;pointer-events:none}
+@media(forced-colors:none){
+ .rp-story-card.rp-vesper-baked>.rp-vesper-baked-art{display:block}
+}

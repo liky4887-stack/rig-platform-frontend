@@ -115,7 +115,7 @@
 .rp-wave-front{fill:#c79859;opacity:.82;animation:rp-wave-right 3.4s linear infinite}
 @keyframes rp-wave-left{from{transform:translateX(0)}to{transform:translateX(-96px)}}
 @keyframes rp-wave-right{from{transform:translateX(-96px)}to{transform:translateX(0)}}
-.rp-gate-logo{position:absolute;z-index:2;inset:18% 16%;width:68%;height:64%;object-fit:contain;filter:drop-shadow(0 3px 6px #0b111dc7);transform:translateY(var(--rp-logo-y,7px));transition:transform .25s ease-out}
+.rp-gate-logo{position:absolute;z-index:2;inset:18% 16%;width:68%;height:64%;object-fit:contain;filter:drop-shadow(0 3px 6px #0b111dc7);transform:translateY(var(--rp-logo-y,7px))}
 .rp-gate-company{margin:20px 0 3px;color:#f7efe1;font-size:clamp(26px,6.5vw,42px);font-weight:650;letter-spacing:.012em;line-height:1.12}
 .rp-gate-sector{color:#dacbb6;font-size:clamp(13px,2.8vw,17px);letter-spacing:.07em}
 .rp-gate-controls{position:absolute;inset:auto 0 max(24px,calc(env(safe-area-inset-bottom) + 15px));width:min(calc(100% - 40px),490px);margin-inline:auto;text-align:center}
@@ -195,3 +195,11 @@
 @keyframes rp-emblem-sheen{0%,15%{background-position:115% 0}66%,100%{background-position:-110% 0}}
 .rp-gate:has(.rp-gate-controls:not([hidden])) :is(.rp-gate-atmosphere,.rp-orbit-light),.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-emblem::before,.rp-gate:has(.rp-gate-controls:not([hidden])) .rp-gate-emblem::after{animation-play-state:paused}
 @media(prefers-reduced-motion:reduce){.rp-gate-atmosphere,.rp-gate-emblem::before,.rp-gate-emblem::after,.rp-gate-orbit .rp-orbit-light{animation:none}}
+
+/* Keep native progress for assistive technology; animate the painted fill on
+   a separate transform, tracking the same value as the logo and liquid level. */
+.rp-gate-progress>.rp-gate-meter{position:absolute;inline-size:1px;block-size:1px;min-width:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.rp-gate-track{position:relative;flex:1;min-width:70px;height:6px;overflow:hidden;border-radius:99px;background:#7b849246}
+.rp-gate-fill{display:block;width:100%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ae7e4b,#f6d096);transform-origin:left;transform:scaleX(0);will-change:transform}
+.rp-gate-percent{min-width:3ch;font-variant-numeric:tabular-nums}
+@media(forced-colors:active){.rp-gate-progress>.rp-gate-meter{position:static;inline-size:auto;block-size:6px;min-width:70px;clip-path:none;appearance:auto}.rp-gate-track{display:none}}

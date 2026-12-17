@@ -28,22 +28,32 @@ export function mountPostTour(parent,before,onRecords){
   return {section,shell,kicker,title,body,tags,cta};
  });
  const motion=matchMedia('(prefers-reduced-motion: reduce)'), compact=matchMedia('(max-height: 558px)');
- let raf=0,last=[];
+ let raf=0,measureRaf=0, height=0, geometry=[];
  function update(){
-  raf=0;const height=document.documentElement.clientHeight||innerHeight;
-  if(motion.matches||compact.matches||!height){last=[];return;}
-  parts.slice(1).forEach(({section,shell},i)=>{
-   const top=section.getBoundingClientRect().top;
-   const rotation=Math.round(300*Math.max(0,Math.min(1,(top-height*.25)/(height*.75))))/10;
-   if(last[i]!==rotation){shell.style.setProperty('--rp-story-turn',`${rotation}deg`);last[i]=rotation;}
-  });
+  raf=0;if(motion.matches||compact.matches||!height)return;
+  const y=window.scrollY;
+  for(const point of geometry){
+   const turn=Math.round(300*Math.max(0,Math.min(1,(point.y-y-height*.25)/(height*.75))))/10;
+   if(point.angle!==turn){point.shell.style.setProperty('--rp-story-turn',`${turn}deg`);point.angle=turn;}
+  }
  }
- function queue(){if(!raf)raf=requestAnimationFrame(update);}
- window.addEventListener('scroll',queue,{passive:true});window.addEventListener('resize',queue,{passive:true});
- window.visualViewport?.addEventListener('resize',queue,{passive:true});motion.addEventListener('change',queue);compact.addEventListener('change',queue);
- new ResizeObserver(queue).observe(parent);queue();
+ function queue(){if(!raf&&geometry.length)raf=requestAnimationFrame(update);}
+ function measure(){
+  measureRaf=0;if(motion.matches||compact.matches){geometry=[];return;}
+  const y=window.scrollY,base=main.getBoundingClientRect().top+y;
+  height=document.documentElement.clientHeight||innerHeight;
+  // Sticky elements' live rectangles are clamped after pinning. The normal-flow
+  // positions are the sum of scene heights, since the scenes abut without gaps.
+  let offset=base;
+  geometry=parts.map(({section,shell})=>{const point={y:offset,shell};offset+=section.offsetHeight;return point;}).slice(1);
+  queue();
+ }
+ function queueMeasure(){if(!measureRaf)measureRaf=requestAnimationFrame(measure);}
+ window.addEventListener('scroll',queue,{passive:true});window.addEventListener('resize',queueMeasure,{passive:true});
+ window.visualViewport?.addEventListener('resize',queueMeasure,{passive:true});motion.addEventListener('change',queueMeasure);compact.addEventListener('change',queueMeasure);
+ const observer=new ResizeObserver(queueMeasure);observer.observe(parent);for(const {section} of parts)observer.observe(section);queueMeasure();
  return lang=>{
   const copy=storyCopy[lang]||storyCopy.ar;main.setAttribute('aria-label',copy.label);
-  parts.forEach((part,i)=>{const [name,title,description,tags]=copy.chapters[i];part.kicker.textContent=name;part.title.textContent=title;part.body.textContent=description;part.tags.replaceChildren();tags.forEach(label=>{item('li','',part.tags).textContent=label;});if(part.cta)part.cta.textContent=copy.open;});queue();
+  parts.forEach((part,i)=>{const [name,title,description,tags]=copy.chapters[i];part.kicker.textContent=name;part.title.textContent=title;part.body.textContent=description;part.tags.replaceChildren();tags.forEach(label=>{item('li','',part.tags).textContent=label;});if(part.cta)part.cta.textContent=copy.open;});queueMeasure();
  };
 }

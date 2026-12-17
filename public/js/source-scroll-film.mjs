@@ -2,18 +2,19 @@
 // bytes, with a bounded number of active bitmaps for an offline random-access scrub.
 const PER_PART=12;
 export class SourceScrollFilm {
- constructor(directory,progress,still,track){
-  this.directory=directory;this.progress=progress;this.controller=new AbortController();
+ constructor(directory,progress,still,track,frameProgress){
+  this.directory=directory;this.progress=progress;this.frameProgress=frameProgress;this.controller=new AbortController();
   this.frames=[0,...track.samples,track.terminal];this.end=track.terminal;
   this.width=track.kind==='portrait'?720:1280;this.height=track.kind==='portrait'?1280:720;
   this.prefix=track.kind==='portrait'?'sp':'sw';this.first=`${this.prefix}00.pack`;
   this.allNames=Array.from({length:Math.ceil(this.frames.length/PER_PART)},(_,i)=>`${this.prefix}${String(i).padStart(2,'0')}.pack`);
   this.names=still?[this.allNames.at(-1)]:this.allNames;
+  this.progressTotal=still?this.frames.length-(this.allNames.length-1)*PER_PART:this.frames.length;
   this.parts=new Map();this.bitmaps=new Map();this.pending=new Set();this.paintId=0;this.requestId=0;this.queued=null;
  }
  async load(){
   const signal=this.controller.signal;const timeout=setTimeout(()=>this.controller.abort(),180000);
-  let index=0,loaded=0;
+  let index=0,loaded=0,decoded=0;
   const run=async()=>{
    while(!signal.aborted&&index<this.names.length){
     const name=this.names[index++], start=this.allNames.indexOf(name)*PER_PART;
@@ -30,12 +31,14 @@ export class SourceScrollFilm {
      if(signal.aborted||bmp.width!==this.width||bmp.height!==this.height){bmp.close();throw Error('Invalid source frame dimensions');}
      this.parts.set(j,verify);
      if(j===0||j===this.frames.length-1)this.bitmaps.set(j,bmp);else bmp.close();
+     // The last frame is not terminal progress: all packs must pass boundary checks.
+     this.frameProgress?.(Math.min(++decoded,this.progressTotal-1),this.progressTotal);
     }
     if(pos!==data.byteLength)throw Error('Unexpected source pack data');
     this.progress(++loaded,this.names.length,name);
    }
   };
-  try{await Promise.all(Array.from({length:Math.min(3,this.names.length)},run));if(signal.aborted||loaded!==this.names.length)throw Error('Source track incomplete');}
+  try{await Promise.all(Array.from({length:Math.min(3,this.names.length)},run));if(signal.aborted||loaded!==this.names.length||decoded!==this.progressTotal)throw Error('Source track incomplete');}
   catch(e){this.close();throw e;}
   finally{clearTimeout(timeout);}
  }
