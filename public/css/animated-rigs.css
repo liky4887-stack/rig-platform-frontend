@@ -132,3 +132,5 @@
 .rp-preparing .rp-picture{filter:brightness(.62) saturate(.82)}
 @media(max-height:540px){.rp-gate-center{inset:8px 18px 43%}.rp-gate-emblem{width:clamp(76px,23svh,110px)}.rp-gate-company{font-size:23px;margin:8px 0 3px}.rp-gate-controls{bottom:7px}}
 @media(prefers-reduced-motion:reduce){.rp-wave-back,.rp-wave-front{animation:none}.rp-gate-logo{transition:none;transform:none}}
+
+.rp-track-switch .rp-yard,.rp-track-switch .rp-nav{visibility:hidden}

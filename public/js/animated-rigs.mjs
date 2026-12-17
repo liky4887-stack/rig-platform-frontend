@@ -6,7 +6,49 @@ const end='/api/method/rig_platform.animated_rigs.';
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const portrait=window.matchMedia('(orientation: portrait)');
 const manifest=document.querySelector('#rig-portrait-track');
-const nativeTrack=portrait.matches&&manifest?JSON.parse(manifest.textContent):null;
+const verticalTrack=manifest?JSON.parse(manifest.textContent):null;
+const urlMode=new URL(location.href).searchParams;
+const knownTrack=value=>value==='portrait'||value==='landscape'?value:null;
+const explicitView=knownTrack(urlMode.get('view'));
+const autoHint=knownTrack(urlMode.get('_rig_track'));
+function deviceTrack(){
+ const touch=navigator.maxTouchPoints>0;
+ const screenUpright=touch&&screen.height>screen.width*1.08&&screen.orientation?.type?.startsWith('portrait');
+ return portrait.matches||screenUpright?'portrait':'landscape';
+}
+const selectedTrack=explicitView||autoHint||deviceTrack();
+const nativeTrack=verticalTrack&&selectedTrack==='portrait'?verticalTrack:null;
+root.dataset.track=nativeTrack?'portrait':'landscape';
+// Some tablet browsers settle or rotate after module evaluation. Give the
+// viewport time to settle, then reopen that mode before showing any other clip.
+if(verticalTrack&&!explicitView){
+ let orientationTimer;
+ const reconcile=()=>{
+  clearTimeout(orientationTimer);
+  root.classList.toggle('rp-track-switch',location.hash!=='#fleet'&&deviceTrack()!==selectedTrack);
+  orientationTimer=setTimeout(()=>{
+   if(document.hidden||location.hash==='#fleet')return;
+   const next=deviceTrack();
+   if(next===selectedTrack)return;
+   const target=new URL(location.href);target.searchParams.set('_rig_track',next);
+   // A racing native viewport update must not cause a rapid navigation loop.
+   try{
+    const previous=JSON.parse(sessionStorage.getItem('rp-orientation-navigation')||'null');
+    if(previous&&previous.track!==next&&Date.now()-previous.time<2500){
+     orientationTimer=setTimeout(reconcile,2500);return;
+    }
+    sessionStorage.setItem('rp-orientation-navigation',JSON.stringify({track:next,time:Date.now()}));
+   }catch{/* Session storage may be off; the URL hint still makes the next entry deterministic. */}
+   history.scrollRestoration='manual';location.replace(target);
+  },340);
+ };
+ portrait.addEventListener('change',reconcile);
+ screen.orientation?.addEventListener?.('change',reconcile);
+ window.visualViewport?.addEventListener('resize',reconcile,{passive:true});
+ window.addEventListener('pageshow',reconcile);
+ document.addEventListener('visibilitychange',reconcile);
+ reconcile();
+}
 const film=root.dataset.film==='yes'||Boolean(nativeTrack);
 const terminalFrame=nativeTrack?.terminal||YARD_TERMINAL;
 const span=.94;
