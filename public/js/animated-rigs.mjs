@@ -3,7 +3,7 @@ import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=3';
-import {mountPostTour} from './rig-post-tour.mjs?v=3';
+import {mountPostTour} from './rig-post-tour.mjs?v=4';
 import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
 import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
 
