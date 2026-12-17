@@ -4,7 +4,7 @@
  const nodes=new Map();let serial=0;
  const reflectionArt=()=>`/assets/rig_platform/images/rig-vesper-reflections${document.documentElement.dataset.rigTheme==='dark'?'-dark':''}.svg?v=warm-1`;
  window.addEventListener('rig-theme-change',()=>{for(const s of nodes.values())for(const img of [s.glare,s.distortion])img.setAttribute('href',reflectionArt());});
- const selector='.rig-glass-login[data-path=login] .for-login .page-card,.rp-point-panel.rig-glass-detail,.rig-glass-record';
+ const selector='.rig-glass-login[data-path=login] .for-login .page-card,.rp-point-panel.rig-glass-detail';
  const add=(parent,tag,attrs={})=>{const elem=document.createElementNS(svgNS,tag);for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);parent.append(elem);return elem;};
  const set=(elem,attrs)=>{for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);};
  function lens(w,h,cut,inset=1){

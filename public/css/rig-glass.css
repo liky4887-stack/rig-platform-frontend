@@ -190,3 +190,17 @@ body.rig-glass-login{font-family:var(--rig-font)}
 #rig-animated .rp-rig-point::before{background:radial-gradient(110% 105% at 24% 3%,var(--rig-glint),var(--rig-primary) 78%);border-color:var(--rig-metal)}
 .rig-glass-login :is(button,a){-webkit-tap-highlight-color:transparent}
 .rig-glass-login[data-path=login] .for-login .rp-login-brand .app-logo{padding:4px;border-radius:12px;background:var(--rig-brand-matte);box-shadow:0 2px 5px var(--rig-surface-shade);filter:none}
+
+/* Records sit on a solid modal surface, so the glass is held as a static
+   bevel. Avoid creating or resizing filtered optics for every tab. */
+@media(forced-colors:none){
+ .rp-records-overlay .rig-glass-record:not(:empty){
+  background:linear-gradient(143deg,var(--rig-accent),var(--rig-card) 54%,var(--rig-muted));
+  border:1px solid var(--rig-border);border-block-start-color:var(--rig-metal);border-radius:20px;
+  box-shadow:inset 0 1px 0 var(--rig-glint-a35), inset 0 0 0 3px var(--rig-glint-a13),0 8px 22px var(--rig-surface-shade);
+ }
+ .rp-records-overlay .rig-glass-record:not(:empty)::before{
+  background:linear-gradient(132deg,var(--rig-glint-a35),transparent 37%,transparent 69%,var(--rig-glint-a13));
+  border-radius:inherit;filter:none;
+ }
+}

@@ -105,9 +105,9 @@ const records=dockAction('records','a',L.read,'#fleet',['M8 5H6a2 2 0 0 0-2 2v13
 const language=dockAction('language','button',L.lang,null,['M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0ZM3.5 12h17','M12 3.5c2.6 2.4 2.6 14.6 0 17m0-17c-2.6 2.4-2.6 14.6 0 17']);
 const toData=records.action,change=language.action;change.id='rp-change-language';
 let bubbleTarget=records;
-function positionBubble(){bubble.style.setProperty('--rp-nimbus-x',`${bubbleTarget.action.offsetLeft}px`);bubble.style.setProperty('--rp-nimbus-width',`${bubbleTarget.action.offsetWidth}px`);}
+function positionBubble(){const {offsetLeft,offsetWidth}=bubbleTarget.action;bubble.style.setProperty('--rp-nimbus-x',`${offsetLeft}px`);bubble.style.setProperty('--rp-nimbus-width',`${offsetWidth}px`);}
 function selectBubble(item){
- bubbleTarget.action.classList.remove('rp-nimbus-active');bubbleTarget=item;item.action.classList.add('rp-nimbus-active');positionBubble();
+ if(item!==bubbleTarget){bubbleTarget.action.classList.remove('rp-nimbus-active');bubbleTarget=item;item.action.classList.add('rp-nimbus-active');requestAnimationFrame(positionBubble);}
  if(!reduced)item.icon.animate?.([{transform:'scale(.76)'},{transform:'scale(1.22)',offset:.57},{transform:'translateY(-1px) scale(1.04)'}],{duration:440,easing:'cubic-bezier(.3,1.3,.5,1)'});
 }
 records.action.classList.add('rp-nimbus-active');new ResizeObserver(positionBubble).observe(dock);
@@ -206,7 +206,7 @@ let displayed=0,gateTarget=0,gateRaf=0,gateTime=0;
 function paintGateProgress(value){
  displayed=value;visualFill.style.transform=`scaleX(${value/100})`;
  const text=`${Math.floor(value)}%`;if(percentage.textContent!==text)percentage.textContent=text;
- level.setAttribute('transform',`translate(0 ${160-1.6*value})`);
+ level.style.transform=`translateY(${160-1.6*value}px)`;
  emblem.style.setProperty('--rp-logo-y',`${7-.105*value}px`);
 }
 function tickGate(now){
@@ -241,7 +241,7 @@ function openRecords(event,doHistory=true){
  event?.preventDefault();
  if(event?.currentTarget instanceof HTMLElement && !overlay.contains(event.currentTarget))opener=event.currentTarget;
  selectBubble(records);
- if(!overlay.open){root.classList.add('rp-records-open');overlay.showModal();positionBubble();overlay.scrollTop=0;dataTitle.focus({preventScroll:true});}
+ if(!overlay.open){root.classList.add('rp-records-open');overlay.showModal();overlay.scrollTop=0;}
  if(doHistory&&location.hash!=='#fleet'){
   const u=new URL(location.href);u.hash='#fleet';history.pushState({...history.state,rigRecords:true},'',u);
  }
@@ -312,7 +312,7 @@ const account=append('div','rp-account-state',undefined,data);
 const signedState=append('span','rp-session-active','',account);signedState.tabIndex=-1;
 const signOut=append('button','rp-pill rp-signout','',account);signOut.type='button';
 const authStatus=append('p','rp-note rp-auth-status','',data);authStatus.hidden=true;authStatus.setAttribute('role','status');
-const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);dataTitle.id='rp-fleet-heading';dataTitle.tabIndex=-1;
+const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);dataTitle.id='rp-fleet-heading';dataTitle.tabIndex=-1;dataTitle.autofocus=true;
 const body=append('div','rp-content',undefined,data);body.setAttribute('aria-live','polite');
 overlay.addEventListener('cancel',e=>{e.preventDefault();closeRecords();});
 const story=mountPostTour(root,overlay,openRecords);const localizeStory=story.localize;
@@ -381,7 +381,7 @@ const workspaceText={
 const rigLabels=()=>workspaceText[lang]||workspaceText.ar;
 const demoText=()=>lang==='ar'?'بيانات توضيحية للمعاينة فقط. ليست سجلات معدات أو تشغيل فعلية.':'Sample data for this preview only. These are not actual equipment or operating records.';
 const demoName=r=>demo&&r.name.startsWith('PREVIEW-DEMO-')?(r[lang]||r.en):r.rig_name||r.name;
-function render(){
+function localize(){
  renderPortrait();localizeStory(lang);split.localize(lang);footer.localize(lang);localizeTheme();
  quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
  quickRecords.textContent=lang==='ar'?'عرض الحفارات':'View rigs';
@@ -391,6 +391,8 @@ function render(){
  closeButton.textContent=lang==='ar'?'العودة للجولة':'Back to the tour';
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';header.setAttribute('aria-label',lang==='ar'?'التنقل في منصة الحفارات':'Rig Platform navigation');platform.action.setAttribute('aria-label',lang==='ar'?'Rig Platform، بداية الجولة':'Rig Platform, back to the tour');records.title.textContent=L.read;language.title.textContent=L.lang;positionBubble();source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
+}
+function render(){
  body.replaceChildren();
  if(error){append('p','rp-note',L.failed,body).setAttribute('role','status');return;}
  if(!fleet){append('p','rp-note',L.loading,body).setAttribute('role','status');return;}
@@ -443,11 +445,13 @@ function render(){
  group(region,text.vehicles,detail.vehicles,(x,g)=>row([x.make,x.model].filter(Boolean).join(' ')||x.name,[],g));
 }
 async function select(id){
- entryFromScene=false;rigTab='overview';activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;render();
- try{const v=demo?.details[id]||await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
+ entryFromScene=false;rigTab='overview';activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;
+ if(demo?.details[id]){detail=demo.details[id];render();return;}
+ render();
+ try{const v=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
  catch{if(!control.signal.aborted){const box=body.querySelector('.rp-record');if(box){box.replaceChildren();append('p','rp-note',L.failed,box).setAttribute('role','status');}}}
 }
-change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;render();selectBubble(language);};render();
+change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;localize();render();selectBubble(language);};localize();render();
 fetchData('fleet').then(async x=>{
  fleet=x;
  // Real records and permission errors always win. Only the temporary Codespace
