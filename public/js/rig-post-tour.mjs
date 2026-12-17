@@ -29,24 +29,31 @@ export function mountPostTour(parent,before,onRecords){
   return {section,shell,title,body,cta};
  });
  const motion=matchMedia('(prefers-reduced-motion: reduce)'), compact=matchMedia('(max-height: 558px)');
- let raf=0,measureRaf=0, height=0, geometry=[];
+ let raf=0,measureRaf=0,height=0,geometry=[],visible=null;
  function update(){
-  raf=0;if(motion.matches||compact.matches||!height)return;
+  raf=0;if(motion.matches||compact.matches||!geometry.length||!height)return;
   const y=window.scrollY;
-  for(const point of geometry){
+  // A fold brings the next chapter in, but only one block of copy is
+  // painted at a time. The background stays continuous underneath it.
+  const nearest=geometry.findLast(point=>y+height*.23>=point.y)||geometry[0];
+  if(visible!==nearest.shell){
+   visible?.removeAttribute('data-story-visible');visible=nearest.shell;visible.setAttribute('data-story-visible','');
+  }
+  if(!main.hasAttribute('data-story-ready'))main.setAttribute('data-story-ready','');
+  for(const point of geometry.slice(1)){
    const turn=Math.round(300*Math.max(0,Math.min(1,(point.y-y-height*.25)/(height*.75))))/10;
    if(point.angle!==turn){point.shell.style.setProperty('--rp-story-turn',`${turn}deg`);point.angle=turn;}
   }
  }
  function queue(){if(!raf&&geometry.length)raf=requestAnimationFrame(update);}
  function measure(){
-  measureRaf=0;if(motion.matches||compact.matches){geometry=[];return;}
+  measureRaf=0;if(motion.matches||compact.matches){geometry=[];main.removeAttribute('data-story-ready');return;}
   const y=window.scrollY,base=main.getBoundingClientRect().top+y;
   height=document.documentElement.clientHeight||innerHeight;
   // Sticky elements' live rectangles are clamped after pinning. The normal-flow
   // positions are the sum of scene heights, since the scenes abut without gaps.
   let offset=base;
-  geometry=parts.map(({section,shell})=>{const point={y:offset,shell};offset+=section.offsetHeight;return point;}).slice(1);
+  geometry=parts.map(({section,shell})=>{const point={y:offset,shell};offset+=section.offsetHeight;return point;});
   queue();
  }
  function queueMeasure(){if(!measureRaf)measureRaf=requestAnimationFrame(measure);}

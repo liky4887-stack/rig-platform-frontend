@@ -19,3 +19,7 @@
 @media(forced-colors:active){.rp-story-scenery{display:none}.rp-story-cta{border:1px solid CanvasText}}
 .rp-story-index span{background:var(--rig-muted-ink);opacity:.73}
 .rp-story-index .rp-story-current{background:var(--rig-ink);opacity:1}
+
+@media(prefers-reduced-motion:no-preference) and (min-height:559px){
+ .rp-story[data-story-ready] .rp-story-shell:not([data-story-visible]):not(:focus-within){opacity:0;pointer-events:none}
+}
