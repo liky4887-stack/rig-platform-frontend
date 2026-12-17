@@ -148,3 +148,27 @@
  .rig-glass-record:not(:empty){padding-block:clamp(36px,6.5vw,60px);padding-inline:clamp(33px,6vw,55px)}
 }
 .rp-demo-notice{border-inline-start:3px solid #f0c87d;background:#142b42;color:#ffe8be;padding:12px 15px;border-radius:8px;margin:0 0 18px;font-weight:600}
+
+/* Dark glass chips and the moving Nimbus bubble from the H&E navigation. */
+.rp-record-nav{display:flex;position:relative;z-index:3;justify-content:flex-start}
+#rig-animated{--rp-bubble-fill:radial-gradient(125% 125% at 31% 0%,#edf8ffe0,#c7e5fd44 54%,#82b8ee33),#508ac781;--rp-bubble-rim:inset 0 1px 2px #f5fbffdc,inset 0 0 0 1px #b9e1ff6b,inset 0 -2px 7px #92cbff4f,0 4px 16px -5px #043d79}
+.rp-nimbus-dock{--nimbus-rim:#ffffff57;position:relative;display:inline-flex;gap:2px;align-items:center;padding:6px;max-width:100%;border-radius:999px;isolation:isolate;background:linear-gradient(165deg,#293d56d6,#101e30e6 65%,#0f1b29);box-shadow:inset 0 1px 1px var(--nimbus-rim),inset 0 0 0 1px #ffffff20,0 12px 30px -15px #020a16df}
+.rp-nimbus-item{border:0;position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;padding-inline:clamp(9px,2vw,15px);border-radius:999px;color:#c5d8ed;background:none;text-decoration:none;font-weight:600;font-size:clamp(11px,2.8vw,13px);white-space:nowrap;cursor:pointer;transition:color .2s ease;-webkit-tap-highlight-color:transparent}
+.rp-nimbus-item svg{width:clamp(15px,4vw,18px);height:clamp(15px,4vw,18px);fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.rp-nimbus-item:hover,.rp-nimbus-item.rp-nimbus-active{color:#f3f8ff}
+.rp-nimbus-item:focus-visible{outline:2px solid #afdfff;outline-offset:1px}
+.rp-nimbus-bubble{pointer-events:none;position:absolute;z-index:-1;top:6px;bottom:6px;left:0;width:var(--rp-nimbus-width,0);transform:translateX(var(--rp-nimbus-x,0));border-radius:999px;background:var(--rp-bubble-fill);box-shadow:var(--rp-bubble-rim);transition:width .38s cubic-bezier(.3,1.25,.5,1),transform .38s cubic-bezier(.3,1.25,.5,1)}
+@media(max-width:350px){.rp-nimbus-item{gap:4px;padding-inline:7px}}
+@media(prefers-reduced-motion:reduce){.rp-nimbus-bubble,.rp-nimbus-item{transition:none}}
+@media(forced-colors:active){.rp-nimbus-dock,.rp-nimbus-item.rp-nimbus-active{border:1px solid CanvasText}.rp-nimbus-bubble{display:none}}
+
+/* The same liquid-glass bubble on exterior points, point switches and the rig's tabs. */
+#rig-animated .rp-rig-point::before{box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:1px solid #cfe8ff;transform:none;background:var(--rp-bubble-fill);box-shadow:var(--rp-bubble-rim),0 0 0 3px #112a43ae,0 0 14px #bddfff89}
+#rig-animated .rp-rig-point[data-general]::before{width:23px;height:19px;border-radius:999px}
+#rig-animated .rp-rig-point[aria-expanded=true]::before,#rig-animated .rp-rig-point:focus-visible::before{outline:2px solid #c4eaff;outline-offset:5px;animation:rp-bubble-pop .45s cubic-bezier(.3,1.25,.5,1) both}
+#rig-animated :is(.rp-point-switch,.rp-rig-section){border-radius:999px;color:#e5f2fd;background:linear-gradient(155deg,#48647a55,#13283eaa);box-shadow:inset 0 1px 0 #d5ebff28}
+#rig-animated :is(.rp-point-switch,.rp-rig-section)::before{width:10px;height:10px;border-radius:50%;background:var(--rp-bubble-fill);box-shadow:var(--rp-bubble-rim);flex:none}
+#rig-animated :is(.rp-point-switch,.rp-rig-section)[aria-pressed=true]{color:#fff;border-color:#b1d9f5bb;background:radial-gradient(123% 150% at 25% 0%,#b6deff76,#406d98a3 57%,#24496fbd);box-shadow:var(--rp-bubble-rim);animation:rp-bubble-pop .34s ease both}
+@keyframes rp-bubble-pop{0%{scale:.88}55%{scale:1.06}100%{scale:1}}
+@media(prefers-reduced-motion:reduce){#rig-animated .rp-rig-point::before,#rig-animated :is(.rp-point-switch,.rp-rig-section)[aria-pressed=true]{animation:none!important}}
+@media(forced-colors:active){#rig-animated .rp-rig-point::before,#rig-animated :is(.rp-point-switch,.rp-rig-section)::before{background:CanvasText}#rig-animated :is(.rp-point-switch,.rp-rig-section)[aria-pressed=true]{border:2px solid Highlight}}

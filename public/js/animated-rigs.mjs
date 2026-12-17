@@ -3,6 +3,7 @@ import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=6';
 
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=1';
+import {mountPostTour} from './rig-post-tour.mjs?v=1';
 
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
@@ -77,8 +78,28 @@ const node=(n,cls,value)=>{const e=document.createElement(n);if(cls)e.className=
 const append=(n,cls,value,parent)=>{const e=node(n,cls,value);parent.append(e);return e;};
 const label=(value)=>value===null || value===undefined || value===''?'—':String(value);
 const link=(text,url,parent)=>{const a=append('a','rp-pill',text,parent);a.href=url;return a;};
-const header=append('header','rp-nav',undefined,root);append('strong','rp-brand','Rig Platform',header);
-const actions=append('div','rp-actions',undefined,header);const toData=link(L.read,'#fleet',actions), change=append('button','rp-pill',L.lang,actions);change.type='button';
+const header=append('nav','rp-record-nav',undefined,root);
+const dock=append('div','rp-nimbus-dock',undefined,header);
+const bubble=append('span','rp-nimbus-bubble',undefined,dock);bubble.setAttribute('aria-hidden','true');
+function dockAction(key,tag,text,href,guide){
+ const action=append(tag,'rp-nimbus-item',undefined,dock);action.dataset.dockAction=key;
+ if(href)action.href=href;else action.type='button';
+ const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+ for(const d of guide){const path=document.createElementNS(icon.namespaceURI,'path');path.setAttribute('d',d);icon.append(path);}
+ action.append(icon);const title=append('span','rp-nimbus-label',text,action);return {action,icon,title};
+}
+const platform=dockAction('platform','a','Rig Platform','#rig-animated',['m3.5 11.2 8.5-7.2 8.5 7.2','M6 9.6V20h12V9.6','M10 20v-5h4v5Z']);
+const records=dockAction('records','a',L.read,'#fleet',['M8 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-2','M8 3h8v4H8Z','M8 11h8m-8 4h8']);
+const language=dockAction('language','button',L.lang,null,['M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0ZM3.5 12h17','M12 3.5c2.6 2.4 2.6 14.6 0 17m0-17c-2.6 2.4-2.6 14.6 0 17']);
+const toData=records.action,change=language.action;
+let bubbleTarget=records;
+function positionBubble(){bubble.style.setProperty('--rp-nimbus-x',`${bubbleTarget.action.offsetLeft}px`);bubble.style.setProperty('--rp-nimbus-width',`${bubbleTarget.action.offsetWidth}px`);}
+function selectBubble(item){
+ bubbleTarget.action.classList.remove('rp-nimbus-active');bubbleTarget=item;item.action.classList.add('rp-nimbus-active');positionBubble();
+ if(!reduced)item.icon.animate?.([{transform:'scale(.76)'},{transform:'scale(1.22)',offset:.57},{transform:'translateY(-1px) scale(1.04)'}],{duration:440,easing:'cubic-bezier(.3,1.3,.5,1)'});
+}
+records.action.classList.add('rp-nimbus-active');new ResizeObserver(positionBubble).observe(dock);
+
 const yard=append('section',film&&!reduced?'rp-yard':'rp-cover',undefined,root);
 const stage=append('div','rp-pin rp-cinematic',undefined,yard);const picture=append('div','rp-picture',undefined,stage);
 let isReady=false, isSkipped=false, isFailed=false, done=0, total=0, loader, retryTimer=0, playbackRecovered=false;
@@ -178,7 +199,12 @@ function skipTour(){
  if(!film||isReady)return;
  isSkipped=true;isFailed=false;clearTimeout(retryTimer);loader?.close();gate.hidden=true;yard.hidden=true;root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');renderGate();
 }
-skip.addEventListener('click',skipTour);toData.addEventListener('click',skipTour);
+skip.addEventListener('click',skipTour);toData.addEventListener('click',()=>{selectBubble(records);skipTour();});
+platform.action.addEventListener('click',e=>{
+ e.preventDefault();selectBubble(platform);
+ if(location.hash){const clean=new URL(location.href);clean.hash='';history.replaceState(history.state,'',clean);}
+ scrollTo(0,0);if(film&&isSkipped){isSkipped=false;void prepare();}
+});
 function releaseForRecords(){if(location.hash==='#fleet')skipTour();}
 window.addEventListener('hashchange',releaseForRecords);
 const portraitMeta=append('div','rp-portrait-meta',undefined,stage);
@@ -223,7 +249,8 @@ function renderPortrait(){
 const intro=append('div','rp-intro',undefined,stage);const introTitle=append('h1','',L.intro,intro),introCopy=append('p','',film?L.hint:L.noFilm,intro);
 const cards=Array.from({length:4},(_,i)=>{const el=append('div','rp-beat',undefined,stage);const tag=append('small','',`0${i+1} / 04 · ${L.tag}`,el), title=append('h2','',L.parts[i],el), copy=append('p','',L.detail[i],el), fields=append('div','rp-tags',undefined,el);return {el,tag,title,copy,fields};});
 const rail=append('div','rp-rail',undefined,stage);rail.setAttribute('aria-hidden','true');
-const data=append('section','rp-data',undefined,root);data.id='fleet';header.classList.add('rp-record-nav');data.append(header);const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
+const data=append('section','rp-data',undefined,root);data.id='fleet';data.append(header);const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);const body=append('div','rp-content',undefined,data);
+const localizeStory=mountPostTour(root,data,skipTour);
 const row=(heading,values,parent)=>{const el=append('div','rp-row',undefined,parent);append('strong','',label(heading),el);values.forEach(v=>append('span','',label(v),el));return el;};
 function group(parent,title,data,draw,sub=''){
  const g=append('section','rp-panel',undefined,parent);append('h3','',title,g);if(sub)append('p','rp-muted',sub,g);
@@ -243,8 +270,8 @@ const rigLabels=()=>workspaceText[lang]||workspaceText.ar;
 const demoText=()=>lang==='ar'?'بيانات توضيحية للمعاينة فقط. ليست سجلات معدات أو تشغيل فعلية.':'Sample data for this preview only. These are not actual equipment or operating records.';
 const demoName=r=>demo&&r.name.startsWith('PREVIEW-DEMO-')?(r[lang]||r.en):r.rig_name||r.name;
 function render(){
- renderPortrait();
- document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';toData.textContent=L.read;change.textContent=L.lang;source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
+ renderPortrait();localizeStory(lang);
+ document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';header.setAttribute('aria-label',lang==='ar'?'التنقل في منصة الحفارات':'Rig Platform navigation');platform.action.setAttribute('aria-label',lang==='ar'?'Rig Platform، بداية الجولة':'Rig Platform, back to the tour');records.title.textContent=L.read;language.title.textContent=L.lang;positionBubble();source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
  body.replaceChildren();
  if(error){append('p','rp-note',L.failed,body).setAttribute('role','status');return;}
@@ -302,7 +329,7 @@ async function select(id){
  try{const v=demo?.details[id]||await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
  catch{if(!control.signal.aborted){const box=body.querySelector('.rp-record');if(box){box.replaceChildren();append('p','rp-note',L.failed,box).setAttribute('role','status');}}}
 }
-change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;render();};render();
+change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;render();selectBubble(language);};render();
 fetchData('fleet').then(async x=>{
  fleet=x;
  // Real records and permission errors always win. Only the temporary Codespace

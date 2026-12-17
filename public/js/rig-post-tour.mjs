@@ -1,0 +1,49 @@
+const storyCopy={
+ ar:{label:'ما بعد الجولة',open:'افتح سجلات الحفارات',chapters:[
+  ['من الجولة إلى السجلات','كل حفارة لها ملف','الجولة تعرض أجزاء الحفارة بصرياً. أما السجلات فتُعرض في ملف الحفارة المسجّلة، بحسب صلاحيات حسابك.',['جولة ميدانية','ملفات الحفارات']],
+  ['النظرة العامة','حالة الحفارة ومعدّاتها','تبدأ النظرة العامة بحالة الحفارة ونوعها وموقعها، ثم تعرض المستندات وقطع الغيار المسجلة لها عند توفرها.',['الحالة والموقع','المستندات','قطع الغيار']],
+  ['الإدارة والأسطول','تابع المعدّات المرتبطة','اختر معدّة مرتبطة بالحفارة لعرض قواعد الصيانة الوقائية وكميات أوامر الصيانة الخاصة بها. كميات الأوامر ليست رصيد المخزون.',['المعدات المرتبطة','الصيانة الوقائية','أوامر الصيانة']],
+  ['التقارير اليومية','اطّلع على تقارير الورديات','يفتح كل ملف التقارير اليومية لتلك الحفارة فقط. يعرض رقم التقرير وتاريخه والوردية وحالته إذا كانت متاحة لحسابك.',['رقم التقرير','التاريخ والوردية','حالة التقرير']],
+  ['سجلات الحفارات','اختر الحفارة وافتح ملفها','من القائمة تختار الحفارة، ثم تتنقل بين النظرة العامة والإدارة والأسطول والتقارير اليومية من داخل ملفها.',['حسب صلاحيات حسابك','عرض للقراءة فقط']]
+ ]},
+ en:{label:'Beyond the tour',open:'Open rig records',chapters:[
+  ['From tour to records','A workspace for each rig','The tour shows the parts of a rig. Records are available in the workspace for a registered rig, according to your account permissions.',['Field tour','Rig workspaces']],
+  ['Overview','Rig status and records','The overview shows a rig’s status, type, and location, followed by its recorded documents and spare parts when available.',['Status and location','Documents','Spare parts']],
+  ['Administration and fleet','See linked equipment','Select equipment linked to a rig to see its preventive maintenance rules and maintenance order quantities. Order quantities are not stock on hand.',['Linked equipment','Preventive maintenance','Maintenance orders']],
+  ['Daily reports','Browse reports by shift','Each workspace shows only reports for that rig. See the report number, date, shift, and status when your account can access them.',['Report number','Date and shift','Report status']],
+  ['Rig records','Choose a rig and open its workspace','Pick a rig, then move between Overview, Administration & fleet, and Daily reports without leaving its workspace.',['Subject to your account permissions','Read-only view']]
+ ]}
+};
+export function mountPostTour(parent,before,onRecords){
+ const main=document.createElement('section');main.className='rp-story';parent.insertBefore(main,before);
+ const item=(tag,cls,node)=>{const el=document.createElement(tag);if(cls)el.className=cls;node.append(el);return el;};
+ const parts=storyCopy.ar.chapters.map((_,i)=>{
+  const section=item('section','rp-story-scene',main);section.style.setProperty('--rp-story-layer',String(i+1));if(i) section.classList.add('rp-story-incoming');
+  const shell=item('div','rp-story-shell',section),top=item('div','rp-story-top',shell),mark=item('div','rp-story-count',top);mark.textContent=`0${i+1} / 05`;mark.dir='ltr';
+  const kicker=item('p','rp-story-kicker',top),card=item('div','rp-story-card',shell),title=item('h2','rp-story-title',card),body=item('p','rp-story-copy',card),tags=item('ul','rp-story-tags',card);
+  title.id=`rig-story-heading-${i+1}`;section.setAttribute('aria-labelledby',title.id);
+  const dots=item('div','rp-story-index',shell);dots.setAttribute('aria-hidden','true');for(let j=0;j<5;j++){const dot=item('span',j===i?'rp-story-current':'',dots);}
+  const cta=i===4?item('a','rp-story-cta',card):null;
+  if(cta){cta.href='#fleet';cta.addEventListener('click',onRecords);}
+  return {section,shell,kicker,title,body,tags,cta};
+ });
+ const motion=matchMedia('(prefers-reduced-motion: reduce)'), compact=matchMedia('(max-height: 558px)');
+ let raf=0,last=[];
+ function update(){
+  raf=0;const height=document.documentElement.clientHeight||innerHeight;
+  if(motion.matches||compact.matches||!height){last=[];return;}
+  parts.slice(1).forEach(({section,shell},i)=>{
+   const top=section.getBoundingClientRect().top;
+   const rotation=Math.round(300*Math.max(0,Math.min(1,(top-height*.25)/(height*.75))))/10;
+   if(last[i]!==rotation){shell.style.setProperty('--rp-story-turn',`${rotation}deg`);last[i]=rotation;}
+  });
+ }
+ function queue(){if(!raf)raf=requestAnimationFrame(update);}
+ window.addEventListener('scroll',queue,{passive:true});window.addEventListener('resize',queue,{passive:true});
+ window.visualViewport?.addEventListener('resize',queue,{passive:true});motion.addEventListener('change',queue);compact.addEventListener('change',queue);
+ new ResizeObserver(queue).observe(parent);queue();
+ return lang=>{
+  const copy=storyCopy[lang]||storyCopy.ar;main.setAttribute('aria-label',copy.label);
+  parts.forEach((part,i)=>{const [name,title,description,tags]=copy.chapters[i];part.kicker.textContent=name;part.title.textContent=title;part.body.textContent=description;part.tags.replaceChildren();tags.forEach(label=>{item('li','',part.tags).textContent=label;});if(part.cta)part.cta.textContent=copy.open;});queue();
+ };
+}

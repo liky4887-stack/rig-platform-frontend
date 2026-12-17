@@ -2,7 +2,7 @@
 (() => {
  const svgNS='http://www.w3.org/2000/svg';
  const nodes=new Map();let serial=0;
- const selector='.rig-glass-login[data-path=login] .for-login .page-card,.rp-point-panel.rig-glass-detail,.rig-glass-record';
+ const selector='.rig-glass-login[data-path=login] .for-login .page-card,.rp-point-panel.rig-glass-detail,.rig-glass-record,.rp-story-card';
  const add=(parent,tag,attrs={})=>{const elem=document.createElementNS(svgNS,tag);for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);parent.append(elem);return elem;};
  const set=(elem,attrs)=>{for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);};
  function lens(w,h,cut,inset=1){
