@@ -15,7 +15,7 @@ const storyCopy={
  ]}
 };
 export function mountPostTour(parent,before,onRecords){
- const main=document.createElement('section');main.className='rp-story';parent.insertBefore(main,before);
+ const main=document.createElement('section');main.className='rp-story';main.id='rp-platform-story';parent.insertBefore(main,before);
  const item=(tag,cls,node)=>{const el=document.createElement(tag);if(cls)el.className=cls;node.append(el);return el;};
  const parts=storyCopy.ar.chapters.map((_,i)=>{
   const section=item('section','rp-story-scene',main);section.style.setProperty('--rp-story-layer',String(i+1));if(i) section.classList.add('rp-story-incoming');

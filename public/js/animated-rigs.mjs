@@ -2,8 +2,10 @@ import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 
-import {SourceScrollFilm} from './source-scroll-film.mjs?v=2';
+import {SourceScrollFilm} from './source-scroll-film.mjs?v=3';
 import {mountPostTour} from './rig-post-tour.mjs?v=3';
+import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
+import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
 
 const root=document.querySelector('#rig-animated');
 const end='/api/method/rig_platform.animated_rigs.';
@@ -101,7 +103,7 @@ function dockAction(key,tag,text,href,guide){
 const platform=dockAction('platform','a','Rig Platform','#rig-animated',['m3.5 11.2 8.5-7.2 8.5 7.2','M6 9.6V20h12V9.6','M10 20v-5h4v5Z']);
 const records=dockAction('records','a',L.read,'#fleet',['M8 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-2','M8 3h8v4H8Z','M8 11h8m-8 4h8']);
 const language=dockAction('language','button',L.lang,null,['M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0ZM3.5 12h17','M12 3.5c2.6 2.4 2.6 14.6 0 17m0-17c-2.6 2.4-2.6 14.6 0 17']);
-const toData=records.action,change=language.action;
+const toData=records.action,change=language.action;change.id='rp-change-language';
 let bubbleTarget=records;
 function positionBubble(){bubble.style.setProperty('--rp-nimbus-x',`${bubbleTarget.action.offsetLeft}px`);bubble.style.setProperty('--rp-nimbus-width',`${bubbleTarget.action.offsetWidth}px`);}
 function selectBubble(item){
@@ -300,13 +302,49 @@ const overlay=append('dialog','rp-records-overlay',undefined,root);overlay.id='f
 const data=append('section','rp-data',undefined,overlay);data.append(header);
 const closeButton=append('button','rp-pill rp-close-records','',header);closeButton.type='button';closeButton.onclick=()=>closeRecords();
 const account=append('div','rp-account-state',undefined,data);
-const signedState=append('span','rp-session-active','',account);
+const signedState=append('span','rp-session-active','',account);signedState.tabIndex=-1;
 const signOut=append('button','rp-pill rp-signout','',account);signOut.type='button';
 const authStatus=append('p','rp-note rp-auth-status','',data);authStatus.hidden=true;authStatus.setAttribute('role','status');
 const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);dataTitle.id='rp-fleet-heading';dataTitle.tabIndex=-1;
 const body=append('div','rp-content',undefined,data);body.setAttribute('aria-live','polite');
 overlay.addEventListener('cancel',e=>{e.preventDefault();closeRecords();});
 const story=mountPostTour(root,overlay,openRecords);const localizeStory=story.localize;
+const split=mountSplitSlider(root,overlay,openRecords);split.element.id='rp-platform-workspaces';
+const footer=mountWordmarkFooter(root,overlay,(action,event)=>{
+ if(action==='records'||action==='account'){
+  openRecords(event);if(action==='account')signedState.focus({preventScroll:true});return;
+ }
+ event.preventDefault();
+ if(action==='language'){
+  change.click();footer.element?.focus({preventScroll:true});return;
+ }
+ if(action==='tour'){startFilm();scrollTo({top:0,behavior:'instant'});return;}
+ const to=action==='story'?document.querySelector('#rp-platform-story'):split.element;
+ to?.scrollIntoView({block:'start',behavior:'instant'});
+});
+let sliderImages;
+function prepareSliderImages(active){
+ sliderImages?.disconnect();
+ const prepare=async()=>{
+  const steps=reduced?[terminalFrame,terminalFrame,terminalFrame]:[terminalFrame,nativeTrack?.starts[2]||194,nativeTrack?.starts[4]||611];
+  // Extract bounded-size stills from the approved assets already validated by
+  // this document. A separate decoder leaves the active film scrub untouched.
+  const work=document.createElement('canvas');work.width=nativeTrack?540:960;work.height=nativeTrack?960:540;
+  const ctx=work.getContext('2d',{alpha:false});if(!ctx)return;
+  for(const [i,step] of steps.entries()){
+   if(active!==loader||active.controller.signal.aborted)return;
+   try{
+    const ok=active.snapshot?await active.snapshot(step,ctx):active.frame(step,-1,ctx)!==null;
+    if(!ok)continue;
+    const blob=await new Promise(resolve=>work.toBlob(resolve,'image/webp',.87));
+    if(blob&&active===loader&&!active.controller.signal.aborted)split.setImage(i,URL.createObjectURL(blob));
+   }catch{/* A preview still failing does not change the verified film or data. */}
+  }
+ };
+ if(!('IntersectionObserver' in window)){void prepare();return;}
+ sliderImages=new IntersectionObserver(entries=>{if(entries.some(x=>x.isIntersecting)){sliderImages.disconnect();void prepare();}},{rootMargin:'1000px 0px'});
+ sliderImages.observe(split.element);
+}
 signOut.onclick=async()=>{
  if(!window.confirm(lang==='ar'?'تسجيل الخروج من المعاينة؟':'Sign out of this preview?'))return;
  signOut.disabled=true;authStatus.hidden=true;
@@ -337,7 +375,7 @@ const rigLabels=()=>workspaceText[lang]||workspaceText.ar;
 const demoText=()=>lang==='ar'?'بيانات توضيحية للمعاينة فقط. ليست سجلات معدات أو تشغيل فعلية.':'Sample data for this preview only. These are not actual equipment or operating records.';
 const demoName=r=>demo&&r.name.startsWith('PREVIEW-DEMO-')?(r[lang]||r.en):r.rig_name||r.name;
 function render(){
- renderPortrait();localizeStory(lang);
+ renderPortrait();localizeStory(lang);split.localize(lang);footer.localize(lang);
  quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
  quickRecords.textContent=lang==='ar'?'عرض الحفارات':'View rigs';
  quickLogin.textContent=lang==='ar'?'الحساب':'Account';
@@ -485,6 +523,7 @@ async function prepare(attempt=0){
   if(active.frame(terminalFrame,-1,poster.getContext('2d',{alpha:false}))===terminalFrame){
    poster.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob);story.setImage(url);},'image/webp',.82);
   }
+  prepareSliderImages(active);
   display(reduced?terminalFrame:0);
   isReady=true;stage.classList.remove('rp-preparing');yard.classList.remove('rp-preload-height');gate.hidden=true;
   root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');resize();

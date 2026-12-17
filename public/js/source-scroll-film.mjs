@@ -47,6 +47,14 @@ export class SourceScrollFilm {
   const k=this.index(target),bmp=this.bitmaps.get(k);if(this.frames[k]===last||!bmp)return null;
   ctx.drawImage(bmp,0,0,ctx.canvas.width,ctx.canvas.height);return this.frames[k];
  }
+ async snapshot(target,ctx){
+  const k=this.index(target),cached=this.bitmaps.get(k);if(this.controller.signal.aborted)return false;
+  if(cached){ctx.drawImage(cached,0,0,ctx.canvas.width,ctx.canvas.height);return true;}
+  const verified=this.parts.get(k);if(!verified)return false;
+  const bmp=await createImageBitmap(verified);
+  try{if(this.controller.signal.aborted)return false;ctx.drawImage(bmp,0,0,ctx.canvas.width,ctx.canvas.height);return true;}
+  finally{bmp.close();}
+ }
  request(target,last,ctx,painted,failed){
   const k=this.index(target);
   if(this.lastRequested===k)return;
