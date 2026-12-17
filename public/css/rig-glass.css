@@ -138,3 +138,13 @@
  [dir=rtl] .rig-glass-detail .rp-point-close{inset-inline-end:35px}
  [dir=rtl] .rig-glass-detail .rp-point-switcher{padding-inline-start:13px}
 }
+
+/* Keep card content clear of the opposite diagonal rims and their fragments. */
+@media (forced-colors:none){
+ .rp-point-panel.rig-glass-detail{padding-block-end:clamp(53px,7vw,66px)}
+ .rig-glass-detail .rp-point-switcher{padding-right:clamp(12px,3.5vw,30px);padding-left:7px}
+ [dir=rtl] .rig-glass-detail .rp-point-switcher{padding-inline-start:clamp(12px,3.5vw,30px)}
+ [dir=rtl] .rig-glass-detail .rp-point-close{inset-inline-end:48px}
+ .rig-glass-record:not(:empty){padding-block:clamp(36px,6.5vw,60px);padding-inline:clamp(33px,6vw,55px)}
+}
+.rp-demo-notice{border-inline-start:3px solid #f0c87d;background:#142b42;color:#ffe8be;padding:12px 15px;border-radius:8px;margin:0 0 18px;font-weight:600}
