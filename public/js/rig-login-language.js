@@ -15,4 +15,7 @@
  const link=document.createElement('a');link.className='rp-login-language';
  link.href=url.pathname+url.search;link.lang=english?'ar':'en';link.textContent=english?'العربية':'English';
  card.append(link);
+ const theme=document.createElement('button');theme.type='button';theme.className='rp-login-theme rp-theme-toggle';
+ function setTheme(){const dark=window.RigTheme?.get()==='dark';theme.textContent=english?(dark?'Light mode':'Dark mode'):(dark?'الوضع الفاتح':'الوضع الداكن');theme.setAttribute('aria-pressed',String(dark));}
+ theme.addEventListener('click',()=>window.RigTheme?.toggle());window.addEventListener('rig-theme-change',setTheme);setTheme();card.append(theme);
 })();

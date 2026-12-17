@@ -118,6 +118,13 @@ const quick=append('nav','rp-quick-access',undefined,stage);
 const quickRecords=link('', '#fleet',quick),quickLogin=append('button','rp-pill rp-quick-login','',quick);
 quickRecords.classList.add('rp-quick-rigs');quickRecords.setAttribute('aria-haspopup','dialog');quickLogin.type='button';quickLogin.setAttribute('aria-haspopup','dialog');
 quickRecords.addEventListener('click',openRecords);quickLogin.addEventListener('click',openRecords);
+const themeControls=[];
+function themeButton(container){const b=append('button','rp-pill rp-theme-toggle','',container);b.type='button';b.onclick=()=>window.RigTheme?.toggle();themeControls.push(b);return b;}
+function localizeTheme(){
+ const dark=window.RigTheme?.get()==='dark';const title=lang==='ar'?(dark?'الوضع الفاتح':'الوضع الداكن'):(dark?'Light mode':'Dark mode');
+ for(const b of themeControls){b.textContent=title;b.setAttribute('aria-pressed',String(dark));}
+}
+window.addEventListener('rig-theme-change',localizeTheme);themeButton(quick);
 let isReady=false, isSkipped=false, isFailed=false, done=0, total=0, loader, retryTimer=0, playbackRecovered=false;
 if(film){stage.classList.add('rp-preparing');if(!reduced){document.documentElement.classList.add('rp-story-locked');yard.classList.add('rp-preload-height');}}
 let surface,ambient,ambientContext;
@@ -300,7 +307,7 @@ const cards=Array.from({length:4},(_,i)=>{const el=append('div','rp-beat',undefi
 const rail=append('div','rp-rail',undefined,stage);rail.setAttribute('aria-hidden','true');
 const overlay=append('dialog','rp-records-overlay',undefined,root);overlay.id='fleet';overlay.setAttribute('aria-labelledby','rp-fleet-heading');
 const data=append('section','rp-data',undefined,overlay);data.append(header);
-const closeButton=append('button','rp-pill rp-close-records','',header);closeButton.type='button';closeButton.onclick=()=>closeRecords();
+themeButton(header);const closeButton=append('button','rp-pill rp-close-records','',header);closeButton.type='button';closeButton.onclick=()=>closeRecords();
 const account=append('div','rp-account-state',undefined,data);
 const signedState=append('span','rp-session-active','',account);signedState.tabIndex=-1;
 const signOut=append('button','rp-pill rp-signout','',account);signOut.type='button';
@@ -375,7 +382,7 @@ const rigLabels=()=>workspaceText[lang]||workspaceText.ar;
 const demoText=()=>lang==='ar'?'بيانات توضيحية للمعاينة فقط. ليست سجلات معدات أو تشغيل فعلية.':'Sample data for this preview only. These are not actual equipment or operating records.';
 const demoName=r=>demo&&r.name.startsWith('PREVIEW-DEMO-')?(r[lang]||r.en):r.rig_name||r.name;
 function render(){
- renderPortrait();localizeStory(lang);split.localize(lang);footer.localize(lang);
+ renderPortrait();localizeStory(lang);split.localize(lang);footer.localize(lang);localizeTheme();
  quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
  quickRecords.textContent=lang==='ar'?'عرض الحفارات':'View rigs';
  quickLogin.textContent=lang==='ar'?'الحساب':'Account';

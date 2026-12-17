@@ -2,6 +2,8 @@
 (() => {
  const svgNS='http://www.w3.org/2000/svg';
  const nodes=new Map();let serial=0;
+ const reflectionArt=()=>`/assets/rig_platform/images/rig-vesper-reflections${document.documentElement.dataset.rigTheme==='dark'?'-dark':''}.svg?v=warm-1`;
+ window.addEventListener('rig-theme-change',()=>{for(const s of nodes.values())for(const img of [s.glare,s.distortion])img.setAttribute('href',reflectionArt());});
  const selector='.rig-glass-login[data-path=login] .for-login .page-card,.rp-point-panel.rig-glass-detail,.rig-glass-record';
  const add=(parent,tag,attrs={})=>{const elem=document.createElementNS(svgNS,tag);for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);parent.append(elem);return elem;};
  const set=(elem,attrs)=>{for(const [name,value] of Object.entries(attrs))elem.setAttribute(name,value);};
@@ -19,20 +21,20 @@
   const defs=add(svg,'defs');
   const clip=add(add(defs,'clipPath',{id:`${id}-face`}), 'path');
   const rimClip=add(add(defs,'clipPath',{id:`${id}-bevel`}), 'path',{'clip-rule':'evenodd'});
-  gradient(defs,`${id}-surface`,[[0,'#213a57',.89],[.38,'#0b172a',.90],[.7,'#0f1e34',.90],[1,'#263a56',.86]]);
-  gradient(defs,`${id}-rim`,[[0,'#e2f3ff',.9],[.15,'#c1d6ee',.69],[.36,'#8598b0',.26],[.52,'#d4ebff',.65],[.68,'#597185',.22],[.88,'#abc7eb',.72],[1,'#ddf0ff',.92]]);
-  gradient(defs,`${id}-gem`,[[0,'#e1f2ff',.38],[.22,'#b6d4f9',.24],[.45,'#253f67',.26],[.73,'#779bd1',.25],[.86,'#d1e1f6',.6],[1,'#d9eeff',.36]]);
+  gradient(defs,`${id}-surface`,[[0,'var(--rig-muted)',.89],[.38,'var(--rig-card)',.90],[.7,'var(--rig-accent)',.90],[1,'var(--rig-sand)',.86]]);
+  gradient(defs,`${id}-rim`,[[0,'var(--rig-glint)',.9],[.15,'var(--rig-sand)',.69],[.36,'var(--rig-coffee-soft)',.26],[.52,'var(--rig-glint)',.65],[.68,'var(--rig-gold)',.22],[.88,'var(--rig-sand)',.72],[1,'var(--rig-glint)',.92]]);
+  gradient(defs,`${id}-gem`,[[0,'var(--rig-glint)',.38],[.22,'var(--rig-sand)',.24],[.45,'var(--rig-accent)',.26],[.73,'var(--rig-sand)',.25],[.86,'var(--rig-glint)',.6],[1,'var(--rig-glint)',.36]]);
   const displace=add(defs,'filter',{id:`${id}-bend`,x:'-12%',y:'-12%',width:'124%',height:'124%','color-interpolation-filters':'sRGB'});
   add(displace,'feTurbulence',{type:'fractalNoise',baseFrequency:'.011 .016',numOctaves:2,seed:7,result:'surface'});
   add(displace,'feDisplacementMap',{in:'SourceGraphic',in2:'surface',scale:30,xChannelSelector:'R',yChannelSelector:'G'});
-  const shell=add(svg,'path',{fill:url('surface'),stroke:'#091831','stroke-width':3});
-  const glare=add(svg,'image',{href:'/assets/rig_platform/images/rig-vesper-reflections.svg','clip-path':url('face'),preserveAspectRatio:'none'});
+  const shell=add(svg,'path',{fill:url('surface'),stroke:'var(--rig-border)','stroke-width':3});
+  const glare=add(svg,'image',{href:reflectionArt(),'clip-path':url('face'),preserveAspectRatio:'none'});
   const bevel=add(svg,'path',{fill:url('gem'),'fill-rule':'evenodd',opacity:.72});
-  const distortion=add(svg,'image',{href:'/assets/rig_platform/images/rig-vesper-reflections.svg','clip-path':url('bevel'),filter:url('bend'),preserveAspectRatio:'none',opacity:.76});
+  const distortion=add(svg,'image',{href:reflectionArt(),'clip-path':url('bevel'),filter:url('bend'),preserveAspectRatio:'none',opacity:.76});
   const highlight=add(svg,'path',{fill:'none',stroke:url('rim'),opacity:.45,class:'rp-vesper-rim-glint'});
   const edge=add(svg,'path',{fill:'none',stroke:url('rim'),'stroke-width':1.65});
   const inside=add(svg,'path',{fill:'none',stroke:url('rim'),'stroke-width':.85,opacity:.49});
-  const shards=['tl','br'].map(corner=>{const group=add(svg,'g',{'data-glass-fragment':corner});add(group,'path',{d:shard,fill:url('gem'),stroke:url('rim'),'stroke-width':1.35});add(group,'path',{d:shardGlint,fill:'none',stroke:'#e5f5ff','stroke-opacity':.37,'stroke-width':.75});return group;});
+  const shards=['tl','br'].map(corner=>{const group=add(svg,'g',{'data-glass-fragment':corner});add(group,'path',{d:shard,fill:url('gem'),stroke:url('rim'),'stroke-width':1.35});add(group,'path',{d:shardGlint,fill:'none',stroke:'var(--rig-glint)','stroke-opacity':.37,'stroke-width':.75});return group;});
   const shapes={svg,diffuser,clip,rimClip,shell,glare,bevel,distortion,edge,inside,highlight,shards};
   nodes.set(card,shapes);resize.observe(card);
  }
