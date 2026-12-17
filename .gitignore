@@ -1,0 +1,11 @@
+node_modules/
+coverage/
+screenshots/
+*.log
+*.pack
+*.mp4
+*.mov
+*.key
+.env
+.env.*
+preview-only-rigs.json

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
-const O = require(path.join(__dirname, "..", "..", "apps", "rig_platform", "rig_platform", "public", "js", "offline.js"));
+const O = require(path.join(__dirname, "..", "..", "public", "js", "offline.js"));
 
 function fakeServer() {
   const byId = new Set(), bySlot = new Map(); let failNext = 0;

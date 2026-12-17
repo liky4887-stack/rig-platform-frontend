@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
-const P = require(path.join(__dirname, "..", "..", "apps", "rig_platform", "rig_platform", "public", "js", "photos.js"));
+const P = require(path.join(__dirname, "..", "..", "public", "js", "photos.js"));
 
 test("fitSize scales the long side to 1280 and never enlarges", () => {
   assert.deepStrictEqual(P.fitSize(4000, 3000), { w: 1280, h: 960 });

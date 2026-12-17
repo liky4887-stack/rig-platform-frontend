@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ScrollFilm} from '../apps/rig_platform/rig_platform/public/js/animated-scroll-preload.mjs';
+import {ScrollFilm} from '../public/js/animated-scroll-preload.mjs';
 
 const directory='https://rig.test/api/frame?name=';
 function stub(t, options={}) {

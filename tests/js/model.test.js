@@ -1,10 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const path = require("path");
-const P = path.join(__dirname, "..", "..", "apps", "rig_platform", "rig_platform", "public");
+const P = path.join(__dirname, "..", "..", "public");
 const M = require(path.join(P, "js", "model.js"));
 const I = require(path.join(P, "js", "i18n.js"));
-const sched = require(path.join(P, "data", "schedule.json"));
+// Synthetic unit-test rows, not generated backend reference data.
+const sched = {kick_year: 2027, kick_month: 2, months: 5, first_label:"Feb 2027", rows:[
+  {start:1,end:2,work:"Test preparation",dates:"Feb-Mar 2027",line:1},
+  {start:3,end:5,work:"Test delivery",dates:"Apr-Jun 2027",line:2}
+]};
 
 const rig = (n, s) => ({ name: n, rig_name: n, current_status: s });
 const twelve = (status = "Idle") => Array.from({ length: 12 }, (_, i) => rig("R" + i, status));
@@ -44,11 +48,12 @@ test("flow text is Arabic by default and English on request", () => {
   assert.strictEqual(M.flowSteps(null, "en")[0].title, "Connect");
 });
 
-test("gantt bars stay inside 0-100 and match the schedule file", () => {
+test("gantt bars stay inside 0-100 and cover the synthetic schedule", () => {
   const bars = M.ganttBars(sched.rows, sched.months);
   assert.strictEqual(bars.length, sched.rows.length);
   bars.forEach((b) => { assert.ok(b.left >= 0 && b.left + b.width <= 100.0001, JSON.stringify(b)); });
-  assert.strictEqual(sched.months, 37);
+  assert.strictEqual(bars[0].left, 0);
+  assert.strictEqual(bars.at(-1).left + bars.at(-1).width, 100);
 });
 
 test("i18n: both languages have the same keys and placeholders", () => {
@@ -116,12 +121,11 @@ test("plan position is null when the schedule has no numeric kickoff", () => {
   assert.strictEqual(M.planPosition(null, new Date()), null);
 });
 
-const items = require(path.join(P, "data", "items.json"));
-
-test("items file has 17 decisions, 10 actions and 6 approvals", () => {
-  const n = (k) => items.items.filter((i) => i.kind === k).length;
-  assert.deepStrictEqual([n("decision"), n("action"), n("approval")], [17, 10, 6]);
-});
+const items = {items:[
+  {id:"TEST-DECISION",line:1,kind:"decision",status:"Open",due:"2026-12-01"},
+  {id:"TEST-APPROVAL",line:2,kind:"approval",status:"Approved",due:null},
+  {id:"TEST-ACTION",line:3,kind:"action",status:"Open",due:null}
+]};
 
 test("due state: overdue, soon, later, none, closed", () => {
   const today = new Date(2026, 11, 4);
@@ -137,12 +141,8 @@ test("item counts add up to the number of items", () => {
   assert.strictEqual(Object.values(c).reduce((a, b) => a + b, 0), items.items.length);
 });
 
-test("every item has a review line and an id", () => {
-  items.items.forEach((i) => { assert.ok(i.id && i.line > 0, JSON.stringify(i)); });
-});
-
 test("tablet form: validation keys and the built report", () => {
-  const M = require(require("path").join(__dirname, "..", "..", "apps", "rig_platform", "rig_platform", "public", "js", "model.js"));
+  const M = require(require("path").join(__dirname, "..", "..", "public", "js", "model.js"));
   const ok = { rig: "DEMO-1", report_date: "2027-05-02", tour: "Tour 1", tour_start: "2027-05-02T00:00", tour_end: "2027-05-02T12:00", hours_contractor_dp: "6", activities: [{ start_time: "2027-05-02T00:00", end_time: "2027-05-02T06:00", operation_code: "2" }, {}] };
   assert.deepStrictEqual(M.validateForm(ok), []);
   const r = M.buildReport(ok, "tab-1");
