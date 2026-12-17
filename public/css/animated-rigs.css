@@ -161,6 +161,12 @@
  .rp-native-portrait .rp-picture .rp-frame{inset:0;width:100%;height:100%;aspect-ratio:auto;transform:none;object-fit:cover;object-position:center;mask:none}
 }
 
+/* Keep the film's scroll distance fixed as mobile browser chrome moves. */
+@supports (height:100dvh){
+ .rp-yard{height:calc(620svh + 100dvh)}
+ .rp-yard>.rp-pin,.rp-yard.rp-preload-height{height:100dvh}
+}
+
 /* Fill the actual viewport, never a blurred duplicate of the film. */
 .rp-cinematic .rp-picture .rp-ambient,.rp-cinematic .rp-picture:after{display:none!important}
 .rp-cinematic .rp-picture .rp-frame{inset:0;width:100%;height:100%;aspect-ratio:auto;transform:none;object-fit:cover;object-position:50% 50%;mask:none}

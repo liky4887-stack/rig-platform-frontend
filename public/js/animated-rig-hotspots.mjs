@@ -54,7 +54,6 @@ export function mountHotspots(stage,surface,isVertical,language,openRecords){
  const panel=create('section','rp-point-panel rig-glass-detail',stage);panel.hidden=true;panel.setAttribute('role','region');panel.setAttribute('aria-labelledby','rp-point-title');
  const close=button('rp-point-close',panel);close.textContent='×';
  const identity=create('div','rp-point-identity',panel);
- const motif=create('span','rp-point-motif',identity);motif.setAttribute('aria-hidden','true');
  const words=create('div','rp-point-words',identity);
  const kindLabel=create('span','rp-point-kicker',words);
  const title=create('h2','rp-point-title',words);title.id='rp-point-title';
@@ -98,7 +97,7 @@ export function mountHotspots(stage,surface,isVertical,language,openRecords){
   localize();panel.hidden=false;if(keyboard)close.focus({preventScroll:true});
  }
  panel.id='rp-point-detail';
- function localize(){const L=labels();rigs.forEach(({b,g})=>b.setAttribute('aria-label',L.rigs[g.name]));markers.querySelectorAll('button').forEach(b=>b.setAttribute('aria-label',L.points[b.dataset.component][0]));close.setAttribute('aria-label',L.close);records.textContent=L.records;rigRecords.textContent=L.records;switcher.setAttribute('aria-label',L.pointGroup);switcher.querySelectorAll('button').forEach(b=>{b.textContent=L.points[b.dataset.component][0];b.setAttribute('aria-pressed',String(b.dataset.component===open));});if(open){[title.textContent,description.textContent]=L.points[open];kindLabel.textContent=L.eyebrow;motif.dataset.component=open;caveat.textContent=open==='crew'||open==='caravan'?L.general:L.unlinked;}}
+ function localize(){const L=labels();rigs.forEach(({b,g})=>b.setAttribute('aria-label',L.rigs[g.name]));markers.querySelectorAll('button').forEach(b=>b.setAttribute('aria-label',L.points[b.dataset.component][0]));close.setAttribute('aria-label',L.close);records.textContent=L.records;rigRecords.textContent=L.records;switcher.setAttribute('aria-label',L.pointGroup);switcher.querySelectorAll('button').forEach(b=>{b.textContent=L.points[b.dataset.component][0];b.setAttribute('aria-pressed',String(b.dataset.component===open));});if(open){[title.textContent,description.textContent]=L.points[open];kindLabel.textContent=L.eyebrow;caveat.textContent=open==='crew'||open==='caravan'?L.general:L.unlinked;}}
  function layout(){
   if(!visible)return;
   const c=surface.getBoundingClientRect(),s=stage.getBoundingClientRect();

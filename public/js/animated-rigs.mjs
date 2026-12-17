@@ -1,6 +1,6 @@
 import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-yard-frames.mjs';
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
-import {mountHotspots} from './animated-rig-hotspots.mjs?v=5';
+import {mountHotspots} from './animated-rig-hotspots.mjs?v=6';
 
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=1';
 
@@ -360,6 +360,7 @@ async function prepare(){
  }
 }
 if(film){
- new ResizeObserver(resize).observe(yard);window.addEventListener('scroll',queue,{passive:true});
+ const geometry=new ResizeObserver(resize);geometry.observe(yard);geometry.observe(stage);
+ window.addEventListener('scroll',queue,{passive:true});
  if(location.hash==='#fleet')skipTour();else void prepare();
 }
