@@ -46,7 +46,7 @@ async function showLocation(loc,mark){
   if(!data[i].length)node(cards,'p','لا سجلات في هذا القسم.','muted');
   for(const row of data[i]){
    const card=node(cards,'article',undefined,'card');node(card,'h3',row.summary);node(card,'p',`${row.activity_date} • ${stages[row.record_state]||row.record_state}`,'muted');
-   if(k==='Drilling')node(card,'p',`${row.amount} ${row.unit} • ${row.duration_minutes} دقيقة`);
+   if(k==='Drilling'){const m=node(card,'p');node(m,'bdi',row.amount);m.append(` ${row.unit==='ft'?'قدم':'متر'} • `);node(m,'bdi',row.duration_minutes);m.append(' دقيقة');}
    if(row.issues)node(card,'p',row.issues);if(row.details)node(card,'p',row.details);
    if(row.closure_note)node(card,'p',`سبب الإغلاق: ${row.closure_note}`);
    if(k==='Safety'&&loc.may_close_safety&&row.record_state==='Open')form(card,'إغلاق الحالة',v=>api('close_safety',{name:row.name,reason:v.reason},true),fs=>input(fs,'سبب الإغلاق','reason',{multi:true,maxlength:900}),()=>select(tab));
@@ -60,7 +60,7 @@ async function showLocation(loc,mark){
  if(loc.storeman){node(view,'h3','حركة المخزن • توثيق فقط','subhead');const grid=node(view,'div',undefined,'cards');if(!stock.length)node(grid,'p','لا تحويلات لهذا المخزن.','muted');stock.forEach(r=>drawDispatch(grid,r,loc));}
 }
 function drawDispatch(root,row,loc){
- const c=node(root,'article',undefined,'card');node(c,'h3',row.cargo);node(c,'p',`${row.origin_label} ← ${row.destination_label}`);
+ const c=node(root,'article',undefined,'card');node(c,'h3',row.cargo);node(c,'p',`من ${row.origin_label} إلى ${row.destination_label}`);
  node(c,'p',`${row.driver_label} • ${row.truck_label}`,'muted');node(c,'p',`${row.item} • ${row.quantity} • ${stages[row.stage]||row.stage}`);
  if(row.received_quantity!==null&&row.received_quantity!==undefined)node(c,'p',`استلام: ${row.received_quantity} • استخدام: ${row.used_quantity||'0'}`);
  if(!loc)return;
