@@ -22,16 +22,26 @@ test('the diagram shows exactly twelve slots and does not infer any rig associat
  assert.match(entry,/Daily Report Activity/);assert.match(entry,/Daily Report Crew/);
  assert.match(entry,/X-Frappe-CSRF-Token/);
 });
-test('one protected rig fills the viewport and 21 named points use four functional navigation zones',async()=>{
+test('one protected landscape image uses 21 physical dot anchors and nearby labels',async()=>{
  const js=await read('../public/js/rig-diagram-entries.mjs');
  const css=await read('../public/css/rig-fleet-diagram.css');
+ const {sceneVariants}=await import('../public/js/rig-diagram-entries.mjs');
  const zones=[...js.matchAll(/\['[^']+','[^']+','[^']+',([0-3])\]/g)].map(x=>Number(x[1]));
  assert.deepEqual(zones.reduce((a,i)=>(a[i]++,a),[0,0,0,0]),[6,6,5,4]);
- assert.match(js,/single-rig\.webp/);assert.doesNotMatch(js,/v-last\.webp|terminal\.png|rp-function-zone|rig-function-diagram\.svg/);
+ assert.deepEqual(Object.keys(sceneVariants),['wide','portrait']);
+ for(const {size:[w,h],anchors} of Object.values(sceneVariants)){
+  assert.equal(anchors.length,21);
+  assert.equal(new Set(anchors.map(([x,y])=>`${x},${y}`)).size,21);
+  assert(anchors.every(([x,y,lx,ly])=>x>0&&x<w&&y>0&&y<h&&lx>0&&lx<w&&ly>0&&ly<h&&Math.hypot(x-lx,y-ly)<215));
+ }
+ assert.match(js,/rig-landscape\.webp/);assert.doesNotMatch(js,/v-last\.webp|terminal\.png|rp-function-zone|rig-function-diagram\.svg/);
  assert.match(js,/append\(item,'span','rp-scene-caption',name\)/);
  assert.match(js,/viewer\.showModal\(\)/);assert.match(js,/viewer\.addEventListener\('close',back/);
  assert.match(css,/\.rp-photo-viewer\[open\]\{position:fixed;inset:0;width:100%;height:100%/);
+ assert.match(css,/aspect-ratio:var\(--rp-scene-ratio/);
+ assert.match(js,/preserveAspectRatio','none'/);
+ assert.match(js,/image.naturalWidth!==variant.size/);assert.match(js,/rig-portrait\.webp/);
+ assert.match(css,/rp-scene-marker\{left:var\(--x\);top:var\(--y\)/);
  for(const text of ['هوية الحفارة','الوقت والأنشطة','خطة الصيانة','خزانة الوثائق','تقارير النظام'])assert(js.includes(text));
- assert.doesNotMatch(js,/anchorNames|المحركات|المضخات/);
  const optics=await read('../public/js/rig-vesper-optics.js');assert.match(optics,/rp-vesper-surface/);assert.match(optics,/data-glass-fragment/);
 });
