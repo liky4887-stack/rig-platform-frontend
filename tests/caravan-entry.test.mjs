@@ -22,3 +22,16 @@ test('the diagram shows exactly twelve slots and does not infer any rig associat
  assert.match(entry,/Daily Report Activity/);assert.match(entry,/Daily Report Crew/);
  assert.match(entry,/X-Frappe-CSRF-Token/);
 });
+test('all rig circles are positioned in both protected real footage crops and no side list is mounted',async()=>{
+ const js=await read('../public/js/rig-diagram-entries.mjs');
+ for(const name of ['widePoints','tallPoints']){
+  const match=js.match(new RegExp(`const ${name}=(\\[.*?\\]);`));assert(match);
+  const points=JSON.parse(match[1]);assert.equal(points.length,21);
+  const [w,h]=name==='widePoints'?[1280,720]:[576,1024];
+  assert(points.every(([x,y])=>x>0&&x<w&&y>0&&y<h));
+ }
+ assert.match(js,/source\.srcset=protectedFrames\+'v-last\.webp'/);
+ assert.match(js,/image\.src=protectedFrames\+'terminal\.png'/);
+ assert.doesNotMatch(js,/rp-function-zone|rig-function-diagram\.svg/);
+ const optics=await read('../public/js/rig-vesper-optics.js');assert.match(optics,/rp-vesper-surface/);assert.match(optics,/data-glass-fragment/);
+});

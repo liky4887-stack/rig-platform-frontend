@@ -7,7 +7,7 @@
  <button type="button" class="arrival-door" data-open aria-haspopup="dialog" aria-controls="arrival-dialog"><span class="door-ring" aria-hidden="true"></span><span class="door-caption" data-copy="caravan">الكرفان · دخول</span></button>
  <dialog class="arrival-dialog" id="arrival-dialog" aria-labelledby="arrival-signin-title"><section class="arrival-shell rp-vesper-surface">
   <button type="button" class="arrival-close" data-close aria-label="إغلاق">×</button>
-  <div class="arrival-lockup">{% if entry_brand %}<img src="{{ entry_brand | e }}" alt="" width="42" height="42">{% endif %}<span data-copy="brand">فياض برفن</span></div><h2 id="arrival-signin-title" data-copy="signin">تسجيل الدخول</h2><p class="arrival-detail" data-copy="use">استخدم حساب Rig Platform الحالي.</p>
+  <div class="arrival-lockup">{% if entry_brand %}<img src="{{ entry_brand | e }}" alt="" width="42" height="42">{% endif %}<span data-copy="brand">فياض برقن</span></div><h2 id="arrival-signin-title" data-copy="signin">تسجيل الدخول</h2><p class="arrival-detail" data-copy="use">استخدم حساب Rig Platform الحالي.</p>
   <form action="/api/method/login" method="post" data-login-form>
    <label for="rig-user" data-copy="username">البريد الإلكتروني أو اسم المستخدم</label><input required id="rig-user" name="usr" autocomplete="username" maxlength="140" autocapitalize="none" spellcheck="false" dir="ltr">
    <label for="rig-password" data-copy="password">كلمة السر</label><input required id="rig-password" name="pwd" type="password" autocomplete="current-password" dir="ltr">
