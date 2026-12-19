@@ -5,6 +5,7 @@ import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=3';
 import {mountPostTour} from './rig-post-tour.mjs?v=5';
 import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
+import {mountDiagramEntries} from './rig-diagram-entries.mjs?v=1';
 import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
 
 const root=document.querySelector('#rig-animated');
@@ -394,7 +395,6 @@ const diagramText={
  ar:{slot:'الحفارة',pending:'بانتظار ربط السجل',linked:'مرتبطة بالنظام',diagram:'مخطط الحفارة',back:'كل الحفارات',hint:'اختر حفارة، ثم المس دائرة الوظيفة على مخططها.',unlinked:'هذا الموضع جاهز. تظهر بيانات الوظيفة بعد اعتماد ربط الحفارة بسجلها.',overview:'هوية الحفارة',maintenance:'مركز الصيانة',crew:'طاقم التشغيل',daily:'دفتر الوردية',documents:'خزانة الوثائق',spares:'مخزون القطع',crewStatus:{'On board':'على الحفارة','Off rig':'خارج الحفارة'}},
  en:{slot:'Rig',pending:'Awaiting a record link',linked:'Linked to the system',diagram:'Rig diagram',back:'All rigs',hint:'Choose a rig, then select a labeled point on its diagram.',unlinked:'This slot is ready. Records appear after its link to a real rig is approved.',overview:'Rig identity',maintenance:'Maintenance center',crew:'Operations crew',daily:'Shift log',documents:'Document library',spares:'Parts inventory',crewStatus:{}}
 };
-const points=['overview','maintenance','crew','daily','documents','spares'];
 const formatSlot=n=>String(n).padStart(2,'0');
 function render(){
  body.replaceChildren();
@@ -422,36 +422,11 @@ function render(){
  const back=append('button','rp-pill rp-slot-back',labels.back,workspace);back.type='button';back.onclick=()=>{const previous=currentSlot;activeRequest?.abort();currentSlot=current=detail=null;render();body.querySelector(`[data-slot="${previous}"]`)?.focus();};
  append('div','rp-rig-eyebrow',labels.diagram,workspace);const title=append('h3','rp-rig-title',detail?rigName(detail.rig):linkedRig(currentSlot)?rigName(linkedRig(currentSlot)):slotLabel(currentSlot),workspace);
  title.tabIndex=-1;
- const menu=append('nav','rp-rig-diagram',undefined,workspace);menu.setAttribute('aria-label',labels.diagram);
- const drawing=append('img','rp-rig-drawing',undefined,menu);drawing.src='/assets/rig_platform/images/rig-function-diagram.svg';drawing.alt='';
- for(const key of points){
-  const control=append('button','rp-diagram-point',undefined,menu);control.type='button';control.dataset.section=key;control.setAttribute('aria-pressed',String(rigTab===key));
-  const dot=append('span','rp-diagram-dot',undefined,control);dot.setAttribute('aria-hidden','true');append('span','rp-point-name',labels[key],control);
-  control.onclick=()=>{rigTab=key;render();body.querySelector(`[data-section="${key}"]`)?.focus({preventScroll:true});};
- }
- const region=append('div','rp-section-cards',undefined,workspace);region.dataset.sectionContent=rigTab;
- if(!current||!detail){append('p','rp-diagram-state',current?(detailFailed?L.failed:L.loading):labels.unlinked,region).setAttribute('role','status');return;}
- switch(rigTab){
- case 'overview': {
-  const overview=append('section','rp-panel',undefined,region);append('h3','',labels.overview,overview);
-  row(text.status,[text.options[detail.rig.current_status]||detail.rig.current_status],overview);row(text.type,[text.options[detail.rig.rig_type]||detail.rig.rig_type],overview);row(text.location,[detail.rig.location],overview);break;
- }
- case 'maintenance':
-  group(region,L.rules,detail.maintenance,(x,g)=>row(x.equipment,[x.interval_hours,x.last_service_date],g));
-  group(region,L.moves,detail.movements,(x,g)=>row(x.item,[x.quantity,x.stock_uom],g),L.notStock);break;
- case 'crew':group(region,labels.crew,detail.crew,(x,g)=>row(x.person_name,[x.position,labels.crewStatus[x.status]||x.status],g));break;
- case 'daily':group(region,labels.daily,detail.daily,(x,g)=>row(x.report_number||x.report_date,[x.report_date,text.options[x.tour]||x.tour,text.reportStatus[x.docstatus]||null],g));break;
- case 'documents':group(region,labels.documents,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));break;
- case 'spares':group(region,labels.spares,detail.spares,(x,g)=>row(x.part_name,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));break;
- }
+ mountDiagramEntries(workspace,current,lang);
 }
-let detailFailed=false;
 async function selectSlot(n,id){
- entryFromScene=false;rigTab='overview';activeRequest?.abort();currentSlot=n;current=id;detail=null;detailFailed=false;
- const control=new AbortController();activeRequest=control;render();body.querySelector('.rp-rig-title')?.focus();
- if(!id)return;
- try{const value=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&value.rig.name===id){detail=value;render();}}
- catch{if(!control.signal.aborted){detailFailed=true;render();}}
+ entryFromScene=false;rigTab='overview';activeRequest?.abort();currentSlot=n;current=id;detail=null;
+ render();body.querySelector('.rp-rig-title')?.focus();
 }
 change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;localize();render();selectBubble(language);};localize();render();
 fetchData('fleet').then(x=>{fleet=x;render();},()=>{error=true;render();});

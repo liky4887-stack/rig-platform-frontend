@@ -16,6 +16,9 @@ test('an empty native fleet stays empty with no sample fallback',async()=>{
 test('the diagram shows exactly twelve slots and does not infer any rig association',async()=>{
  const js=await read('../public/js/animated-rigs.mjs');
  assert.match(js,/for\(let n=1;n<=12;n\+\+\)/);assert.match(js,/fleet\.slots\?\./);
- for(const key of ['overview','maintenance','crew','daily','documents','spares'])assert.match(js,new RegExp(`case '${key}'`));
- assert.match(js,/if\(!id\)return;[\s\S]*?fetchData\('record'/);
+ assert.match(js,/mountDiagramEntries\(workspace,current,lang\)/);
+ const entry=await read('../public/js/rig-diagram-entries.mjs');
+ assert.equal([...entry.matchAll(/\['[^']+','[^']+','[^']+',[0-3]\]/g)].length,21);
+ assert.match(entry,/Daily Report Activity/);assert.match(entry,/Daily Report Crew/);
+ assert.match(entry,/X-Frappe-CSRF-Token/);
 });
