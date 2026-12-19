@@ -1,0 +1,15 @@
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+const read=p=>readFile(new URL(p,import.meta.url),'utf8');
+test('the caravan opens an accessible native credential form and never sends attention to third-party hosts',async()=>{
+ const html=await read('../templates/rig-platform-entry.html'), js=await read('../public/js/rig-caravan.mjs');
+ assert.match(html,/lang="ar" dir="rtl"/);assert.match(html,/data-open aria-haspopup="dialog" aria-controls="arrival-dialog"/);
+ assert.match(html,/<dialog .*aria-labelledby="arrival-signin-title"/);assert.match(html,/autocomplete="current-password"/);
+ assert.match(js,/dialog\.showModal\(\)/);assert.match(js,/fetch\('\/api\/method\/login'/);
+ assert.match(js,/get_logged_user/);assert.doesNotMatch(js,/localStorage|sessionStorage|document\.cookie|https?:\/\//);
+ assert.match(js,/entry=records/);assert.doesNotMatch(html,/\.mp4|source_pack|animated_rigs\.frame/);
+});
+test('an empty native fleet stays empty with no sample fallback',async()=>{
+ const js=await read('../public/js/animated-rigs.mjs');assert.doesNotMatch(js,/PREVIEW-DEMO|preview-only-rigs|demoName/);
+});

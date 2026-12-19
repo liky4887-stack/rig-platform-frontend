@@ -23,9 +23,8 @@ const urlMode=initialUrl.searchParams;
 const enterRecords=urlMode.get('entry')==='records'||initialUrl.hash==='#fleet';
 const tourURL=new URL(location.pathname,location.origin);
 for(const key of ['view','quality','_rig_track'])if(urlMode.has(key))tourURL.searchParams.set(key,urlMode.get(key));
-const returnURL=new URL(tourURL);returnURL.searchParams.set('entry','records');
 const loginLink=language=>{
- const target=new URL('/login',location.origin);target.searchParams.set('redirect-to',returnURL.pathname+returnURL.search);
+ const target=new URL('/rig-platform-entry',location.origin);
  if(language==='en')target.searchParams.set('_lang','en');return target.pathname+target.search;
 };
 const knownTrack=value=>value==='portrait'||value==='landscape'?value:null;
@@ -85,7 +84,7 @@ if(film)root.classList.add('rp-loading');
 const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'يعرض هذا القسم أول السجلات المتاحة.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة الكرفانات في الساحة.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','كرفانات الموقع'],['Rig Platform','للقراءة فقط']]};
 const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'This view shows the first available records.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Site caravans'],['Rig Platform','Read only']]};
 let lang='ar', L=ar, fleet=null, detail=null, current=null, asset=null, activeRequest=null, error=false;
-let rigTab='overview',entryFromScene=false,demo=null;
+let rigTab='overview',entryFromScene=false;
 const node=(n,cls,value)=>{const e=document.createElement(n);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
 const append=(n,cls,value,parent)=>{const e=node(n,cls,value);parent.append(e);return e;};
 const label=(value)=>value===null || value===undefined || value===''?'—':String(value);
@@ -379,8 +378,7 @@ const workspaceText={
  en:{overview:'Overview',fleet:'Administration & fleet',daily:'Daily reports',rigSections:'Rig sections',rigWorkspace:'Rig workspace',selectRig:'Select a rig',status:'Status',type:'Type',location:'Location',vehicles:'Rig vehicles',noVehicleLink:'This system has no direct link between vehicles and this rig.',chooseAfterScene:'The rig in the film is not linked to a record. Select a registered rig to open its workspace.',emptyRigTitle:'No rigs are registered in this preview',emptyRigDetail:'A registered rig will show its overview, administration and fleet, and daily reports here.',options:{},reportStatus:{0:'Draft',1:'Submitted',2:'Cancelled'}}
 };
 const rigLabels=()=>workspaceText[lang]||workspaceText.ar;
-const demoText=()=>lang==='ar'?'بيانات توضيحية للمعاينة فقط. ليست سجلات معدات أو تشغيل فعلية.':'Sample data for this preview only. These are not actual equipment or operating records.';
-const demoName=r=>demo&&r.name.startsWith('PREVIEW-DEMO-')?(r[lang]||r.en):r.rig_name||r.name;
+const rigName=r=>r.rig_name||r.name;
 function localize(){
  renderPortrait();localizeStory(lang);split.localize(lang);footer.localize(lang);localizeTheme();
  quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
@@ -398,17 +396,16 @@ function render(){
  if(!fleet){append('p','rp-note',L.loading,body).setAttribute('role','status');return;}
  if(fleet.status==='restricted'){append('p','rp-note',L.denied,body);return;}
  const text=rigLabels();
- if(demo)append('p','rp-demo-notice',demoText(),body);
- if(entryFromScene)append('p','rp-origin-note',demo?(lang==='ar'?'اختر حفارة نموذجية. النماذج ليست مرتبطة بالحفارات المصوّرة.':'Choose a sample rig. The demo entries are not linked to the rigs in the film.'):text.chooseAfterScene,body);
+ if(entryFromScene)append('p','rp-origin-note',text.chooseAfterScene,body);
  if(!fleet.rows.length){const empty=append('section','rp-rig-empty rig-glass-record',undefined,body);append('h3','',text.emptyRigTitle,empty);append('p','rp-note',L.empty,empty);append('p','rp-muted',text.emptyRigDetail,empty);return;}
  const grid=append('div','rp-grid',undefined,body), sidebar=append('aside','rp-panel rp-rigs',undefined,grid), content=append('div','rp-record rig-glass-record',undefined,grid);
  append('h3','rp-list-heading',text.selectRig,sidebar);
- fleet.rows.forEach(r=>{const button=append('button','rp-pill',demoName(r),sidebar);button.type='button';button.setAttribute('aria-pressed',String(r.name===current));button.onclick=()=>select(r.name);});
+ fleet.rows.forEach(r=>{const button=append('button','rp-pill',rigName(r),sidebar);button.type='button';button.setAttribute('aria-pressed',String(r.name===current));button.onclick=()=>select(r.name);});
  if(fleet.more)append('p','rp-muted',L.limit,sidebar);
  if(!current){append('p','rp-note',L.pick,content);return;}
  if(!detail){append('p','rp-note',L.loading,content).setAttribute('role','status');return;}
  append('div','rp-rig-eyebrow',text.rigWorkspace,content);
- append('h3','rp-rig-title',demoName(detail.rig),content);
+ append('h3','rp-rig-title',rigName(detail.rig),content);
  const menu=append('nav','rp-rig-sections',undefined,content);menu.setAttribute('aria-label',text.rigSections);
  for(const key of ['overview','fleet','daily']){
   const control=append('button','rp-rig-section',text[key],menu);control.type='button';control.dataset.section=key;
@@ -420,7 +417,7 @@ function render(){
   const overview=append('section','rp-panel',undefined,region);append('h3','',text.overview,overview);
   row(text.status,[text.options[detail.rig.current_status]||detail.rig.current_status],overview);
   row(text.type,[text.options[detail.rig.rig_type]||detail.rig.rig_type],overview);
-  row(text.location,[demo?(detail.rig.site?.[lang]||null):detail.rig.location],overview);
+  row(text.location,[detail.rig.location],overview);
   group(region,L.docs,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));
   group(region,L.stock,detail.spares,(x,g)=>row(x.part_name,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));
   return;
@@ -446,26 +443,12 @@ function render(){
 }
 async function select(id){
  entryFromScene=false;rigTab='overview';activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;
- if(demo?.details[id]){detail=demo.details[id];render();return;}
  render();
  try{const v=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
  catch{if(!control.signal.aborted){const box=body.querySelector('.rp-record');if(box){box.replaceChildren();append('p','rp-note',L.failed,box).setAttribute('role','status');}}}
 }
 change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;localize();render();selectBubble(language);};localize();render();
-fetchData('fleet').then(async x=>{
- fleet=x;
- // Real records and permission errors always win. Only the temporary Codespace
- // has this opt-in fixture; normal installs do not ship it or make this request.
- const localQA=location.hostname==='127.0.0.1';
- const privatePreview=location.hostname==='rig-platform-private-preview-p7p5xgx4q7wwf75v5-8163.app.github.dev';
- if((privatePreview||localQA)&&x.status==='available'&&Array.isArray(x.rows)&&!x.rows.length){
-  try{
-   const r=await fetch('/assets/rig_platform/preview-only-rigs.json',{cache:'no-store',credentials:'same-origin',redirect:'error'});
-   if(r.ok){const fixture=await r.json();if(fixture.previewOnly===true&&Array.isArray(fixture.rows)&&fixture.rows.every(row=>row.name?.startsWith('PREVIEW-DEMO-')&&fixture.details?.[row.name]?.rig.name===row.name)){demo=fixture;fleet={...x,rows:fixture.rows};}}
-  }catch{/* No fixture means the native empty state. */}
- }
- render();
-},()=>{error=true;render();});
+fetchData('fleet').then(x=>{fleet=x;render();},()=>{error=true;render();});
 
 const ctx=surface?.getContext('2d',{alpha:false});
 let top=0,range=1,bottom=0,last=-1,raf=0;
