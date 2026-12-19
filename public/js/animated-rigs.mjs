@@ -5,7 +5,7 @@ import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=3';
 import {mountPostTour} from './rig-post-tour.mjs?v=5';
 import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
-import {mountDiagramEntries} from './rig-diagram-entries.mjs?v=1';
+import {mountDiagramEntries} from './rig-diagram-entries.mjs?v=scene-1';
 import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
 
 const root=document.querySelector('#rig-animated');
@@ -392,8 +392,8 @@ function localize(){
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
 }
 const diagramText={
- ar:{slot:'الحفارة',pending:'بانتظار ربط السجل',linked:'مرتبطة بالنظام',diagram:'مخطط الحفارة',back:'كل الحفارات',hint:'اختر حفارة، ثم المس دائرة الوظيفة على مخططها.',unlinked:'هذا الموضع جاهز. تظهر بيانات الوظيفة بعد اعتماد ربط الحفارة بسجلها.',overview:'هوية الحفارة',maintenance:'مركز الصيانة',crew:'طاقم التشغيل',daily:'دفتر الوردية',documents:'خزانة الوثائق',spares:'مخزون القطع',crewStatus:{'On board':'على الحفارة','Off rig':'خارج الحفارة'}},
- en:{slot:'Rig',pending:'Awaiting a record link',linked:'Linked to the system',diagram:'Rig diagram',back:'All rigs',hint:'Choose a rig, then select a labeled point on its diagram.',unlinked:'This slot is ready. Records appear after its link to a real rig is approved.',overview:'Rig identity',maintenance:'Maintenance center',crew:'Operations crew',daily:'Shift log',documents:'Document library',spares:'Parts inventory',crewStatus:{}}
+ ar:{slot:'الحفارة',pending:'بانتظار ربط السجل',linked:'مرتبطة بالنظام',diagram:'المشهد التفاعلي',back:'كل الحفارات',hint:'اختر حفارة، ثم المس إحدى النقاط على مشهدها.',unlinked:'هذا الموضع جاهز. تظهر بيانات الوظيفة بعد اعتماد ربط الحفارة بسجلها.',overview:'هوية الحفارة',maintenance:'مركز الصيانة',crew:'طاقم التشغيل',daily:'دفتر الوردية',documents:'خزانة الوثائق',spares:'مخزون القطع',crewStatus:{'On board':'على الحفارة','Off rig':'خارج الحفارة'}},
+ en:{slot:'Rig',pending:'Awaiting a record link',linked:'Linked to the system',diagram:'Interactive rig scene',back:'All rigs',hint:'Choose a rig, then select a point on the scene.',unlinked:'This slot is ready. Records appear after its link to a real rig is approved.',overview:'Rig identity',maintenance:'Maintenance center',crew:'Operations crew',daily:'Shift log',documents:'Document library',spares:'Parts inventory',crewStatus:{}}
 };
 const formatSlot=n=>String(n).padStart(2,'0');
 function render(){
