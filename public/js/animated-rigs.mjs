@@ -84,7 +84,7 @@ if(film)root.classList.add('rp-loading');
 const ar={intro:'من الأرض إلى الميدان',hint:'مرّر لمتابعة البناء، ثم افتح سجلات الحفارات.',rigs:'سجلات الحفارات',source:'RIG PLATFORM · قراءة فقط',ops:'لوحة التشغيل',read:'السجلات',lang:'English',loading:'جاري التحميل…',empty:'لا توجد سجلات متاحة.',denied:'لا تتوفر صلاحية عرض هذا القسم.',failed:'تعذر تحميل البيانات من Rig Platform.',noFilm:'الفيديو الخاص غير متاح في هذه النسخة.',scope:'السجلات التالية تخص الحفارة. تخصيص سجل لقطعة يتطلب ربطه بمعدة داخل النظام.',docs:'المستندات',stock:'قطع الغيار المسجلة',rules:'الصيانة الوقائية',moves:'كميات أوامر الصيانة',component:'المعدات المرتبطة',pick:'اختر حفارة لعرض سجلاتها.',noAsset:'لا توجد معدات مرتبطة يمكن عرضها لهذا الحساب.',assetOnly:'سجلات هذه المعدة فقط. المخزون والمستندات المعروضة على مستوى الحفارة ليست منسوبة إليها.',linked:'رصيد الصنف المرتبط غير متحقق',limit:'يعرض هذا القسم أول السجلات المتاحة.',notStock:'الكمية تخص أمر الصيانة، وليست رصيد المخزون.',tag:'جولة ميدانية',parts:['من القاعدة إلى البرج','ساحة الحفارات','بين الساحة والسكن','سجلات الحفارات'],detail:['ترتفع مستويات الحفارات تباعاً على القاعدة.','مشهد واسع للساحة ومعدات الميدان.','المسار بمحاذاة الكرفانات في الساحة.','تابع إلى السجلات التي يسمح حسابك بالاطلاع عليها.'],fields:[['الهيكل السفلي','طابق الحفر','برج الحفر'],['حفارات برية','معدات ميدانية'],['مسار الموقع','كرفانات الموقع'],['Rig Platform','للقراءة فقط']]};
 const en={intro:'From the ground to the field',hint:'Scroll through the build, then open the rig records.',rigs:'Rig records',source:'RIG PLATFORM · READ ONLY',ops:'Operations',read:'Records',lang:'العربية',loading:'Loading…',empty:'No records are available.',denied:'You do not have access to this section.',failed:'Rig Platform data could not be loaded.',noFilm:'The private film is not available in this copy.',scope:'These records belong to the rig. A record needs an equipment link in Rig Platform to be shown against a component.',docs:'Controlled documents',stock:'Recorded spare parts',rules:'Preventive maintenance',moves:'Maintenance order quantities',component:'Linked equipment',pick:'Select a rig to see its records.',noAsset:'No linked equipment is available to this account.',assetOnly:'Only records linked to this asset are shown. Rig-level documents and stock are not attributed to it.',linked:'Linked item stock not verified',limit:'This view shows the first available records.',notStock:'Order quantity is not stock on hand.',tag:'FIELD TOUR',parts:['From base to derrick','The rig yard','Along the camp lane','Rig records'],detail:['The rigs take shape one level at a time.','A wide view of the yard and field equipment.','The site lane runs past the caravans.','Continue to the records your account can access.'],fields:[['Substructure','Drill floor','Derrick'],['Land rigs','Field equipment'],['Site lane','Site caravans'],['Rig Platform','Read only']]};
 let lang='ar', L=ar, fleet=null, detail=null, current=null, asset=null, activeRequest=null, error=false;
-let rigTab='overview',entryFromScene=false;
+let rigTab='overview',entryFromScene=false,currentSlot=null;
 const node=(n,cls,value)=>{const e=document.createElement(n);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e;};
 const append=(n,cls,value,parent)=>{const e=node(n,cls,value);parent.append(e);return e;};
 const label=(value)=>value===null || value===undefined || value===''?'—':String(value);
@@ -164,7 +164,7 @@ if(film){
  surface=append('canvas','rp-frame',undefined,picture);surface.width=nativeTrack?720:1280;surface.height=nativeTrack?1280:720;surface.setAttribute('aria-hidden','true');
 }
 const hotspots=mountHotspots(stage,surface,Boolean(nativeTrack),()=>lang,event=>{
- activeRequest?.abort();current=detail=asset=null;rigTab='overview';entryFromScene=true;render();openRecords(event);
+ activeRequest?.abort();current=detail=asset=currentSlot=null;rigTab='overview';entryFromScene=true;render();openRecords(event);
 });
 portrait.addEventListener('change',()=>{if(isReady||stage.dataset.poster==='yes')paintPortrait(surface);hotspots.layout();renderPortrait();});
 const gate=append('section','rp-gate',undefined,stage);gate.hidden=!film;
@@ -390,62 +390,68 @@ function localize(){
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';header.setAttribute('aria-label',lang==='ar'?'التنقل في منصة الحفارات':'Rig Platform navigation');platform.action.setAttribute('aria-label',lang==='ar'?'Rig Platform، بداية الجولة':'Rig Platform, back to the tour');records.title.textContent=L.read;language.title.textContent=L.lang;positionBubble();source.textContent=L.source;dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});
 }
+const diagramText={
+ ar:{slot:'الحفارة',pending:'بانتظار ربط السجل',linked:'مرتبطة بالنظام',diagram:'مخطط الحفارة',back:'كل الحفارات',hint:'اختر حفارة، ثم المس دائرة الوظيفة على مخططها.',unlinked:'هذا الموضع جاهز. تظهر بيانات الوظيفة بعد اعتماد ربط الحفارة بسجلها.',overview:'هوية الحفارة',maintenance:'مركز الصيانة',crew:'طاقم التشغيل',daily:'دفتر الوردية',documents:'خزانة الوثائق',spares:'مخزون القطع',crewStatus:{'On board':'على الحفارة','Off rig':'خارج الحفارة'}},
+ en:{slot:'Rig',pending:'Awaiting a record link',linked:'Linked to the system',diagram:'Rig diagram',back:'All rigs',hint:'Choose a rig, then select a labeled point on its diagram.',unlinked:'This slot is ready. Records appear after its link to a real rig is approved.',overview:'Rig identity',maintenance:'Maintenance center',crew:'Operations crew',daily:'Shift log',documents:'Document library',spares:'Parts inventory',crewStatus:{}}
+};
+const points=['overview','maintenance','crew','daily','documents','spares'];
+const formatSlot=n=>String(n).padStart(2,'0');
 function render(){
  body.replaceChildren();
  if(error){append('p','rp-note',L.failed,body).setAttribute('role','status');return;}
  if(!fleet){append('p','rp-note',L.loading,body).setAttribute('role','status');return;}
  if(fleet.status==='restricted'){append('p','rp-note',L.denied,body);return;}
- const text=rigLabels();
- if(entryFromScene)append('p','rp-origin-note',text.chooseAfterScene,body);
- if(!fleet.rows.length){const empty=append('section','rp-rig-empty rig-glass-record',undefined,body);append('h3','',text.emptyRigTitle,empty);append('p','rp-note',L.empty,empty);append('p','rp-muted',text.emptyRigDetail,empty);return;}
- const grid=append('div','rp-grid',undefined,body), sidebar=append('aside','rp-panel rp-rigs',undefined,grid), content=append('div','rp-record rig-glass-record',undefined,grid);
- append('h3','rp-list-heading',text.selectRig,sidebar);
- fleet.rows.forEach(r=>{const button=append('button','rp-pill',rigName(r),sidebar);button.type='button';button.setAttribute('aria-pressed',String(r.name===current));button.onclick=()=>select(r.name);});
- if(fleet.more)append('p','rp-muted',L.limit,sidebar);
- if(!current){append('p','rp-note',L.pick,content);return;}
- if(!detail){append('p','rp-note',L.loading,content).setAttribute('role','status');return;}
- append('div','rp-rig-eyebrow',text.rigWorkspace,content);
- append('h3','rp-rig-title',rigName(detail.rig),content);
- const menu=append('nav','rp-rig-sections',undefined,content);menu.setAttribute('aria-label',text.rigSections);
- for(const key of ['overview','fleet','daily']){
-  const control=append('button','rp-rig-section',text[key],menu);control.type='button';control.dataset.section=key;
-  control.setAttribute('aria-pressed',String(rigTab===key));
-  control.onclick=()=>{rigTab=key;asset=null;render();body.querySelector(`[data-section=${key}]`)?.focus({preventScroll:true});};
- }
- const region=append('div','rp-rig-section-content',undefined,content);region.dataset.sectionContent=rigTab;
- if(rigTab==='overview'){
-  const overview=append('section','rp-panel',undefined,region);append('h3','',text.overview,overview);
-  row(text.status,[text.options[detail.rig.current_status]||detail.rig.current_status],overview);
-  row(text.type,[text.options[detail.rig.rig_type]||detail.rig.rig_type],overview);
-  row(text.location,[detail.rig.location],overview);
-  group(region,L.docs,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));
-  group(region,L.stock,detail.spares,(x,g)=>row(x.part_name,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));
+ const text=rigLabels(), labels=diagramText[lang]||diagramText.ar;
+ const slotId=n=>fleet.slots?.[String(n)]??null;
+ const slotLabel=n=>`${labels.slot} ${formatSlot(n)}`;
+ const linkedRig=n=>fleet.rows.find(r=>r.name===slotId(n));
+ const workspace=append('section','rp-visual-fleet',undefined,body);
+ if(currentSlot===null){
+  const hint=append('p','rp-fleet-intro',entryFromScene?text.chooseAfterScene:labels.hint,workspace);
+  hint.id='rp-visual-fleet-hint';
+  if(!fleet.rows.length)append('p','rp-rig-empty rp-diagram-state',text.emptyRigTitle,workspace);
+  const grid=append('div','rp-platform-slots',undefined,workspace);grid.setAttribute('aria-describedby',hint.id);
+  for(let n=1;n<=12;n++){
+   const r=linkedRig(n), card=append('button','rp-platform-slot',undefined,grid);card.type='button';card.dataset.slot=String(n);
+   append('span','rp-slot-num',formatSlot(n)+' / 12',card);append('strong','',r?rigName(r):slotLabel(n),card);append('small','',r?labels.linked:labels.pending,card);
+   card.onclick=()=>void selectSlot(n,r?.name??null);
+  }
   return;
  }
- if(rigTab==='daily'){
-  group(region,text.daily,detail.daily,(x,g)=>row(x.report_number||x.report_date,[x.report_date,text.options[x.tour]||x.tour,text.reportStatus[x.docstatus]||null],g));
-  return;
+ workspace.classList.add('rp-visual-workspace');
+ const back=append('button','rp-pill rp-slot-back',labels.back,workspace);back.type='button';back.onclick=()=>{const previous=currentSlot;activeRequest?.abort();currentSlot=current=detail=null;render();body.querySelector(`[data-slot="${previous}"]`)?.focus();};
+ append('div','rp-rig-eyebrow',labels.diagram,workspace);const title=append('h3','rp-rig-title',detail?rigName(detail.rig):linkedRig(currentSlot)?rigName(linkedRig(currentSlot)):slotLabel(currentSlot),workspace);
+ title.tabIndex=-1;
+ const menu=append('nav','rp-rig-diagram',undefined,workspace);menu.setAttribute('aria-label',labels.diagram);
+ const drawing=append('img','rp-rig-drawing',undefined,menu);drawing.src='/assets/rig_platform/images/rig-function-diagram.svg';drawing.alt='';
+ for(const key of points){
+  const control=append('button','rp-diagram-point',undefined,menu);control.type='button';control.dataset.section=key;control.setAttribute('aria-pressed',String(rigTab===key));
+  const dot=append('span','rp-diagram-dot',undefined,control);dot.setAttribute('aria-hidden','true');append('span','rp-point-name',labels[key],control);
+  control.onclick=()=>{rigTab=key;render();body.querySelector(`[data-section="${key}"]`)?.focus({preventScroll:true});};
  }
- const equipment=append('section','rp-panel',undefined,region);append('h3','',L.component,equipment);
- const byAsset=detail.assets.rows;
- if(detail.assets.status==='restricted')append('p','rp-muted',L.denied,equipment);
- else if(!byAsset.length)append('p','rp-muted',L.noAsset,equipment);
- else {
-  const list=append('div','rp-equipment-points',undefined,equipment);list.setAttribute('role','group');list.setAttribute('aria-label',L.component);
-  byAsset.forEach((item,index)=>{const point=append('button','rp-rig-section',item.asset_name||item.name,list);point.type='button';point.dataset.assetIndex=String(index);point.setAttribute('aria-pressed',String(asset===item.name));point.onclick=()=>{asset=asset===item.name?null:item.name;render();body.querySelector(`[data-asset-index="${index}"]`)?.focus({preventScroll:true});};});
-  if(detail.assets.more)append('p','rp-muted',L.limit,equipment);
+ const region=append('div','rp-section-cards',undefined,workspace);region.dataset.sectionContent=rigTab;
+ if(!current||!detail){append('p','rp-diagram-state',current?(detailFailed?L.failed:L.loading):labels.unlinked,region).setAttribute('role','status');return;}
+ switch(rigTab){
+ case 'overview': {
+  const overview=append('section','rp-panel',undefined,region);append('h3','',labels.overview,overview);
+  row(text.status,[text.options[detail.rig.current_status]||detail.rig.current_status],overview);row(text.type,[text.options[detail.rig.rig_type]||detail.rig.rig_type],overview);row(text.location,[detail.rig.location],overview);break;
  }
- if(asset){const linked=byAsset.find(a=>a.name===asset);append('p','rp-muted',L.assetOnly,region);append('h3','rp-selected-asset',linked?.asset_name||asset,region);}
- const scope=s=>asset?{...s,rows:s.rows.filter(x=>x.asset===asset)}:s;
- group(region,L.rules,scope(detail.maintenance),(x,g)=>row(x.equipment,[x.interval_hours,x.last_service_date],g));
- group(region,L.moves,scope(detail.movements),(x,g)=>row(x.item,[x.quantity,x.stock_uom],g),L.notStock);
- group(region,text.vehicles,detail.vehicles,(x,g)=>row([x.make,x.model].filter(Boolean).join(' ')||x.name,[],g));
+ case 'maintenance':
+  group(region,L.rules,detail.maintenance,(x,g)=>row(x.equipment,[x.interval_hours,x.last_service_date],g));
+  group(region,L.moves,detail.movements,(x,g)=>row(x.item,[x.quantity,x.stock_uom],g),L.notStock);break;
+ case 'crew':group(region,labels.crew,detail.crew,(x,g)=>row(x.person_name,[x.position,labels.crewStatus[x.status]||x.status],g));break;
+ case 'daily':group(region,labels.daily,detail.daily,(x,g)=>row(x.report_number||x.report_date,[x.report_date,text.options[x.tour]||x.tour,text.reportStatus[x.docstatus]||null],g));break;
+ case 'documents':group(region,labels.documents,detail.documents,(x,g)=>row(x.title,[x.doc_kind,x.revision],g));break;
+ case 'spares':group(region,labels.spares,detail.spares,(x,g)=>row(x.part_name,[x.part_code,x.quantity_source==='linked_item_unverified'?L.linked:x.on_hand],g));break;
+ }
 }
-async function select(id){
- entryFromScene=false;rigTab='overview';activeRequest?.abort(); const control=new AbortController();activeRequest=control;current=id;asset=null;detail=null;
- render();
- try{const v=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&v.rig.name===id){detail=v;render();}}
- catch{if(!control.signal.aborted){const box=body.querySelector('.rp-record');if(box){box.replaceChildren();append('p','rp-note',L.failed,box).setAttribute('role','status');}}}
+let detailFailed=false;
+async function selectSlot(n,id){
+ entryFromScene=false;rigTab='overview';activeRequest?.abort();currentSlot=n;current=id;detail=null;detailFailed=false;
+ const control=new AbortController();activeRequest=control;render();body.querySelector('.rp-rig-title')?.focus();
+ if(!id)return;
+ try{const value=await fetchData('record',{rig:id},control.signal);if(!control.signal.aborted&&value.rig.name===id){detail=value;render();}}
+ catch{if(!control.signal.aborted){detailFailed=true;render();}}
 }
 change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;localize();render();selectBubble(language);};localize();render();
 fetchData('fleet').then(x=>{fleet=x;render();},()=>{error=true;render();});

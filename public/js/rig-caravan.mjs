@@ -12,6 +12,18 @@ function paint(){
 }
 function dismiss(){dialog.close();}
 function result(key){status=key;paint();}
+const scene=ui.querySelector('[data-real-doorway]');
+if(scene){
+ const align=()=>{
+  if(!scene.complete||!scene.naturalWidth)return;
+  const {width,height}=scene.getBoundingClientRect();if(!width||!height)return;
+  const scale=Math.max(width/1280,height/720);
+  ui.style.setProperty('--door-x',`${Math.round(1280*.118*scale)}px`);
+  ui.style.setProperty('--door-y',`${Math.round((height-720*scale)/2+720*.594*scale)}px`);
+ };
+ scene.addEventListener('load',align);scene.addEventListener('error',()=>{scene.hidden=true;ui.style.removeProperty('--door-x');ui.style.removeProperty('--door-y');});
+ new ResizeObserver(align).observe(ui);align();
+}
 paint();switcher.addEventListener('click',()=>{current=current==='ar'?'en':'ar';paint()});
 door.addEventListener('click',()=>{result('');dialog.showModal();form.elements.usr.focus();});
 close.addEventListener('click',dismiss);
@@ -23,7 +35,7 @@ form.addEventListener('submit',async event=>{
  try{
   const response=await fetch('/api/method/login',{method:'POST',body:params,credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
   const payload=await response.json().catch(()=>null);
-  if(payload?.verification||payload?.tmp_id){result('required');return;}
+  if(payload?.verification||payload?.tmp_id||payload?.message==='Password Reset'){result('required');return;}
   if(!response.ok||!payload){result('bad');return;}
   const session=await fetch('/api/method/frappe.auth.get_logged_user',{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{Accept:'application/json'}});
   const user=session.ok?(await session.json()).message:null;
