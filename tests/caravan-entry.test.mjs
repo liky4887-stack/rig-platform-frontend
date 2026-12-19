@@ -16,23 +16,22 @@ test('an empty native fleet stays empty with no sample fallback',async()=>{
 test('the diagram shows exactly twelve slots and does not infer any rig association',async()=>{
  const js=await read('../public/js/animated-rigs.mjs');
  assert.match(js,/for\(let n=1;n<=12;n\+\+\)/);assert.match(js,/fleet\.slots\?\./);
- assert.match(js,/mountDiagramEntries\(workspace,current,lang\)/);
+ assert.match(js,/mountDiagramEntries\(workspace,current,lang,\{label,back:/);
  const entry=await read('../public/js/rig-diagram-entries.mjs');
  assert.equal([...entry.matchAll(/\['[^']+','[^']+','[^']+',[0-3]\]/g)].length,21);
  assert.match(entry,/Daily Report Activity/);assert.match(entry,/Daily Report Crew/);
  assert.match(entry,/X-Frappe-CSRF-Token/);
 });
-test('all rig circles are positioned in both protected real footage crops and no side list is mounted',async()=>{
+test('one protected rig fills the viewport and 21 named points use four functional navigation zones',async()=>{
  const js=await read('../public/js/rig-diagram-entries.mjs');
- for(const name of ['widePoints','tallPoints']){
-  const match=js.match(new RegExp(`const ${name}=(\\[.*?\\]);`));assert(match);
-  const points=JSON.parse(match[1]);assert.equal(points.length,21);
-  const [w,h]=name==='widePoints'?[1280,720]:[576,1024];
-  assert(points.every(([x,y])=>x>0&&x<w&&y>0&&y<h));
-  if(name==='tallPoints')assert(points.every(([,y])=>y>230&&y<790));
- }
- assert.match(js,/source\.srcset=protectedFrames\+'v-last\.webp'/);
- assert.match(js,/image\.src=protectedFrames\+'terminal\.png'/);
- assert.doesNotMatch(js,/rp-function-zone|rig-function-diagram\.svg/);
+ const css=await read('../public/css/rig-fleet-diagram.css');
+ const zones=[...js.matchAll(/\['[^']+','[^']+','[^']+',([0-3])\]/g)].map(x=>Number(x[1]));
+ assert.deepEqual(zones.reduce((a,i)=>(a[i]++,a),[0,0,0,0]),[6,6,5,4]);
+ assert.match(js,/single-rig\.webp/);assert.doesNotMatch(js,/v-last\.webp|terminal\.png|rp-function-zone|rig-function-diagram\.svg/);
+ assert.match(js,/append\(item,'span','rp-scene-caption',name\)/);
+ assert.match(js,/viewer\.showModal\(\)/);assert.match(js,/viewer\.addEventListener\('close',back/);
+ assert.match(css,/\.rp-photo-viewer\[open\]\{position:fixed;inset:0;width:100%;height:100%/);
+ for(const text of ['هوية الحفارة','الوقت والأنشطة','خطة الصيانة','خزانة الوثائق','تقارير النظام'])assert(js.includes(text));
+ assert.doesNotMatch(js,/anchorNames|المحركات|المضخات/);
  const optics=await read('../public/js/rig-vesper-optics.js');assert.match(optics,/rp-vesper-surface/);assert.match(optics,/data-glass-fragment/);
 });

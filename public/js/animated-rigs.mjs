@@ -5,7 +5,7 @@ import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 import {SourceScrollFilm} from './source-scroll-film.mjs?v=3';
 import {mountPostTour} from './rig-post-tour.mjs?v=5';
 import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
-import {mountDiagramEntries} from './rig-diagram-entries.mjs?v=scene-1';
+import {mountDiagramEntries} from './rig-diagram-entries.mjs?v=single-rig-1';
 import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
 
 const root=document.querySelector('#rig-animated');
@@ -418,15 +418,15 @@ function render(){
   }
   return;
  }
- workspace.classList.add('rp-visual-workspace');
- const back=append('button','rp-pill rp-slot-back',labels.back,workspace);back.type='button';back.onclick=()=>{const previous=currentSlot;activeRequest?.abort();currentSlot=current=detail=null;render();body.querySelector(`[data-slot="${previous}"]`)?.focus();};
- append('div','rp-rig-eyebrow',labels.diagram,workspace);const title=append('h3','rp-rig-title',detail?rigName(detail.rig):linkedRig(currentSlot)?rigName(linkedRig(currentSlot)):slotLabel(currentSlot),workspace);
- title.tabIndex=-1;
- mountDiagramEntries(workspace,current,lang);
+ const previous=currentSlot;
+ const label=linkedRig(previous)?rigName(linkedRig(previous)):slotLabel(previous);
+ mountDiagramEntries(workspace,current,lang,{label,back:()=>{
+  activeRequest?.abort();currentSlot=current=detail=null;render();body.querySelector(`[data-slot="${previous}"]`)?.focus({preventScroll:true});
+ }});
 }
 async function selectSlot(n,id){
  entryFromScene=false;rigTab='overview';activeRequest?.abort();currentSlot=n;current=id;detail=null;
- render();body.querySelector('.rp-rig-title')?.focus();
+ render();
 }
 change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;localize();render();selectBubble(language);};localize();render();
 fetchData('fleet').then(x=>{fleet=x;render();},()=>{error=true;render();});

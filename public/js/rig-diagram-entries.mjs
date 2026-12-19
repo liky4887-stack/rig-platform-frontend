@@ -4,13 +4,11 @@ const points=[
  ['Crew Member','طاقم التشغيل','Operations crew',2],['Crew Certificate','شهادات الطاقم','Crew certificates',2],['Controlled Document','خزانة الوثائق','Document library',2],['HSE Incident','السلامة والحوادث','Safety & incidents',2],['Rig Hours Entry','ساعات الأفراد','Crew hours',2],
  ['Automation Report','تقارير النظام','System reports',3],['Copilot Proposal','مقترحات العمل','Work proposals',3],['Code Class','تصنيف النشاط','Activity classification',3],['Rate Tier','شرائح الأجر','Rate tiers',3]
 ];
-// The points follow specific objects in the protected terminal stills. Coordinates
-// refer to the native pixel sizes of those frames, not the containing dialog.
-const widePoints=[[867,130],[880,190],[859,240],[879,292],[874,343],[894,402],[809,445],[932,455],[907,502],[963,529],[747,549],[835,360],[291,455],[255,493],[369,445],[825,505],[390,493],[1090,236],[1091,307],[1093,381],[1140,463]];
-const tallPoints=[[363,291],[364,344],[356,395],[374,445],[365,495],[398,547],[336,576],[375,619],[467,666],[536,616],[424,687],[324,538],[148,545],[118,610],[198,568],[471,568],[216,630],[538,286],[546,356],[538,429],[539,501]];
-const portrait='(max-width: 670px) and (orientation: portrait)';
-const protectedFrames='/api/method/rig_platform.animated_rigs.frame?name=';
-const copy={ar:{zones:['برج الحفارة وغرفة التحكم','منطقة المحركات والمضخات','الكرفان ومرافق الطاقم','مكتب العمليات'],pink:'نقاط الحفارة على المشهد',scene:'المس أي نقطة لفتح وظيفتها. المشهد توضيحي إلى أن نربط الخانة بحفارتها.',close:'إغلاق',unlinked:'هذا الموضع بانتظار اعتماد ربطه بحفارة حقيقية. الحفظ غير متاح.',waiting:'جاري تحميل بيانات النظام…',empty:'لا توجد سجلات لهذا القسم.',guard:'هذا القسم يُدار من خلال سير العمل الخاص به، أو لا يملك حسابك صلاحية قراءة البيانات.',readonly:'عرض فقط. لا يسمح هذا الحساب أو هذا النوع بإنشاء سجل من المخطط.',save:'حفظ سجل جديد',draft:'حفظ مسودة (من دون توقيع)',add:'إضافة صف',remove:'إزالة',saved:'تم الحفظ',fail:'لم يتم الحفظ. تأكد من البيانات والصلاحية ثم أعد المحاولة.',network:'تعذر تحميل هذا القسم. حاول مرة ثانية.'},en:{zones:['Derrick & control cabin','Engines & pumps','Caravan & crew quarters','Operations office'],pink:'Rig points on the scene',scene:'Tap a point to open its function. The scene is illustrative until this slot is linked to a real rig.',close:'Close',unlinked:'This slot still needs an approved real rig link. Saving is not available.',waiting:'Loading ERPNext data…',empty:'No records in this section yet.',guard:'This section is managed by its own workflow, or your account cannot read it.',readonly:'Read only. This type or account cannot create a record here.',save:'Save new record',draft:'Save as draft (no signature)',add:'Add row',remove:'Remove',saved:'Saved',fail:'Not saved. Check the data and your access, then try again.',network:'Could not load this section. Try again.'}};
+// Group native record types by function, not by physical equipment.
+// The one-rig frame is illustrative; positions do not identify equipment.
+const frame='/api/method/rig_platform.animated_rigs.frame?name=single-rig.webp';
+const sceneLabels={ar:{back:'كل الحفارات',example:'مشهد توضيحي',loading:'جاري تحميل المشهد…',areas:['الحفارة والوردية','الصيانة والمخزون','الطاقم والسلامة والوثائق','التقارير والإدارة']},en:{back:'All rigs',example:'Illustrative scene',loading:'Loading scene…',areas:['Rig and shifts','Maintenance and parts','Crew, safety and documents','Reporting and administration']}};
+const copy={ar:{pink:'نقاط الحفارة على المشهد',close:'إغلاق',unlinked:'هذا الموضع بانتظار اعتماد ربطه بحفارة حقيقية. الحفظ غير متاح.',waiting:'جاري تحميل بيانات النظام…',empty:'لا توجد سجلات لهذا القسم.',guard:'هذا القسم يُدار من خلال سير العمل الخاص به، أو لا يملك حسابك صلاحية قراءة البيانات.',readonly:'عرض فقط. لا يسمح هذا الحساب أو هذا النوع بإنشاء سجل من المخطط.',save:'حفظ سجل جديد',draft:'حفظ مسودة (من دون توقيع)',add:'إضافة صف',remove:'إزالة',saved:'تم الحفظ',fail:'لم يتم الحفظ. تأكد من البيانات والصلاحية ثم أعد المحاولة.',network:'تعذر تحميل هذا القسم. حاول مرة ثانية.'},en:{pink:'Rig points on the scene',close:'Close',unlinked:'This slot still needs an approved real rig link. Saving is not available.',waiting:'Loading ERPNext data…',empty:'No records in this section yet.',guard:'This section is managed by its own workflow, or your account cannot read it.',readonly:'Read only. This type or account cannot create a record here.',save:'Save new record',draft:'Save as draft (no signature)',add:'Add row',remove:'Remove',saved:'Saved',fail:'Not saved. Check the data and your access, then try again.',network:'Could not load this section. Try again.'}};
 const fieldsAr={report_date:'تاريخ التقرير',report_number:'رقم التقرير',well_name:'اسم البئر',operator_company:'المشغّل',contractor_company:'المقاول',toolpusher:'مشرف الحفارة',tour:'الوردية',tour_start:'بداية الوردية',tour_end:'نهاية الوردية',hours_contractor_dp:'ساعات المقاول',hours_operator_dp:'ساعات المشغّل',hours_without_dp:'الساعات من دون عمود حفر',hours_standby:'ساعات الانتظار',days_since_lta:'أيام منذ آخر إصابة',activities:'الوقت والأنشطة',crew:'طاقم الوردية',start_time:'وقت البداية',end_time:'وقت النهاية',operation_code:'رمز التشغيل',remarks:'ملاحظات',crew_position:'الوظيفة',employee_number:'رقم الموظف',crew_name:'اسم فرد الطاقم',hours:'الساعات',injured_initially:'مصاب في البداية',injured_this_tour:'أصيب في هذه الوردية',title:'العنوان',doc_kind:'نوع الوثيقة',revision:'الإصدار',valid_until:'صالحة إلى',person_name:'الاسم',certificate_kind:'نوع الشهادة',expiry_date:'تاريخ الانتهاء',position:'الوظيفة',status:'الحالة',incident_date:'تاريخ الحادث',incident_kind:'نوع الحادث',lost_days:'الأيام المفقودة',description:'الوصف',equipment:'المعدة',interval_hours:'الفترة بالساعات',last_service_date:'آخر صيانة',repair_date:'تاريخ الإصلاح',downtime_hours:'ساعات التوقف',repair_note:'تفاصيل الإصلاح',part_code:'رمز القطعة',part_name:'اسم القطعة'};
 const append=(parent,tag,className,text)=>{const e=document.createElement(tag);if(className)e.className=className;if(text)e.textContent=text;parent.append(e);return e;};
 function sourceMessage(data){
@@ -79,22 +77,25 @@ async function openDiagramPanel(container, rig, point, language, trigger){
   });
  }catch{if(!controller.signal.aborted)status.textContent=words.network;}
 }
-export function mountDiagramEntries(container,rig,language){
- const words=copy[language]||copy.ar;
- const viewer=append(container,'section','rp-photo-viewer');viewer.setAttribute('aria-label',words.pink);
- const legend=append(viewer,'p','rp-photo-legend',words.scene);
+export function mountDiagramEntries(container,rig,language,{back,label}){
+ const words=copy[language]||copy.ar, scene=sceneLabels[language]||sceneLabels.ar, ar=language==='ar';
+ const viewer=append(container,'dialog','rp-photo-viewer');viewer.setAttribute('aria-label',label||words.pink);
  const diagram=append(viewer,'div','rp-photo-points');
- const picture=append(diagram,'picture','rp-photo-frame');const source=append(picture,'source');source.media=portrait;source.srcset=protectedFrames+'v-last.webp';
- const image=append(picture,'img','');image.src=protectedFrames+'terminal.png';image.alt='';image.decoding='async';
- image.addEventListener('load',()=>diagram.classList.add('rp-photo-loaded'));
- image.addEventListener('error',()=>{legend.textContent=words.network;diagram.classList.remove('rp-photo-loaded');});
- for(const [i,point] of points.entries()){
-  const item=append(diagram,'button','rp-scene-point');item.type='button';item.dataset.point=point[0];item.setAttribute('aria-haspopup','dialog');
-  const name=point[language==='ar'?1:2];item.setAttribute('aria-label',name);
-  item.style.setProperty('--wide-x',(widePoints[i][0]/1280*100).toFixed(3)+'%');item.style.setProperty('--wide-y',(widePoints[i][1]/720*100).toFixed(3)+'%');
-  item.style.setProperty('--tall-x',(tallPoints[i][0]/576*100).toFixed(3)+'%');item.style.setProperty('--tall-y',((tallPoints[i][1]-230)/560*100).toFixed(3)+'%');
-  const dot=append(item,'span','rp-scene-marker',String(i+1));dot.setAttribute('aria-hidden','true');
-  append(item,'span','rp-scene-caption',name);item.onclick=()=>void openDiagramPanel(container,rig,point,language,item);
+ const image=append(diagram,'img','rp-photo-frame');image.alt='';image.decoding='async';image.fetchPriority='high';
+ const navigation=append(viewer,'button','rp-scene-back','‹');navigation.type='button';navigation.setAttribute('aria-label',scene.back);navigation.title=scene.back;
+ navigation.onclick=()=>viewer.close();viewer.addEventListener('close',back,{once:true});
+ append(viewer,'small','rp-scene-note',scene.example);
+ const status=append(viewer,'p','rp-scene-status',scene.loading);status.setAttribute('role','status');
+ image.addEventListener('load',()=>{diagram.classList.add('rp-photo-loaded');status.hidden=true;});
+ image.addEventListener('error',()=>{status.hidden=false;status.textContent=words.network;diagram.classList.remove('rp-photo-loaded');});
+ for(const [i,area] of scene.areas.entries()){
+  const zone=append(diagram,'div','rp-scene-zone');zone.dataset.zone=String(i);zone.setAttribute('role','group');zone.setAttribute('aria-label',area);
+  for(const point of points.filter(p=>p[3]===i)){
+   const item=append(zone,'button','rp-scene-point');item.type='button';item.dataset.point=point[0];item.setAttribute('aria-haspopup','dialog');
+   const name=point[ar?1:2];
+   append(item,'span','rp-scene-marker').setAttribute('aria-hidden','true');
+   append(item,'span','rp-scene-caption',name);item.onclick=()=>void openDiagramPanel(viewer,rig,point,language,item);
+  }
  }
- return viewer;
+ image.src=frame;viewer.showModal();navigation.focus({preventScroll:true});return viewer;
 }
