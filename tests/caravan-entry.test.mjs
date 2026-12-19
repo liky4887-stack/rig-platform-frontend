@@ -29,6 +29,7 @@ test('all rig circles are positioned in both protected real footage crops and no
   const points=JSON.parse(match[1]);assert.equal(points.length,21);
   const [w,h]=name==='widePoints'?[1280,720]:[576,1024];
   assert(points.every(([x,y])=>x>0&&x<w&&y>0&&y<h));
+  if(name==='tallPoints')assert(points.every(([,y])=>y>230&&y<790));
  }
  assert.match(js,/source\.srcset=protectedFrames\+'v-last\.webp'/);
  assert.match(js,/image\.src=protectedFrames\+'terminal\.png'/);
