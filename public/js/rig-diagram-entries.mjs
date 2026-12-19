@@ -59,13 +59,18 @@ function controls(container,defs,words,language){
  }
  return {value:()=>Object.fromEntries(Object.entries(readers).map(([key,read])=>[key,read()]))};
 }
-async function openDiagramPanel(container, rig, point, language, trigger){
+async function openDiagramPanel(container, rig, point, language, trigger, renderPanel){
  const words=copy[language], id=point[0], name=point[language==='ar'?1:2];
  const dialog=append(container,'dialog','rp-entry-panel rp-vesper-record');const shell=append(dialog,'section','rp-entry-shell rp-vesper-surface');const title=append(shell,'h3','',name);title.id=`rig-panel-title-${++elementIds.v}`;dialog.setAttribute('aria-labelledby',title.id);
  const close=append(shell,'button','rp-pill rp-entry-close',words.close);close.type='button';close.onclick=()=>dialog.close();
  const content=append(shell,'div','rp-entry-content');const status=append(content,'p','rp-diagram-state',rig?words.waiting:words.unlinked);status.setAttribute('role','status');
  const controller=new AbortController();dialog.addEventListener('close',()=>{controller.abort();dialog.remove();trigger.focus({preventScroll:true});},{once:true});dialog.showModal();
  if(!rig)return;
+ if(renderPanel){
+  try{await renderPanel(content,id,controller.signal);if(status.isConnected)status.remove();}
+  catch{if(!controller.signal.aborted)status.textContent=words.network;}
+  return;
+ }
  const base='/api/method/rig_platform.diagram_entries.', headers={Accept:'application/json'};
  const target=base+'panel?'+new URLSearchParams({rig,point:id});
  try{
@@ -92,7 +97,7 @@ async function openDiagramPanel(container, rig, point, language, trigger){
   });
  }catch{if(!controller.signal.aborted)status.textContent=words.network;}
 }
-export function mountDiagramEntries(container,rig,language,{back,label}){
+export function mountDiagramEntries(container,rig,language,{back,label,allowedPoints,renderPanel,frameURL}){
  const words=copy[language]||copy.ar, scene=sceneLabels[language]||sceneLabels.ar, ar=language==='ar';
  const viewer=append(container,'dialog','rp-photo-viewer');viewer.setAttribute('aria-label',label||words.pink);
  const viewport=append(viewer,'div','rp-photo-pan');viewport.tabIndex=0;viewport.setAttribute('aria-label',words.pink);viewport.dir='ltr';
@@ -125,12 +130,12 @@ export function mountDiagramEntries(container,rig,language,{back,label}){
    for(const [key,val] of Object.entries({x1:x,y1:y,x2:lx,y2:ly}))line.setAttribute(key,val);
    for(const [key,val] of Object.entries({x:x/w,y:y/h,lx:lx/w,ly:ly/h}))item.style.setProperty(`--${key}`,`${val*100}%`);
   }
-  image.src=mediaBase+variant.file;
+  image.src=(frameURL||mediaBase)+variant.file;
  }
  for(const [i,area] of scene.areas.entries()){
   const zone=append(diagram,'div','rp-scene-zone');zone.dataset.zone=String(i);zone.setAttribute('role','group');zone.setAttribute('aria-label',area);
   for(const [idx,point] of points.entries()){
-   if(point[3]!==i)continue;
+   if(point[3]!==i||(allowedPoints&&!allowedPoints.includes(point[0])))continue;
    const line=document.createElementNS(svgNS,'line');line.dataset.zone=String(i);
    leaders.append(line);
    const item=append(zone,'button','rp-scene-point');item.type='button';item.dataset.point=point[0];item.setAttribute('aria-haspopup','dialog');
@@ -138,7 +143,7 @@ export function mountDiagramEntries(container,rig,language,{back,label}){
    records.push({idx,line,item});
    append(item,'span','rp-scene-marker').setAttribute('aria-hidden','true');
    const caption=append(item,'span','rp-scene-caption',name);
-   item.onclick=()=>void openDiagramPanel(viewer,rig,point,language,item);
+   item.onclick=()=>void openDiagramPanel(viewer,rig,point,language,item,renderPanel);
    item.addEventListener('focus',()=>{if(item.matches(':focus-visible'))caption.scrollIntoView({block:'nearest',inline:'nearest'});});
   }
  }
