@@ -6,5 +6,6 @@
 .arrival[data-entry-motion=active] .arrival-door{left:max(5rem,8vw);top:auto;bottom:clamp(2rem,8vh,5rem);height:2.8rem;min-width:7.8rem;transform:translateX(-50%);border:1px solid #f5cb8f9e;background:#2e251ee8;border-radius:5rem}
 .arrival[data-entry-motion=active] .arrival-door .door-ring{display:none}
 .arrival[data-entry-motion=active] .arrival-door .door-caption{position:static;transform:none;border:0;background:none;padding:.6rem .8rem}
-.arrival-film-toggle:not([hidden]){position:absolute;right:clamp(1rem,3vw,3rem);bottom:clamp(2rem,8vh,5rem);min-height:44px;padding:.5rem .82rem;border:1px solid #f5cb8f9e;border-radius:5rem;background:#2e251ee8;color:#ffeed8;cursor:pointer;font-size:.76rem}
-@media(prefers-reduced-motion:no-preference){.arrival-title{animation:rp-entry-rise .58s cubic-bezier(.2,.7,.25,1) both}@keyframes rp-entry-rise{from{opacity:.24;transform:translateY(72px)}to{opacity:1;transform:translateY(0)}}}
+.arrival-film-toggle{position:absolute;right:clamp(1rem,3vw,3rem);bottom:clamp(2rem,8vh,5rem);min-height:44px;padding:.5rem .82rem;border:1px solid #f5cb8f9e;border-radius:5rem;background:#2e251ee8;color:#ffeed8;font-size:.76rem;margin:0;display:grid;place-items:center;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){.arrival-scroll{height:600svh}.arrival-scroll .arrival{position:sticky;top:0;height:100svh}}
+@media(prefers-reduced-motion:reduce){.arrival-film-toggle{display:none}}

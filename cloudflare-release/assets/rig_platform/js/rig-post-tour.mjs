@@ -1,3 +1,4 @@
+import {pageTurn,paperFaces} from "./rig-page-turn.mjs";
 const storyCopy={
  ar:{label:'ما بعد الجولة',open:'افتح سجلات الحفارات',chapters:[
   ['من الجولة إلى السجلات','كل حفارة لها ملف','الجولة تعرض أجزاء الحفارة بصرياً. أما السجلات فتُعرض في ملف الحفارة المسجّلة، بحسب صلاحيات حسابك.',['جولة ميدانية','ملفات الحفارات']],
@@ -29,33 +30,48 @@ export function mountPostTour(parent,before,onRecords){
   return {section,shell,title,body,cta};
  });
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
- let raf=0,measureRaf=0,height=0,geometry=[],visible=null,animation;
- function update(){
-  raf=0;if(motion.matches||!geometry.length||!height)return;
-  const y=window.scrollY;
-  // Activate a chapter as it enters the viewport; animate its own content
-  // upward without moving the background or changing the scroll position.
-  const nearest=geometry.findLast(point=>y+height*.28>=point.y);
-  if(nearest&&visible!==nearest.shell){
-   visible?.removeAttribute('data-story-visible');animation?.cancel();
-   visible=nearest.shell;visible.setAttribute('data-story-visible','');
-   main.dataset.storyStep=String(nearest.step);
-   const rise=Math.round(Math.min(136,Math.max(58,height*.16)));
-   animation=visible.animate([{transform:`translateY(${rise}px)`,opacity:.24},{transform:'translateY(0)',opacity:1}],{duration:580,easing:'cubic-bezier(.2,.7,.25,1)'});
-  }else if(!nearest&&visible){
-   visible.removeAttribute('data-story-visible');animation?.cancel();visible=null;delete main.dataset.storyStep;
-  }
-  main.setAttribute('data-story-ready','');
+ let raf=0,measureRaf=0,height=0,starts=[],previous,visible=new Set();
+ function clearShell(shell){
+  for(const key of ['--rp-paper-rise','--rp-paper-angle','--rp-paper-opacity','--rp-paper-fold','--rp-paper-edge-pos','--rp-paper-fold-dir'])shell.style.removeProperty(key);
+  delete shell.dataset.paperFace;delete shell.dataset.paperEdge;
  }
- function queue(){if(!raf&&geometry.length)raf=requestAnimationFrame(update);}
+ function face(shell, values, side){
+  const put=(k,v)=>shell.style.setProperty(`--rp-paper-${k}`,v);
+  put('rise',`${values.rise.toFixed(2)}px`);put('angle',`${values.angle.toFixed(2)}deg`);
+  put('opacity',values.alpha.toFixed(4));put('fold',values.fold.toFixed(4));
+  put('edge-pos',values.edge==='right'?'100%':'0%');put('fold-dir',values.edge==='right'?'to left':'to right');
+  shell.dataset.paperFace=side;shell.dataset.paperEdge=values.edge;
+ }
+ function update(){
+  raf=0;if(motion.matches||!starts.length||!height)return;
+  const y=window.scrollY;const state=pageTurn(y,height,starts,previous);previous={...state,y};
+  const show=new Set(state.active<0?[]:[state.active]);
+  if(state.turn){show.add(state.turn.to);if(state.turn.to>0)show.add(state.turn.to-1);}
+  for(const index of visible)if(!show.has(index)){
+   const shell=parts[index].shell;shell.removeAttribute('data-story-visible');clearShell(shell);
+  }
+  for(const index of show)if(!visible.has(index))parts[index].shell.setAttribute('data-story-visible','');
+  visible=show;
+  if(state.turn){
+   const {to,edge,progress}=state.turn;const faces=paperFaces(state.turn,height);
+   face(parts[to].shell,faces.in,'incoming');if(to>0)face(parts[to-1].shell,faces.out,'outgoing');
+   main.dataset.turnEdge=edge;main.dataset.turnProgress=progress.toFixed(4);
+  }else{
+   if(state.active>=0)clearShell(parts[state.active].shell);
+   delete main.dataset.turnEdge;delete main.dataset.turnProgress;
+  }
+  if(state.active>=0)main.dataset.storyStep=String(state.active+1);else delete main.dataset.storyStep;
+  if(!main.hasAttribute('data-story-ready'))main.setAttribute('data-story-ready','');
+ }
+ function queue(){if(!raf&&starts.length)raf=requestAnimationFrame(update);}
  function measure(){
-  measureRaf=0;if(motion.matches){geometry=[];animation?.cancel();visible?.removeAttribute('data-story-visible');visible=null;main.removeAttribute('data-story-ready');delete main.dataset.storyStep;return;}
+  measureRaf=0;if(motion.matches){starts=[];previous=undefined;visible.clear();for(const {shell} of parts){clearShell(shell);shell.removeAttribute('data-story-visible');}main.removeAttribute('data-story-ready');delete main.dataset.storyStep;delete main.dataset.turnEdge;delete main.dataset.turnProgress;return;}
   const y=window.scrollY,base=main.getBoundingClientRect().top+y;
   height=document.documentElement.clientHeight||innerHeight;
   // Sticky elements' live rectangles are clamped after pinning. The normal-flow
   // positions are the sum of scene heights, since the scenes abut without gaps.
   let offset=base;
-  geometry=parts.map(({section,shell},i)=>{const point={y:offset,shell,step:i+1};offset+=section.offsetHeight;return point;});
+  starts=parts.map(({section})=>{const start=offset;offset+=section.offsetHeight;return start;});
   queue();
  }
  function queueMeasure(){if(!measureRaf)measureRaf=requestAnimationFrame(measure);}
