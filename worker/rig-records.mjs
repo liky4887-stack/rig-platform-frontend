@@ -101,11 +101,17 @@ async function proxyFetch(request) {
 const gateRoot = "/rig-gate";
 const gateCookie = "__Host-rig_gate";
 const gateTtl = 30 * 24 * 60 * 60;
+function normSecret(v, prefix) {
+  if (typeof v !== "string") return "";
+  let s = v.trim();
+  if (prefix && s.toLowerCase().startsWith(prefix.toLowerCase())) s = s.slice(prefix.length).trim();
+  return s;
+}
 function gateConfigured(env) {
-  return typeof env.RIG_GATE_CODE === "string" && env.RIG_GATE_CODE.length >= 4 && env.RIG_GATE_CODE.length <= 128
-    && typeof env.RIG_GATE_KEY === "string" && /^[a-f0-9]{64}$/i.test(env.RIG_GATE_KEY)
-    && typeof env.RIG_ERP_API_KEY === "string" && env.RIG_ERP_API_KEY.length > 0
-    && typeof env.RIG_ERP_API_SECRET === "string" && env.RIG_ERP_API_SECRET.length > 0;
+  return typeof normSecret(env.RIG_GATE_CODE, "CODE=") === "string" && normSecret(env.RIG_GATE_CODE, "CODE=").length >= 4 && normSecret(env.RIG_GATE_CODE, "CODE=").length <= 128
+    && typeof normSecret(env.RIG_GATE_KEY, "GATE_KEY=") === "string" && /^[a-f0-9]{64}$/i.test(normSecret(env.RIG_GATE_KEY, "GATE_KEY="))
+    && typeof normSecret(env.RIG_ERP_API_KEY, "API_KEY=") === "string" && normSecret(env.RIG_ERP_API_KEY, "API_KEY=").length > 0
+    && typeof normSecret(env.RIG_ERP_API_SECRET, "API_SECRET=") === "string" && normSecret(env.RIG_ERP_API_SECRET, "API_SECRET=").length > 0;
 }
 function gateMessage(...values) {
   return encoder.encode(JSON.stringify(["rig-gate-v1", ...values]));
@@ -126,8 +132,8 @@ async function gateAuthenticated(request, env) {
   const [, expiry, nonce, sig] = m;
   const now = Math.floor(Date.now() / 1000);
   if (+expiry <= now || +expiry > now + gateTtl) return false;
-  const key = await gateKeyOf(env.RIG_GATE_KEY);
-  return await crypto.subtle.verify("HMAC", key, unhex(sig), gateMessage("session", env.RIG_GATE_CODE, expiry, nonce));
+  const key = await gateKeyOf(normSecret(env.RIG_GATE_KEY, "GATE_KEY="));
+  return await crypto.subtle.verify("HMAC", key, unhex(sig), gateMessage("session", normSecret(env.RIG_GATE_CODE, "CODE="), expiry, nonce));
 }
 async function gate(request, env) {
   const path = new URL(request.url).pathname;
@@ -141,11 +147,11 @@ async function gate(request, env) {
   if (path === gateRoot + "/login" && request.method === "POST") {
     const body = await input(request);
     const candidate = body && typeof body.code === "string" && body.code.length <= 128 ? body.code : "";
-    if (candidate !== env.RIG_GATE_CODE) return reply({ error: "incorrect_code" }, 401);
-    const key = await gateKeyOf(env.RIG_GATE_KEY);
+    if (candidate !== normSecret(env.RIG_GATE_CODE, "CODE=")) return reply({ error: "incorrect_code" }, 401);
+    const key = await gateKeyOf(normSecret(env.RIG_GATE_KEY, "GATE_KEY="));
     const expiry = String(now + gateTtl);
     const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
-    const signature = hex(await gateMac(key, gateMessage("session", env.RIG_GATE_CODE, expiry, nonce)));
+    const signature = hex(await gateMac(key, gateMessage("session", normSecret(env.RIG_GATE_CODE, "CODE="), expiry, nonce)));
     return reply({ ok: true, expiresAt: +expiry }, 200, {
       "Set-Cookie": gateCookie + "=" + expiry + "." + nonce + "." + signature + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + gateTtl
     });
@@ -163,6 +169,26 @@ export default { async fetch(request, env) {
   if (path === root || path.startsWith(root + "/")) {
     try { return await records(request, env); } catch { return reply({ error: "records_unavailable" }, 503); }
   }
+  if (path === gateRoot + "/debug" && request.method === "GET") {
+    const rawCode = env["RIG_GATE_CODE"];
+    const rawKey = env["RIG_GATE_KEY"];
+    const rawApiKey = env["RIG_ERP_API_KEY"];
+    const rawApiSecret = env["RIG_ERP_API_SECRET"];
+    const len = (v) => typeof v === "string" ? v.length : -1;
+    const normCode = normSecret(rawCode, "CODE=");
+    const normKey = normSecret(rawKey, "GATE_KEY=");
+    return reply({
+      raw: { codeLen: len(rawCode), keyLen: len(rawKey), apiKeyLen: len(rawApiKey), apiSecretLen: len(rawApiSecret) },
+      norm: { codeLen: normCode.length, keyLen: normKey.length },
+      valid: {
+        code: normCode.length >= 4 && normCode.length <= 128,
+        key: /^[a-f0-9]{64}$/i.test(normKey),
+        apiKey: normSecret(rawApiKey, "API_KEY=").length > 0,
+        apiSecret: normSecret(rawApiSecret, "API_SECRET=").length > 0
+      },
+      configured: gateConfigured(env)
+    });
+  }
   if (path === gateRoot || path.startsWith(gateRoot + "/")) {
     try { return await gate(request, env); } catch (e) { return reply({ error: "gate_unavailable" }, 503); }
   }
@@ -170,7 +196,7 @@ export default { async fetch(request, env) {
     if (!gateConfigured(env)) return reply({ error: "proxy_unavailable" }, 503);
     if (!(await gateAuthenticated(request, env))) return reply({ error: "login_required" }, 401);
     const h = new Headers(request.headers);
-    h.set("authorization", "token " + env.RIG_ERP_API_KEY + ":" + env.RIG_ERP_API_SECRET);
+    h.set("authorization", "token " + normSecret(env.RIG_ERP_API_KEY, "API_KEY=") + ":" + normSecret(env.RIG_ERP_API_SECRET, "API_SECRET="));
     h.delete("cookie");
     const req2 = new Request(request, { headers: h });
     try { return await proxyFetch(req2); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
