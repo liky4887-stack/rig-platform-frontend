@@ -27,7 +27,16 @@
  .rp-story-shell[data-paper-face]::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:var(--rp-paper-fold,0);background:linear-gradient(var(--rp-paper-fold-dir,to left),var(--rig-coffee-a35),transparent 18%,transparent 82%,var(--rig-glint-a50));}
  .rp-story-shell[data-paper-face=outgoing]:not(:focus-within){pointer-events:none}
 }
+/* Keep the lightweight panel geometry warm, but the hidden panel out of
+   focus, hit testing, and paint. Do not move or clip the costly glass layer. */
+#rig-animated .rp-point-panel[hidden]{display:block;visibility:hidden;pointer-events:none}
+#rig-animated :is(.rp-rig-point,.rp-point-close,.rp-point-switch){touch-action:manipulation}
+#rig-animated .rp-point-close{z-index:1}
+#rig-animated .rp-point-panel .rp-point-switch[aria-pressed=true]{animation:none}
+/* The face already has its own tint. Do not resample and blur the entire
+   underlying scene when showing it, just paint the stationary glass. */
+#rig-animated .rp-point-panel>.rp-vesper-diffuser{backdrop-filter:none}
 @media(prefers-reduced-motion:no-preference){
- #rig-animated .rp-point-panel:not([hidden]){animation:rp-tour-point-reveal 420ms cubic-bezier(.22,1,.36,1) both}
+ #rig-animated .rp-rig-point[aria-expanded=true]::before{animation:rp-tour-point-settle 145ms ease-out both}
 }
-@keyframes rp-tour-point-reveal{from{opacity:0;transform:translateY(20px) scale(.9);clip-path:inset(32% 20% 20% round 25px)}to{opacity:1;transform:none;clip-path:inset(0 round 0px)}}
+@keyframes rp-tour-point-settle{from{scale:1.13}to{scale:1}}

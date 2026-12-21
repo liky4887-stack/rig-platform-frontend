@@ -118,3 +118,17 @@ test('retired landing cannot unlock before the whole seek-optimized film is veri
     }
   }
 });
+
+test('tour hotspots reveal the full stationary glass without a clip animation or scene blur', () => {
+  const css=read('assets/rig_platform/css/rig-post-tour.css').toString();
+  const html=read('index.html').toString();
+  assert.match(css,/\.rp-point-panel\[hidden\]\{display:block;visibility:hidden;pointer-events:none/);
+  assert.match(css,/prefers-reduced-motion:no-preference\)\{\s*#rig-animated \.rp-rig-point\[aria-expanded=true\]::before/);
+  const settle=css.slice(css.indexOf('@keyframes rp-tour-point-settle'));
+  assert.match(settle,/from\{scale:1\.13\}to\{scale:1\}/);
+  assert.doesNotMatch(settle,/opacity|clip-path|filter/);
+  assert.doesNotMatch(css,/rp-tour-point-reveal/);
+  assert.match(css,/\.rp-point-panel>\.rp-vesper-diffuser\{backdrop-filter:none/);
+  assert.match(css,/\.rp-point-close\{z-index:1/);
+  for(const mode of ['','-dark'])assert(html.includes(`href="/assets/rig_platform/images/rig-vesper-reflections${mode}.svg?v=warm-1"`));
+});
