@@ -2,7 +2,7 @@
 const PREFIX='rig-preview-media-';
 const CACHE=`${PREFIX}v1`;
 const pending=new Map();
-const allow=/^\/media\/(?:landing-(?:wide|portrait)-v1\.mp4|sp(?:0\d|1[0-6])\.pack|sw(?:[01]\d|2[01])\.pack)$/;
+const allow=/^\/media\/(?:landing-(?:wide|portrait)-v[12]\.mp4|sp(?:0\d|1[0-6])\.pack|sw(?:[01]\d|2[01])\.pack)$/;
 self.addEventListener('install', event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event=>event.waitUntil((async()=>{
  try{for(const key of await caches.keys())if(key.startsWith(PREFIX)&&key!==CACHE)await caches.delete(key);}catch{}
