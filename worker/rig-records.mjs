@@ -65,8 +65,46 @@ export async function records(request,env){
  const signature=hex(await mac(key,message('session',password,expiry,nonce)));
  return reply({slots,expiresAt:+expiry},200,{'Set-Cookie':cookie(`${expiry}.${nonce}.${signature}`,ttl)});
 }
-export default {async fetch(request,env){
- const path=new URL(request.url).pathname;
- if(path!==root&&!path.startsWith(`${root}/`))return env.ASSETS.fetch(request);
- try{return await records(request,env);}catch{return reply({error:'records_unavailable'},503);}
+const BACKEND = "https://erpnext-mig-qqc.jh.frappe.cloud";
+function proxyPath(p) {
+  if (p === root || p.startsWith(root + "/")) return false;
+  if (p.startsWith("/api/")) return true;
+  if (p.startsWith("/files/")) return true;
+  if (p.startsWith("/private/files/")) return true;
+  return false;
+}
+async function proxyFetch(request) {
+  const u = new URL(request.url);
+  const target = new URL(u.pathname + u.search, BACKEND);
+  const h = new Headers(request.headers);
+  h.set("host", new URL(BACKEND).host);
+  h.delete("content-length");
+  if (h.has("origin")) h.set("origin", BACKEND);
+  const ref = h.get("referer");
+  if (ref && ref.startsWith(u.origin)) h.set("referer", BACKEND + ref.slice(u.origin.length));
+  let body = null;
+  if (!["GET","HEAD"].includes(request.method)) {
+    const ab = await request.arrayBuffer();
+    if (ab.byteLength > 0) body = ab;
+  }
+  const resp = await fetch(target, { method: request.method, headers: h, body, redirect: "manual" });
+  const out = new Headers(resp.headers);
+  const cookies = out.getSetCookie ? out.getSetCookie() : (out.get("set-cookie") ? [out.get("set-cookie")] : []);
+  if (cookies.length) {
+    out.delete("set-cookie");
+    for (const c of cookies) out.append("set-cookie", c.replace(/;\s*Domain=[^;]+/gi, ""));
+  }
+  const loc = out.get("location");
+  if (loc && loc.startsWith(BACKEND)) out.set("location", loc.slice(BACKEND.length) || "/");
+  return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: out });
+}
+export default { async fetch(request, env) {
+  const path = new URL(request.url).pathname;
+  if (path === root || path.startsWith(root + "/")) {
+    try { return await records(request, env); } catch { return reply({ error: "records_unavailable" }, 503); }
+  }
+  if (proxyPath(path)) {
+    try { return await proxyFetch(request); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
+  }
+  return env.ASSETS.fetch(request);
 }};
