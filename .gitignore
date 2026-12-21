@@ -9,3 +9,6 @@ screenshots/
 .env
 .env.*
 preview-only-rigs.json
+
+# Only the approved deployable frame packs belong in the static Worker payload.
+!/cloudflare-release/media/*.pack

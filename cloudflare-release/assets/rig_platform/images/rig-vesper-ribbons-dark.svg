@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1050" preserveAspectRatio="none" fill="none">
+ <defs>
+  <linearGradient id="thread" x1="0" y1="0" x2="1" y2=".9"><stop stop-color="#947154" stop-opacity=".18"/><stop offset=".44" stop-color="#5c3e29" stop-opacity=".14"/><stop offset=".78" stop-color="#947154" stop-opacity=".45"/><stop offset="1" stop-color="#ad876a" stop-opacity=".10"/></linearGradient>
+  <linearGradient id="glint" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ad876a" stop-opacity=".07"/><stop offset=".29" stop-color="#ad876a" stop-opacity=".60"/><stop offset=".58" stop-color="#5c3e29" stop-opacity=".08"/><stop offset=".92" stop-color="#ad876a" stop-opacity=".67"/><stop offset="1" stop-color="#947154" stop-opacity=".07"/></linearGradient>
+  <filter id="soft" x="-.2" y="-.25" width="1.4" height="1.5"><feGaussianBlur stdDeviation="7"/></filter>
+ </defs>
+ <path d="M-77 177C110 181 234 83 447 72C616 63 694 0 747-88L964-55C855 45 741 132 529 150C257 172 139 179-75 211Z" fill="url(#thread)"/>
+ <path d="M-26 165C132 200 235 79 472 83C679 90 781 24 850-63M266 139C481 146 624 131 746 51C803 13 841-22 883-76" stroke="url(#glint)" stroke-width="3"/>
+ <path d="M-78 507C69 535 137 584 245 671C451 837 656 901 992 905L981 975C601 938 340 873 127 700C31 622-30 602-83 603Z" fill="url(#thread)"/>
+ <path d="M-49 530C111 563 150 636 295 733C499 870 714 903 965 912M-53 552C106 584 129 650 287 750C499 883 662 924 965 938" stroke="url(#glint)" stroke-width="3"/>
+ <path d="M-92 850C126 922 260 1072 450 1023C623 979 756 913 1004 982L998 1095H-87Z" fill="url(#thread)"/>
+ <path d="M-44 881C126 922 270 1071 474 1031C640 998 749 925 930 966M-58 899C131 956 261 1101 473 1045C647 999 759 950 946 980" stroke="url(#glint)" stroke-width="4"/>
+ <path d="M-46 548C186 587 155 683 399 789M458 98C664 106 751 32 850-58M624 1011C735 965 785 970 950 979" stroke="url(#glint)" stroke-width="13" filter="url(#soft)" opacity=".52"/>
+</svg>

@@ -1,0 +1,25 @@
+/* Keep the full-bleed still and its gradients on the stationary scene.
+   Only the editorial content is on the rotating layer. */
+.rp-story{position:relative;isolation:isolate;overflow-x:clip;background:var(--rig-card)}
+/* The single scenic layer stays put through all five chapter folds. */
+.rp-story-scenery{position:absolute;inset:0;z-index:0;pointer-events:none}
+.rp-story-still{position:sticky;top:0;height:100svh;height:100dvh;background:linear-gradient(0deg,var(--rig-card) 4%,var(--rig-card-a93) 18%,var(--rig-card-a73) 49%,var(--rig-card-a28) 76%,var(--rig-card-a66)),linear-gradient(152deg,var(--rig-sand-a27),var(--rig-card-a20)),var(--rp-story-image,none) 50% 57%/cover no-repeat,var(--rig-muted)}
+.rp-story-scene{min-height:100svh;min-height:100dvh;position:relative;z-index:var(--rp-story-layer,1)}
+.rp-story-shell{position:relative;min-height:inherit;display:grid;grid-template-rows:auto 1fr auto;gap:clamp(24px,5svh,55px);padding:clamp(25px,5.2vw,74px) clamp(25px,9vw,136px);transform-origin:bottom left}
+.rp-story-top{display:flex;align-items:center;justify-content:flex-start;gap:15px;padding-block-end:12px;border-block-end:1px solid var(--rig-border-a72)}
+.rp-story-count{font-size:clamp(12px,2vw,15px);font-weight:550;color:var(--rig-ink);font-variant-numeric:tabular-nums;letter-spacing:.12em}
+.rp-story-words{align-self:center;margin-block-start:clamp(110px,31svh,380px);max-width:800px;min-width:0}
+.rp-story-title{margin:0;color:var(--rig-gold);font-weight:740;font-size:clamp(34px,7.7vw,100px);line-height:1.11;text-wrap:balance;letter-spacing:-.026em;text-shadow:0 3px 24px var(--rig-glint-a35)}
+.rp-story-copy{margin:clamp(16px,3.5vw,30px) 0 0;max-width:52ch;color:var(--rig-ink);font-weight:400;font-size:clamp(16px,2.6vw,23px);line-height:1.78;text-wrap:pretty;text-shadow:0 2px 15px var(--rig-glint-a35)}
+.rp-story-cta{display:inline-flex;align-items:center;min-height:44px;margin-block-start:clamp(16px,3.5vw,32px);padding:7px 16px;border:1px solid var(--rig-border-a72);border-radius:4px;color:var(--rig-ink);background:var(--rig-glint);font-weight:650;text-decoration:none}
+.rp-story-cta:hover{background:var(--rig-glint)}.rp-story-cta:focus-visible{outline:2px solid var(--rig-focus);outline-offset:4px}
+.rp-story-index{display:flex;gap:10px;align-items:center;justify-content:flex-start;min-height:15px}.rp-story-index span{width:6px;height:6px;border-radius:50%;background:var(--rig-glint-a50)}.rp-story-index .rp-story-current{width:9px;height:9px;background:var(--rig-glint)}
+@media(prefers-reduced-motion:no-preference) and (min-height:559px){.rp-story-scene:not(:last-child){position:sticky;top:0}.rp-story-incoming .rp-story-shell{will-change:transform;transform:rotate(var(--rp-story-turn,30deg))}}
+@media(max-height:558px){.rp-story-shell{padding-block:20px;gap:14px}.rp-story-words{margin-block-start:25px}.rp-story-title{font-size:clamp(27px,5vw,56px)}}
+@media(forced-colors:active){.rp-story-scenery{display:none}.rp-story-cta{border:1px solid CanvasText}}
+.rp-story-index span{background:var(--rig-muted-ink);opacity:.73}
+.rp-story-index .rp-story-current{background:var(--rig-ink);opacity:1}
+
+@media(prefers-reduced-motion:no-preference) and (min-height:559px){
+ .rp-story[data-story-ready] .rp-story-shell:not([data-story-visible]):not(:focus-within){opacity:0;pointer-events:none}
+}

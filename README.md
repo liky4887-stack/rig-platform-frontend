@@ -1,6 +1,6 @@
 # Rig Platform frontend
 
-The Arabic-first Rig Platform pages. The separate backend owns access, permissions, ERPNext, credentials, all real data and the protected film assets. This repo has no server or independent public deployment.
+The Arabic-first Rig Platform pages. The separate backend owns access, permissions, ERPNext, credentials, all real data and the protected film assets. The inspectable site has a separate static Worker release; it does not run the backend.
 
 - `templates/`: Frappe templates for `/rig-platform` and `/rig-platform-animated`.
 - `public/`: browser CSS, JS, SVG images and fonts mounted under `/assets/rig_platform/` by the backend.
@@ -21,7 +21,7 @@ The private-preview visitor entry is `/rig-platform-entry`, an Arabic-first illu
 
 ## Cloudflare Pages Direct Upload preview
 
-The separate `cloudflare-preview/` build starts at the original caravan, plays the approved film, and shows 12 empty rig slots. This build has no sign-in, live records, private scenes, or save calls. It does not alter or install the Frappe app. Do not upload this repository root as a Pages site.
+The separate `cloudflare-preview/` build starts at the original caravan, plays the approved film, and shows 12 empty rig slots. This build has no sign-in, live records, private scenes, or save calls. It does not alter or install the Frappe app. Do not upload this repository root or the unbuilt `cloudflare-preview/` folder as static assets.
 
 Use the prepared Direct Upload ZIP or build the upload folder with Node.js 22:
 
@@ -29,4 +29,6 @@ Use the prepared Direct Upload ZIP or build the upload folder with Node.js 22:
 node cloudflare-preview/build.mjs /path/to/approved/preview/media /path/to/new/upload-folder
 ```
 
-Use the `media/` directory extracted from the approved ZIP. The builder checks every derivative against the committed SHA-256 manifest before copying it. The source films, raw brand image, media derivatives, and private assets are not tracked here. Upload the resulting folder or ZIP its **contents** so `index.html` and `_headers` are at the archive root. Use Pages Direct Upload in the intended account and check the new site root on a desktop and a phone. GitHub does not deploy it. Native ERPNext integration is a separate step with the locked pair and an authorized backend.
+Use the `media/` directory extracted from the approved ZIP. The builder checks every derivative against the committed SHA-256 manifest before copying it. The source films, raw brand image, and private assets are not tracked here. The approved preview derivatives are tracked only in `cloudflare-release/`. Upload the resulting folder or ZIP its **contents** so `index.html` and `_headers` are at the archive root. Use Pages Direct Upload in the intended account and check the new site root on a desktop and a phone. The separate, linked `rig` Worker builds on `main` and reads `wrangler.jsonc` to deploy only the completed `cloudflare-release/` directory. Native ERPNext integration is a separate step with the locked pair and an authorized backend.
+
+The static release contains only approved visitor-facing derivatives and assets. Do not add raw footage, protected scenes, credentials, or records to the release. Keep the media hashes current when updating the approved release; run the Node tests and a local Wrangler dry-run before publishing.
