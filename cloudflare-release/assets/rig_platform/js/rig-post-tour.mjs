@@ -28,37 +28,39 @@ export function mountPostTour(parent,before,onRecords){
   if(cta){cta.href='#fleet';cta.addEventListener('click',onRecords);}
   return {section,shell,title,body,cta};
  });
- const motion=matchMedia('(prefers-reduced-motion: reduce)'), compact=matchMedia('(max-height: 558px)');
- let raf=0,measureRaf=0,height=0,geometry=[],visible=null;
+ const motion=matchMedia('(prefers-reduced-motion: reduce)');
+ let raf=0,measureRaf=0,height=0,geometry=[],visible=null,animation;
  function update(){
-  raf=0;if(motion.matches||compact.matches||!geometry.length||!height)return;
+  raf=0;if(motion.matches||!geometry.length||!height)return;
   const y=window.scrollY;
-  // A fold brings the next chapter in, but only one block of copy is
-  // painted at a time. The background stays continuous underneath it.
-  const nearest=geometry.findLast(point=>y+height*.23>=point.y)||geometry[0];
-  if(visible!==nearest.shell){
-   visible?.removeAttribute('data-story-visible');visible=nearest.shell;visible.setAttribute('data-story-visible','');
+  // Activate a chapter as it enters the viewport; animate its own content
+  // upward without moving the background or changing the scroll position.
+  const nearest=geometry.findLast(point=>y+height*.28>=point.y);
+  if(nearest&&visible!==nearest.shell){
+   visible?.removeAttribute('data-story-visible');animation?.cancel();
+   visible=nearest.shell;visible.setAttribute('data-story-visible','');
+   main.dataset.storyStep=String(nearest.step);
+   const rise=Math.round(Math.min(136,Math.max(58,height*.16)));
+   animation=visible.animate([{transform:`translateY(${rise}px)`,opacity:.24},{transform:'translateY(0)',opacity:1}],{duration:580,easing:'cubic-bezier(.2,.7,.25,1)'});
+  }else if(!nearest&&visible){
+   visible.removeAttribute('data-story-visible');animation?.cancel();visible=null;delete main.dataset.storyStep;
   }
-  if(!main.hasAttribute('data-story-ready'))main.setAttribute('data-story-ready','');
-  for(const point of geometry.slice(1)){
-   const turn=Math.round(300*Math.max(0,Math.min(1,(point.y-y-height*.25)/(height*.75))))/10;
-   if(point.angle!==turn){point.shell.style.setProperty('--rp-story-turn',`${turn}deg`);point.angle=turn;}
-  }
+  main.setAttribute('data-story-ready','');
  }
  function queue(){if(!raf&&geometry.length)raf=requestAnimationFrame(update);}
  function measure(){
-  measureRaf=0;if(motion.matches||compact.matches){geometry=[];main.removeAttribute('data-story-ready');return;}
+  measureRaf=0;if(motion.matches){geometry=[];animation?.cancel();visible?.removeAttribute('data-story-visible');visible=null;main.removeAttribute('data-story-ready');delete main.dataset.storyStep;return;}
   const y=window.scrollY,base=main.getBoundingClientRect().top+y;
   height=document.documentElement.clientHeight||innerHeight;
   // Sticky elements' live rectangles are clamped after pinning. The normal-flow
   // positions are the sum of scene heights, since the scenes abut without gaps.
   let offset=base;
-  geometry=parts.map(({section,shell})=>{const point={y:offset,shell};offset+=section.offsetHeight;return point;});
+  geometry=parts.map(({section,shell},i)=>{const point={y:offset,shell,step:i+1};offset+=section.offsetHeight;return point;});
   queue();
  }
  function queueMeasure(){if(!measureRaf)measureRaf=requestAnimationFrame(measure);}
  window.addEventListener('scroll',queue,{passive:true});window.addEventListener('resize',queueMeasure,{passive:true});
- window.visualViewport?.addEventListener('resize',queueMeasure,{passive:true});motion.addEventListener('change',queueMeasure);compact.addEventListener('change',queueMeasure);
+ window.visualViewport?.addEventListener('resize',queueMeasure,{passive:true});motion.addEventListener('change',queueMeasure);
  const observer=new ResizeObserver(queueMeasure);observer.observe(parent);for(const {section} of parts)observer.observe(section);queueMeasure();
  let image;
  return {

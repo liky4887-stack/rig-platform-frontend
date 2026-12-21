@@ -1,3 +1,4 @@
+import {previewCacheReady} from "./rig-cache-ready.mjs";
 // Source-size frames. Verify each actual decode before unlocking; retain compressed
 // bytes, with a bounded number of active bitmaps for an offline random-access scrub.
 const PER_PART=12;
@@ -13,12 +14,13 @@ export class SourceScrollFilm {
   this.parts=new Map();this.bitmaps=new Map();this.pending=new Set();this.paintId=0;this.requestId=0;this.queued=null;
  }
  async load(){
+  await previewCacheReady();
   const signal=this.controller.signal;const timeout=setTimeout(()=>this.controller.abort(),180000);
   let index=0,loaded=0,decoded=0;
   const run=async()=>{
    while(!signal.aborted&&index<this.names.length){
     const name=this.names[index++], start=this.allNames.indexOf(name)*PER_PART;
-    const r=await fetch(this.directory+name,{signal,cache:'no-store',credentials:'same-origin',redirect:'error'});
+    const r=await fetch(this.directory+name,{signal,cache:'default',credentials:'same-origin',redirect:'error'});
     if(!r.ok||!/^application\/octet-stream\b/.test(r.headers.get('content-type')||''))throw Error('Invalid source track response');
     const data=await r.arrayBuffer(),headers=new DataView(data);let pos=0;
     for(let j=start;j<Math.min(this.frames.length,start+PER_PART);j++){

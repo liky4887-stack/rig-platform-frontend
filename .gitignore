@@ -12,3 +12,5 @@ preview-only-rigs.json
 
 # Only the approved deployable frame packs belong in the static Worker payload.
 !/cloudflare-release/media/*.pack
+!/cloudflare-release/media/landing-wide-v1.mp4
+!/cloudflare-release/media/landing-portrait-v1.mp4

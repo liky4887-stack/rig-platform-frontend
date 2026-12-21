@@ -2,8 +2,8 @@ import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 
-import {SourceScrollFilm} from './source-scroll-film.mjs?v=3';
-import {mountPostTour} from './rig-post-tour.mjs?v=5';
+import {SourceScrollFilm} from './source-scroll-film.mjs?v=cache-1';
+import {mountPostTour} from './rig-post-tour.mjs?v=rise-1';
 import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
 import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
 
@@ -470,7 +470,7 @@ async function prepare(attempt=0){
   }
   prepareSliderImages(active);
   display(reduced?terminalFrame:0);
-  isReady=true;stage.classList.remove('rp-preparing');yard.classList.remove('rp-preload-height');gate.hidden=true;
+  isReady=true;stage.dataset.tourZero='ready';stage.classList.remove('rp-preparing');yard.classList.remove('rp-preload-height');gate.hidden=true;
   root.classList.remove('rp-loading');document.documentElement.classList.remove('rp-story-locked');resize();
  }catch{
   if(active!==loader||isSkipped)return;

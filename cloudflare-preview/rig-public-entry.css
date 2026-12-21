@@ -1,3 +1,10 @@
 .public-entry-actions{display:grid;gap:.7rem;margin:1.2rem 0 0;text-align:center}.public-entry-actions a{display:grid;place-items:center;text-decoration:none;line-height:1.35}.public-erp-link{padding:.75rem 1rem;margin:0}.public-tour-link{min-height:2rem;font-size:.9rem;color:var(--rig-ink);text-decoration:underline!important}.public-entry-actions a:focus-visible{outline:3px solid var(--rig-gold);outline-offset:3px}
 
 .arrival .arrival-art{background:#3c3127}
+.arrival .arrival-art video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:0;pointer-events:none}
+.arrival[data-entry-motion=active] .arrival-art video{opacity:1}
+.arrival[data-entry-motion=active] .arrival-door{left:max(5rem,8vw);top:auto;bottom:clamp(2rem,8vh,5rem);height:2.8rem;min-width:7.8rem;transform:translateX(-50%);border:1px solid #f5cb8f9e;background:#2e251ee8;border-radius:5rem}
+.arrival[data-entry-motion=active] .arrival-door .door-ring{display:none}
+.arrival[data-entry-motion=active] .arrival-door .door-caption{position:static;transform:none;border:0;background:none;padding:.6rem .8rem}
+.arrival-film-toggle:not([hidden]){position:absolute;right:clamp(1rem,3vw,3rem);bottom:clamp(2rem,8vh,5rem);min-height:44px;padding:.5rem .82rem;border:1px solid #f5cb8f9e;border-radius:5rem;background:#2e251ee8;color:#ffeed8;cursor:pointer;font-size:.76rem}
+@media(prefers-reduced-motion:no-preference){.arrival-title{animation:rp-entry-rise .58s cubic-bezier(.2,.7,.25,1) both}@keyframes rp-entry-rise{from{opacity:.24;transform:translateY(72px)}to{opacity:1;transform:translateY(0)}}}
