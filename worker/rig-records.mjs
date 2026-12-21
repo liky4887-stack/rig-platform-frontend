@@ -16,9 +16,11 @@ function unhex(value){return Uint8Array.from(value.match(/../g),x=>parseInt(x,16
 function message(...values){return encoder.encode(JSON.stringify(['rig-records-v1',...values]));}
 async function keyOf(secret){return crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);}
 async function mac(key,data){return new Uint8Array(await crypto.subtle.sign('HMAC',key,data));}
-function configured(env){
- return typeof env.RIG_RECORDS_PASSWORD==='string'&&env.RIG_RECORDS_PASSWORD.length>=20&&env.RIG_RECORDS_PASSWORD.length<=128&&
-  typeof env.RIG_RECORDS_SESSION_KEY==='string'&&/^[a-f0-9]{64}$/i.test(env.RIG_RECORDS_SESSION_KEY)&&Boolean(env.RIG_RECORDS_RATE?.limit);
+function configured(env) {
+  const p = recordsPass(env);
+  const k = recordsKey(env);
+  return typeof p === "string" && p.length >= 4 && p.length <= 128 &&
+    /^[a-f0-9]{64}$/i.test(k) && Boolean(env.RIG_RECORDS_RATE && env.RIG_RECORDS_RATE.limit);
 }
 async function authenticated(request,key,password,now){
  const jar=(request.headers.get('Cookie')||'').split(';').map(s=>s.trim());
@@ -46,7 +48,7 @@ export async function records(request,env){
  if(!read&&request.headers.get('Origin')!==url.origin)return reply({error:'origin_not_allowed'},403);
  if(path===`${root}/logout`)return reply({ok:true},200,{'Set-Cookie':cookie('',0)});
  if(!configured(env))return reply({error:'records_unavailable'},503);
- const password=env.RIG_RECORDS_PASSWORD,key=await keyOf(env.RIG_RECORDS_SESSION_KEY);
+ const password=recordsPass(env),key=await keyOf(recordsKey(env));
  const now=Math.floor(Date.now()/1000);
  if(read){
   const expiresAt=await authenticated(request,key,password,now);
@@ -107,6 +109,14 @@ function normSecret(v, prefix) {
   if (prefix && s.toLowerCase().startsWith(prefix.toLowerCase())) s = s.slice(prefix.length).trim();
   return s;
 }
+function recordsPass(env) {
+  const p = env.RIG_RECORDS_PASSWORD || normSecret(env.RIG_GATE_CODE, "CODE=");
+  return typeof p === "string" ? p.trim() : "";
+}
+function recordsKey(env) {
+  const k = env.RIG_RECORDS_SESSION_KEY || normSecret(env.RIG_GATE_KEY, "GATE_KEY=");
+  return typeof k === "string" ? k.trim() : "";
+}
 function gateConfigured(env) {
   return typeof normSecret(env.RIG_GATE_CODE, "CODE=") === "string" && normSecret(env.RIG_GATE_CODE, "CODE=").length >= 4 && normSecret(env.RIG_GATE_CODE, "CODE=").length <= 128
     && typeof normSecret(env.RIG_GATE_KEY, "GATE_KEY=") === "string" && /^[a-f0-9]{64}$/i.test(normSecret(env.RIG_GATE_KEY, "GATE_KEY="))
@@ -123,6 +133,14 @@ async function gateMac(key, data) {
   return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
 }
 async function gateAuthenticated(request, env) {
+  try {
+    const _rp = recordsPass(env);
+    const _rk = recordsKey(env);
+    if (_rp && /^[a-f0-9]{64}$/i.test(_rk)) {
+      const _exp = await authenticated(request, await gateKeyOf(_rk), _rp, Math.floor(Date.now() / 1000));
+      if (_exp) return true;
+    }
+  } catch {}
   const jar = (request.headers.get("Cookie") || "").split(";").map(s => s.trim());
   const values = jar.filter(s => s.startsWith(gateCookie + "="));
   if (values.length !== 1) return false;
