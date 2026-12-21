@@ -167,7 +167,13 @@ export default { async fetch(request, env) {
     try { return await gate(request, env); } catch (e) { return reply({ error: "gate_unavailable" }, 503); }
   }
   if (proxyPath(path)) {
-    try { return await proxyFetch(request, env); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
+    if (!gateConfigured(env)) return reply({ error: "proxy_unavailable" }, 503);
+    if (!(await gateAuthenticated(request, env))) return reply({ error: "login_required" }, 401);
+    const h = new Headers(request.headers);
+    h.set("authorization", "token " + env.RIG_ERP_API_KEY + ":" + env.RIG_ERP_API_SECRET);
+    h.delete("cookie");
+    const req2 = new Request(request, { headers: h });
+    try { return await proxyFetch(req2); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
   }
   return env.ASSETS.fetch(request);
 }};
