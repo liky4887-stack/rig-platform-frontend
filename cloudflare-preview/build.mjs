@@ -47,8 +47,7 @@ for (const [name, folder] of Object.entries({
 await writeFile(join(assets, 'css/animated-rigs.css'), '\n.rp-preview-pending::before{background:#9b8a72;box-shadow:none}\n', { flag:'a' });
 await mkdir(join(output, 'media'));
 await Promise.all([...media].map(([name, bytes]) => writeFile(join(output, 'media', name), bytes)));
-for (const name of ['_headers','rig-preview-cache.js']) await copyFile(join(here,name),join(output,name));
-for (const name of ['index.html','rig-platform-entry.html']) await copyFile(join(here, 'index.html'), join(output, name));
+for (const name of ['_headers','_redirects','rig-preview-cache.js']) await copyFile(join(here,name),join(output,name));
 const cinema = await readFile(join(here, 'rig-platform-animated.html'), 'utf8');
 if (cinema.split('__RIG_MARK_DATA__').length !== 2) throw new Error('Unrecognized cinema brand placeholder');
-await writeFile(join(output, 'rig-platform-animated.html'), cinema.replace('__RIG_MARK_DATA__', `data:image/webp;base64,${media.get('mark.webp').toString('base64')}`));
+await writeFile(join(output, 'index.html'), cinema.replace('__RIG_MARK_DATA__', `data:image/webp;base64,${media.get('mark.webp').toString('base64')}`));

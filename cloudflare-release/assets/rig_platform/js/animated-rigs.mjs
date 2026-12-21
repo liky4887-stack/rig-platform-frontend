@@ -23,10 +23,6 @@ const urlMode=initialUrl.searchParams;
 const enterRecords=urlMode.get('entry')==='records';
 const tourURL=new URL(location.pathname,location.origin);
 for(const key of ['view','quality','_rig_track'])if(urlMode.has(key))tourURL.searchParams.set(key,urlMode.get(key));
-const loginLink=language=>{
- const target=new URL('/rig-platform-entry',location.origin);
- if(language==='en')target.searchParams.set('_lang','en');return target.pathname+target.search;
-};
 const knownTrack=value=>value==='portrait'||value==='landscape'?value:null;
 const explicitView=knownTrack(urlMode.get('view'));
 const autoHint=knownTrack(urlMode.get('_rig_track'));
@@ -309,7 +305,7 @@ const data=append('section','rp-data',undefined,overlay);data.append(header);
 themeButton(header);const closeButton=append('button','rp-pill rp-close-records','',header);closeButton.type='button';closeButton.onclick=()=>closeRecords();
 const account=append('div','rp-account-state',undefined,data);
 const signedState=append('span','rp-session-active rp-preview-pending','',account);signedState.tabIndex=-1;
-const returnToCaravan=link('', '/rig-platform-entry',account);
+const returnToTour=link('', '/',account);
 const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);dataTitle.id='rp-fleet-heading';dataTitle.tabIndex=-1;dataTitle.autofocus=true;
 const body=append('div','rp-content',undefined,data);body.setAttribute('aria-live','polite');
 overlay.addEventListener('cancel',e=>{e.preventDefault();closeRecords();});
@@ -370,7 +366,7 @@ function localize(){
  quick.setAttribute('aria-label',lang==='ar'?'الدخول والحفارات':'Sign in and rigs');
  quickRecords.textContent=lang==='ar'?'عرض الحفارات':'View rigs';
  quickLogin.textContent=lang==='ar'?'الحساب':'Account';
- signedState.textContent=lang==='ar'?'ربط سجلات الحفارات قيد الإعداد':'Rig record integration is pending';returnToCaravan.textContent=lang==='ar'?'الرجوع للكرفان':'Back to the caravan';
+ signedState.textContent=lang==='ar'?'ربط سجلات الحفارات قيد الإعداد':'Rig record integration is pending';returnToTour.textContent=lang==='ar'?'الرجوع للجولة':'Back to the tour';
  closeButton.textContent=lang==='ar'?'العودة للجولة':'Back to the tour';
  document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';header.setAttribute('aria-label',lang==='ar'?'التنقل في منصة الحفارات':'Rig Platform navigation');platform.action.setAttribute('aria-label',lang==='ar'?'Rig Platform، بداية الجولة':'Rig Platform, back to the tour');records.title.textContent=L.read;language.title.textContent=L.lang;positionBubble();source.textContent=lang==='ar'?'RIG PLATFORM · معاينة الواجهة':'RIG PLATFORM · INTERFACE PREVIEW';dataTitle.textContent=L.rigs;introTitle.textContent=L.intro;introCopy.textContent=film?L.hint:L.noFilm;
  cards.forEach((c,i)=>{c.tag.textContent=`0${i+1} / 04 · ${L.tag}`;c.title.textContent=L.parts[i];c.copy.textContent=L.detail[i];c.fields.replaceChildren(...L.fields[i].map(x=>node('span','',x)));});

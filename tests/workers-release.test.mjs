@@ -14,10 +14,18 @@ test('linked Worker publishes only the completed static release, not the source/
   assert.equal(config.name, 'rig');
   assert.deepEqual(config.assets, { directory:'./cloudflare-release', html_handling:'auto-trailing-slash', not_found_handling:'none' });
   const files = readdirSync(dir, { withFileTypes:true, recursive:true }).filter(e => !e.isDirectory()).map(e => join(e.parentPath, e.name));
-  assert.equal(files.length, 92);
+  assert.equal(files.length, 91);
   assert(!files.some(file => !/\/media\/landing-(?:wide|portrait)-v[12]\.mp4$/.test(file)&&/(?:\.mp4|\.mov|\.jpg|\.jpe?g|\.sql|\.zip|\.key|\/\.env.*|\/rig-(?:landscape|portrait)\.webp)$/i.test(file)));
-  assert.match(read('index.html').toString(), /data-real-doorway[^>]*\bsrc="\/media\/doorway\.webp"/);
-  assert.doesNotMatch(read('rig-platform-animated.html').toString(), /__RIG_MARK_DATA__|<form\b|<input\b|\/api\//);
+  const homepage=read('index.html').toString();
+  const animated=source('cloudflare-preview/rig-platform-animated.html');
+  assert.equal(homepage,animated.replace('__RIG_MARK_DATA__',`data:image/webp;base64,${read('media/mark.webp').toString('base64')}`));
+  assert.match(homepage, /<main id="rig-animated"/);
+  assert.doesNotMatch(homepage, /data-guest-entry|__RIG_MARK_DATA__|<form\b|<input\b|\/api\//);
+  assert(!files.some(file=>/\/rig-platform-(?:animated|entry)\.html$/.test(file)));
+  const aliases=read('_redirects').toString().trim().split('\n').map(line=>line.split(' '));
+  assert.deepEqual(aliases,['animated','entry'].flatMap(name=>['','/','.html'].map(end=>[`/rig-platform-${name}${end}`,'/','302'])));
+  assert.deepEqual(read('_redirects'),Buffer.from(source('cloudflare-preview/_redirects')));
+  assert.match(read('assets/rig_platform/js/animated-rigs.mjs').toString(), /const returnToTour=link\('', '\/',account\)/);
   assert.match(read('_headers').toString(), /form-action 'none'/);
 });
 
@@ -32,8 +40,8 @@ test('both original tracks and four approved preview derivatives are complete an
 });
 
 
-test('landing film and browser cache have visitor-only scope', () => {
-  const html=read('index.html').toString();
+test('retired landing film and shared browser cache have visitor-only scope', () => {
+  const html=source('cloudflare-preview/index.html');
   assert.match(html, /<video data-arrival-film muted playsinline/);
   assert.match(html, /data-film-loader[^>]*role="status"/);
   assert.match(html, /data-arrival-frame/);
@@ -49,7 +57,7 @@ test('landing film and browser cache have visitor-only scope', () => {
 });
 
 
-test('landing touch changes only the film, and offers animated in-scene points', () => {
+test('retired landing touch changes only the film, and offers animated in-scene points', () => {
   const js=read('assets/rig_platform/js/rig-public-entry.mjs').toString();
   const css=read('assets/rig_platform/css/rig-public-entry.css').toString();
   assert.match(css,/height:100svh;overflow:clip/);
@@ -64,9 +72,9 @@ test('landing touch changes only the film, and offers animated in-scene points',
   assert.match(js,/mountHotspots\(/);
 });
 
-test('landing cannot unlock before the whole seek-optimized film is verified', () => {
+test('retired landing cannot unlock before the whole seek-optimized film is verified', () => {
   const js=read('assets/rig_platform/js/rig-public-entry.mjs').toString();
-  const html=read('index.html').toString();
+  const html=source('cloudflare-preview/index.html');
   assert.match(html,/data-film-retry hidden/);
   assert.match(html,/data-film-liquid/);
   assert.match(js,/response\.status!==200/);
