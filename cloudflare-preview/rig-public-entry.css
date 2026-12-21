@@ -38,3 +38,4 @@ html:has(.arrival-scroll){overflow:hidden;overscroll-behavior:none}
 .arrival .arrival-title{inset-block-start:clamp(4.5rem,11svh,7.5rem);max-width:min(80vw,38rem);pointer-events:none}
 .arrival .arrival-title h1{font-size:clamp(1.8rem,4.4vw,4.1rem)}
 @media(max-height:500px){.arrival .arrival-title{inset-block-start:3.1rem}.arrival .arrival-title h1{font-size:clamp(1.6rem,3.7vw,2.45rem)}.arrival .arrival-title p{margin:.3rem 0}}
+@media(orientation:landscape){.arrival .arrival-title h1{font-size:clamp(1.24rem,3vw,3.75rem)}}
