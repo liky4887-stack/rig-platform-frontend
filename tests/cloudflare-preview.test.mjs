@@ -17,14 +17,14 @@ test('native caravan remains same-origin and preview never renders a login form 
   assert.match(read('cloudflare-preview/rig-platform-animated.html'), /data-loading-brand="__RIG_MARK_DATA__"/);
 });
 
-test('media manifest contains 39 approved frame packs, four still derivatives and four web encodes; altered input creates no upload folder', () => {
+test('media manifest contains 39 approved frame packs, four still derivatives and four web encodes and two scrub packs; altered input creates no upload folder', () => {
   const names = read('cloudflare-preview/approved-media.sha256').trim().split('\n').map(line => {
     assert.match(line, /^[a-f0-9]{64}  [a-z0-9.-]+$/);
     return line.slice(66);
   });
-  assert.equal(names.length, 47);
+  assert.equal(names.length, 49);
   assert.deepEqual(names, [
-    'doorway.webp', 'landing-portrait-v1.mp4', 'landing-portrait-v2.mp4', 'landing-wide-v1.mp4', 'landing-wide-v2.mp4', 'mark.webp',
+    'doorway.webp', 'landing-portrait-scrub-v1.pack', 'landing-portrait-v1.mp4', 'landing-portrait-v2.mp4', 'landing-wide-scrub-v1.pack', 'landing-wide-v1.mp4', 'landing-wide-v2.mp4', 'mark.webp',
     ...Array.from({ length:17 }, (_, index) => `sp${String(index).padStart(2,'0')}.pack`),
     ...Array.from({ length:22 }, (_, index) => `sw${String(index).padStart(2,'0')}.pack`),
     'terminal-portrait.webp', 'terminal-wide.webp',

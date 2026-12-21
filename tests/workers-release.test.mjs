@@ -14,7 +14,7 @@ test('linked Worker publishes only the completed static release, not the source/
   assert.equal(config.name, 'rig');
   assert.deepEqual(config.assets, { directory:'./cloudflare-release', html_handling:'auto-trailing-slash', not_found_handling:'none' });
   const files = readdirSync(dir, { withFileTypes:true, recursive:true }).filter(e => !e.isDirectory()).map(e => join(e.parentPath, e.name));
-  assert.equal(files.length, 87);
+  assert.equal(files.length, 89);
   assert(!files.some(file => !/\/media\/landing-(?:wide|portrait)-v[12]\.mp4$/.test(file)&&/(?:\.mp4|\.mov|\.jpg|\.jpe?g|\.sql|\.zip|\.key|\/\.env.*|\/rig-(?:landscape|portrait)\.webp)$/i.test(file)));
   assert.match(read('index.html').toString(), /data-real-doorway[^>]*\bsrc="\/media\/doorway\.webp"/);
   assert.doesNotMatch(read('rig-platform-animated.html').toString(), /__RIG_MARK_DATA__|<form\b|<input\b|\/api\//);
@@ -23,7 +23,7 @@ test('linked Worker publishes only the completed static release, not the source/
 
 test('both original tracks and four approved preview derivatives are complete and checksum-matched', () => {
   const entries = source('cloudflare-preview/approved-media.sha256').trim().split('\n');
-  assert.equal(entries.length, 47);
+  assert.equal(entries.length, 49);
   assert.equal(readdirSync(new URL('media/', dir)).length, entries.length);
   for (const entry of entries) {
     const [, digest, name] = /^([a-f0-9]{64})  ([a-z0-9.-]+)$/.exec(entry);
@@ -56,7 +56,8 @@ test('landing touch changes only the film, and offers animated in-scene points',
   assert.match(css,/animation:rp-scene-unfold/);
   assert.match(js,/pointermove/);
   assert.match(js,/pointercancel/);
-  assert.match(js,/showFrame\(direction\);seek\(\)/);
+  assert.match(js,/changeProgress\(dy\);showFrame\(\)/);
+  assert.doesNotMatch(js.slice(js.indexOf("addEventListener('pointermove'"),js.indexOf('function clearFrames')), /currentTime\s*=/);
   assert.doesNotMatch(js,/scrollY|scrollTo\(|scrollBy\(/);
   assert.match(js,/loadeddata/);
   assert.match(js,/Content-Length/);
@@ -69,9 +70,10 @@ test('landing cannot unlock before the whole seek-optimized film is verified', (
   assert.match(html,/data-film-retry hidden/);
   assert.match(html,/data-film-liquid/);
   assert.match(js,/response\.status!==200/);
-  assert.match(js,/bytes!==expected\.bytes/);
-  assert(js.indexOf('bytes!==expected.bytes')<js.indexOf("ui.dataset.entryMotion='active'"));
-  assert(js.indexOf('inspectSeek(video.duration-.10')<js.indexOf("ui.dataset.entryMotion='active'"));
+  assert.match(js,/bytes!==target/);
+  assert(js.indexOf('bytes!==target')<js.indexOf("ui.dataset.entryMotion='active'"));
+  assert(js.indexOf('inspectSeek((expected.frames-1)/12')<js.indexOf("ui.dataset.entryMotion='active'"));
+  assert(js.indexOf('decoded=await parseAtlas')<js.indexOf("ui.dataset.entryMotion='active'"));
   assert.match(js,/function waitForActivity\(\).*clearTimeout\(timeout\)/);
   assert.match(js,/updateLoadState\('error'\)/);
   function part(buf, id) {
@@ -86,6 +88,14 @@ test('landing cannot unlock before the whole seek-optimized film is verified', (
   for(const track of ['wide','portrait']){
     const video=read(`media/landing-${track}-v2.mp4`);
     assert.match(js,new RegExp(`${track}:\\{bytes:${video.length},`));
+    const atlas=read(`media/landing-${track}-scrub-v1.pack`);
+    assert.match(js,new RegExp(`${track}:\\{bytes:${video.length},atlas:${atlas.length},`));
+    assert.equal(atlas.toString('ascii',0,8),'RIGSCRB1');
+    assert.equal(atlas.readUInt32LE(16),track==='wide'?386:427);
+    assert.equal(atlas.readUInt32LE(20),12);
+    let cursor=28;
+    for(let i=0;i<atlas.readUInt32LE(24);i++){const size=atlas.readUInt32LE(cursor);cursor+=4;assert.equal(atlas.toString('ascii',cursor,cursor+4),'RIFF');cursor+=size;}
+    assert.equal(cursor,atlas.length);
     const sync=['moov','trak','mdia','minf','stbl','stss'].reduce(part,video);
     const entries=sync.readUInt32BE(4);
     assert(entries>=60);

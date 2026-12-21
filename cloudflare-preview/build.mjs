@@ -14,13 +14,13 @@ if (outsideSource === '' || !outsideSource.startsWith('../')) throw new Error('U
 
 const media = new Map();
 for (const line of (await readFile(join(here, 'approved-media.sha256'), 'utf8')).trim().split('\n')) {
-  const m = /^([a-f0-9]{64})  ((?:sp\d\d|sw\d\d)\.pack|(?:doorway|mark|terminal-wide|terminal-portrait)\.webp|landing-(?:wide|portrait)-v[12]\.mp4)$/.exec(line);
+  const m = /^([a-f0-9]{64})  ((?:sp\d\d|sw\d\d)\.pack|(?:doorway|mark|terminal-wide|terminal-portrait)\.webp|landing-(?:wide|portrait)-(?:v[12]\.mp4|scrub-v1\.pack))$/.exec(line);
   if (!m || media.has(m[2])) throw new Error('Invalid or duplicate approved media entry');
   const bytes = await readFile(join(mediaDir, m[2]));
   if (bytes.length > 25 * 1024 ** 2 || createHash('sha256').update(bytes).digest('hex') !== m[1]) throw new Error(`Unexpected bytes for ${m[2]}`);
   media.set(m[2], bytes);
 }
-if (media.size !== 47 || !media.has('mark.webp')) throw new Error('Incomplete approved media manifest');
+if (media.size !== 49 || !media.has('mark.webp')) throw new Error('Incomplete approved media manifest');
 
 const css = [
   'animated-rigs.css','rig-caravan.css','rig-fleet-diagram.css','rig-glass.css',
