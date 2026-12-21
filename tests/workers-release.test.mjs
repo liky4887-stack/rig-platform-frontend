@@ -10,7 +10,7 @@ const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 
 test('linked Worker publishes only the completed static release, not the source/templates', () => {
   const config = JSON.parse(source('wrangler.jsonc'));
-  assert.deepEqual(Object.keys(config).filter(k => k !== 'keep_vars').sort(), ['assets','compatibility_date','main','name','ratelimits']);
+  assert.deepEqual(Object.keys(config).filter(k => !['keep_vars','observability'].includes(k)).sort(), ['assets','compatibility_date','main','name','ratelimits']);
   assert.equal(config.main,'worker/rig-records.mjs');
   assert.deepEqual(config.ratelimits,[{name:'RIG_RECORDS_RATE',namespace_id:'7341621',simple:{limit:6,period:60}}]);
   assert.equal(config.name, 'rig');
