@@ -35,7 +35,9 @@ test('both original tracks and four approved preview derivatives are complete an
 test('landing film and browser cache have visitor-only scope', () => {
   const html=read('index.html').toString();
   assert.match(html, /<video data-arrival-film muted playsinline/);
-  assert.match(html, /data-copy="scroll"/);
+  assert.match(html, /data-film-loader[^>]*role="status"/);
+  assert.match(html, /data-arrival-frame/);
+  assert.doesNotMatch(html, /arrival-film-toggle|data-copy="scroll"/);
   assert.doesNotMatch(html, /<video[^>]*(autoplay|loop)/);
   assert.doesNotMatch(read('assets/rig_platform/js/rig-public-entry.mjs').toString(), /video\.play\(/);
   const sw=read('rig-preview-cache.js').toString();
@@ -44,4 +46,19 @@ test('landing film and browser cache have visitor-only scope', () => {
   assert.doesNotMatch(sw, /\/api\//);
   assert.match(read('_headers').toString(), /worker-src 'self'; media-src 'self' blob:/);
   assert.match(read('assets/rig_platform/css/rig-post-tour.css').toString(),/translateY\(var\(--rp-paper-rise,0px\)\) rotateY/);
+});
+
+
+test('landing touch changes only the film, and offers animated in-scene points', () => {
+  const js=read('assets/rig_platform/js/rig-public-entry.mjs').toString();
+  const css=read('assets/rig_platform/css/rig-public-entry.css').toString();
+  assert.match(css,/height:100svh;overflow:clip/);
+  assert.match(css,/animation:rp-scene-unfold/);
+  assert.match(js,/pointermove/);
+  assert.match(js,/pointercancel/);
+  assert.match(js,/showFrame\(direction\);seek\(\)/);
+  assert.doesNotMatch(js,/scrollY|scrollTo\(|scrollBy\(/);
+  assert.match(js,/loadeddata/);
+  assert.match(js,/Content-Length/);
+  assert.match(js,/mountHotspots\(/);
 });

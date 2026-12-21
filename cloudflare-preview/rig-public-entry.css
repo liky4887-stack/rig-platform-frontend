@@ -1,11 +1,40 @@
 .public-entry-actions{display:grid;gap:.7rem;margin:1.2rem 0 0;text-align:center}.public-entry-actions a{display:grid;place-items:center;text-decoration:none;line-height:1.35}.public-erp-link{padding:.75rem 1rem;margin:0}.public-tour-link{min-height:2rem;font-size:.9rem;color:var(--rig-ink);text-decoration:underline!important}.public-entry-actions a:focus-visible{outline:3px solid var(--rig-gold);outline-offset:3px}
-
 .arrival .arrival-art{background:#3c3127}
-.arrival .arrival-art video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;opacity:0;pointer-events:none}
-.arrival[data-entry-motion=active] .arrival-art video{opacity:1}
-.arrival[data-entry-motion=active] .arrival-door{left:max(5rem,8vw);top:auto;bottom:clamp(2rem,8vh,5rem);height:2.8rem;min-width:7.8rem;transform:translateX(-50%);border:1px solid #f5cb8f9e;background:#2e251ee8;border-radius:5rem}
-.arrival[data-entry-motion=active] .arrival-door .door-ring{display:none}
-.arrival[data-entry-motion=active] .arrival-door .door-caption{position:static;transform:none;border:0;background:none;padding:.6rem .8rem}
-.arrival-film-toggle{position:absolute;right:clamp(1rem,3vw,3rem);bottom:clamp(2rem,8vh,5rem);min-height:44px;padding:.5rem .82rem;border:1px solid #f5cb8f9e;border-radius:5rem;background:#2e251ee8;color:#ffeed8;font-size:.76rem;margin:0;display:grid;place-items:center;pointer-events:none}
-@media(prefers-reduced-motion:no-preference){.arrival-scroll{height:600svh}.arrival-scroll .arrival{position:sticky;top:0;height:100svh}}
-@media(prefers-reduced-motion:reduce){.arrival-film-toggle{display:none}}
+.arrival .arrival-art video{position:absolute;width:2px;height:2px;opacity:0;pointer-events:none}
+.arrival [data-arrival-frame]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;visibility:hidden}
+.arrival[data-entry-frame] [data-arrival-frame]{visibility:visible}
+.arrival[data-entry-frame]:not([data-caravan-in-shot]) .arrival-door{visibility:hidden}
+.arrival-gate{position:absolute;z-index:6;inset:0;display:grid;place-items:center;padding:1rem;text-align:center;background:radial-gradient(ellipse at 58% 45%,#56432b80,transparent 72%),#211e1aed;color:#fff6e9}
+.arrival-gate[hidden]{display:none}
+.arrival-gate-center{display:grid;justify-items:center;max-width:100%;gap:.28rem}
+.arrival-gate-mark{display:grid;place-items:center;width:clamp(4.6rem,17vmin,9rem);aspect-ratio:1;border:1px solid #e5b87c99;border-radius:50%;background:radial-gradient(circle at 50% 78%,#553724,#14110e 63%);box-shadow:0 8px 35px #110d0880;margin-block-end:clamp(.5rem,2vmin,1.35rem)}
+.arrival-gate-mark img{width:72%;height:auto;position:static}
+.arrival-gate strong{font-size:clamp(1.55rem,5vmin,3.5rem);color:#efbd7b;line-height:1.2}
+.arrival-gate-meter{display:flex;gap:.7rem;align-items:center;width:min(71vw,22rem);direction:ltr;font-variant-numeric:tabular-nums;margin-top:clamp(.38rem,1.5vmin,1.25rem)}
+.arrival-gate-meter progress{flex:1;min-width:0;height:.45rem;border:0;border-radius:9rem;overflow:hidden;background:#51463b;color:#e7a375;accent-color:#e7a375}
+.arrival-gate-meter progress::-webkit-progress-bar{background:#51463b}.arrival-gate-meter progress::-webkit-progress-value{background:#e7a375}.arrival-gate-meter progress::-moz-progress-bar{background:#e7a375}
+.arrival-gate-meter span{min-width:3.25ch}.arrival-gate small{color:#f3e5d2;margin-top:.3rem}
+
+html:has(.arrival-scroll){overflow:hidden;overscroll-behavior:none}
+.arrival-scroll{height:100svh;overflow:clip}
+.arrival-scroll .arrival{height:100%;min-height:0;touch-action:pinch-zoom;user-select:none}
+.arrival-door{-webkit-tap-highlight-color:transparent}
+.arrival-door .door-caption{font-size:.72rem}
+.arrival .rp-rig-entry{display:none}
+.arrival .rp-point-panel{z-index:9;overscroll-behavior:contain;touch-action:pan-y;user-select:text}
+.arrival .rp-point-close{touch-action:manipulation}
+@media(prefers-reduced-motion:no-preference){
+ .arrival-dialog[open]{animation:rp-scene-unfold 420ms cubic-bezier(.22,1,.36,1) both}
+ .arrival-dialog[open] .public-entry-actions{animation:rp-scene-actions 390ms 90ms both}
+ .arrival-door[aria-expanded=true] .door-ring{animation:rp-scene-ring 500ms ease-out both}
+ .arrival .rp-point-panel:not([hidden]){animation:rp-scene-unfold 420ms cubic-bezier(.22,1,.36,1) both}
+ .arrival .rp-rig-point[aria-expanded=true]::before{animation:rp-scene-ring 500ms ease-out both}
+}
+@keyframes rp-scene-unfold{from{opacity:0;transform:translateY(20px) scale(.90) rotateX(-12deg);clip-path:inset(31% 21% 21% round 24px)}to{opacity:1;transform:none;clip-path:inset(0% round 0px)}}
+@keyframes rp-scene-actions{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes rp-scene-ring{0%{scale:.84}48%{scale:1.38}100%{scale:1}}
+@media(prefers-reduced-motion:reduce){.arrival-gate{display:none}}
+@media(prefers-reduced-motion:no-preference){.arrival:has(.arrival-gate:not([hidden])) :is(.arrival-title,.arrival-top,.arrival-door){visibility:hidden}}
+.arrival .arrival-title{inset-block-start:clamp(4.5rem,11svh,7.5rem);max-width:min(80vw,38rem);pointer-events:none}
+.arrival .arrival-title h1{font-size:clamp(1.8rem,4.4vw,4.1rem)}
+@media(max-height:500px){.arrival .arrival-title{inset-block-start:3.1rem}.arrival .arrival-title h1{font-size:clamp(1.6rem,3.7vw,2.45rem)}.arrival .arrival-title p{margin:.3rem 0}}

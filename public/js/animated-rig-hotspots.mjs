@@ -45,12 +45,12 @@ const copy={
 function create(tag,name,container){const el=document.createElement(tag);el.className=name;container.append(el);return el;}
 function button(name,container){const b=create('button',name,container);b.type='button';return b;}
 function position(el,x,y){el.style.left=`${x*100}%`;el.style.top=`${y*100}%`;}
-export function mountHotspots(stage,surface,isVertical,language,openRecords){
- if(!surface)return {sync(){},layout(){},localize(){}};
+export function mountHotspots(stage,surface,isVertical,language,openRecords,{arrival=false}={}){
+ if(!surface)return {sync(){},layout(){},localize(){},close(){}};
  let geometry=null,auto=false;
  const target=create('div','rp-rig-targets',stage);target.hidden=true;
  const area=create('div','rp-rig-areas',target), markers=create('div','rp-rig-points',target);
- const rigRecords=create('a','rp-pill rp-rig-entry',stage);rigRecords.href='#fleet';rigRecords.hidden=true;
+ const rigRecords=create('a','rp-pill rp-rig-entry',stage);rigRecords.href=arrival?'/rig-platform-animated?entry=records':'#fleet';rigRecords.hidden=true;
  const panel=create('section','rp-point-panel rig-glass-detail',stage);panel.hidden=true;panel.setAttribute('role','region');panel.setAttribute('aria-labelledby','rp-point-title');
  const close=button('rp-point-close',panel);close.textContent='×';
  const identity=create('div','rp-point-identity',panel);
@@ -60,7 +60,7 @@ export function mountHotspots(stage,surface,isVertical,language,openRecords){
  const description=create('p','rp-point-description',panel);
  const foot=create('div','rp-point-footer',panel);
  const caveat=create('p','rp-point-data',foot);
- const records=create('a','rp-pill rp-point-records',foot);records.href='#fleet';
+ const records=create('a','rp-pill rp-point-records',foot);records.href=arrival?'/rig-platform-animated?entry=records':'#fleet';
  for(const link of [records,rigRecords])link.addEventListener('click',event=>{closePoint(false);openRecords?.(event);});
  const switcher=create('div','rp-point-switcher',panel);switcher.setAttribute('role','group');
  let active=null, open=null, visible=false, pointFocus=null, rigs=[];
@@ -71,17 +71,17 @@ export function mountHotspots(stage,surface,isVertical,language,openRecords){
   b.addEventListener('click',e=>{if(active!==g||auto)choose(g);if(e.detail===0&&active)markers.querySelector('button')?.focus({preventScroll:true});});
   return {b,g};
  });localize();}
- function closePoint(restore=false){open=null;panel.hidden=true;rigRecords.hidden=!active||auto;markers.querySelectorAll('button').forEach(b=>b.setAttribute('aria-expanded','false'));if(restore)pointFocus?.focus({preventScroll:true});pointFocus=null;}
+ function closePoint(restore=false){open=null;panel.hidden=true;rigRecords.hidden=arrival||!active||auto;markers.querySelectorAll('button').forEach(b=>b.setAttribute('aria-expanded','false'));if(restore)pointFocus?.focus({preventScroll:true});pointFocus=null;}
  close.onclick=()=>closePoint(true);
  stage.addEventListener('click',e=>{if(open&&!panel.contains(e.target)&&!target.contains(e.target))closePoint(false);});
  panel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closePoint(true);}});
  stage.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(open){e.preventDefault();closePoint(true);}else if(active){e.preventDefault();const b=rigs.find(entry=>entry.g===active)?.b;choose(geometry?.[1]||null,true);b?.focus({preventScroll:true});}});
  function choose(g,automatic=false){
-  active=g;auto=automatic;closePoint();rigRecords.hidden=!g||auto;markers.replaceChildren();switcher.replaceChildren();
+  active=g;auto=automatic;closePoint();rigRecords.hidden=arrival||!g||auto;markers.replaceChildren();switcher.replaceChildren();
   rigs.forEach(({b,g})=>b.setAttribute('aria-pressed',String(active===g&&!auto)));
   if(!active)return;
   const general=geometry===wide?terminalPoints.wide:geometry===upright?terminalPoints.upright:[];
-  [...active.points,...general].forEach(([kind,x,y])=>{
+  [...active.points,...general.filter(([kind])=>!arrival||kind!=='caravan')].forEach(([kind,x,y])=>{
    const p=button('rp-rig-point',markers);position(p,x,y);p.dataset.component=kind;if(kind==='crew'||kind==='caravan')p.dataset.general='true';
    p.setAttribute('aria-expanded','false');p.setAttribute('aria-controls','rp-point-detail');
    p.setAttribute('aria-label',labels().points[kind][0]);
@@ -108,14 +108,14 @@ export function mountHotspots(stage,surface,isVertical,language,openRecords){
   const anchors=style.objectPosition.split(' ').map(value=>value.endsWith('%')?parseFloat(value)/100:.5);
   Object.assign(target.style,{width:`${w}px`,height:`${h}px`,left:`${c.left-s.left+(c.width-w)*anchors[0]}px`,top:`${c.top-s.top+(c.height-h)*anchors[1]}px`});
  }
- function sync(frame,end){
-  const g=isVertical&&end===852&&frame>=829?upright:!isVertical&&frame===end?wide:
-    isVertical&&end===852&&frame>=150&&frame<=215?firstPortrait:
-    !isVertical&&frame>=174&&frame<=220?firstWide:null;
+ function sync(frame,end,vertical=isVertical){
+  const g=vertical&&end===852&&frame>=829?upright:!vertical&&frame===end?wide:
+    vertical&&end===852&&frame>=150&&frame<=215?firstPortrait:
+    !vertical&&frame>=174&&frame<=220?firstWide:null;
   if(g===geometry)return;
   geometry=g;visible=Boolean(g);target.hidden=!visible;
   renderRigs();choose(g?.[1]||null,true);if(visible)layout();
  }
  localize();
- return {sync,layout,localize};
+ return {sync,layout,localize,close:closePoint};
 }

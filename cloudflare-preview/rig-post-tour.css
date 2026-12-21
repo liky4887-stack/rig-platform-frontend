@@ -27,3 +27,7 @@
  .rp-story-shell[data-paper-face]::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:var(--rp-paper-fold,0);background:linear-gradient(var(--rp-paper-fold-dir,to left),var(--rig-coffee-a35),transparent 18%,transparent 82%,var(--rig-glint-a50));}
  .rp-story-shell[data-paper-face=outgoing]:not(:focus-within){pointer-events:none}
 }
+@media(prefers-reduced-motion:no-preference){
+ #rig-animated .rp-point-panel:not([hidden]){animation:rp-tour-point-reveal 420ms cubic-bezier(.22,1,.36,1) both}
+}
+@keyframes rp-tour-point-reveal{from{opacity:0;transform:translateY(20px) scale(.9);clip-path:inset(32% 20% 20% round 25px)}to{opacity:1;transform:none;clip-path:inset(0 round 0px)}}
