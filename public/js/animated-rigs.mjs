@@ -248,7 +248,7 @@ function openRecords(event,doHistory=true){
 }
 function startFilm(){if(film&&!filmStarted){filmStarted=true;void prepare();}}
 function closeRecords(fromHistory=false){
- if(overlay.open){overlay.close();root.classList.remove('rp-records-open');if(opener)(opener.getClientRects().length?opener:quickRecords).focus({preventScroll:true});opener=null;}
+ if(overlay.open){overlay.close();root.classList.remove('rp-records-open');if(opener)(opener.getClientRects().length?opener:toData).focus({preventScroll:true});opener=null;}
  if(!fromHistory&&location.hash==='#fleet'&&history.state?.rigRecords){backPending=true;history.back();}
  else if(!fromHistory){const u=new URL(location.href);u.hash='';u.searchParams.delete('entry');urlMode.delete('entry');history.replaceState(history.state,'',u);}
  startFilm();

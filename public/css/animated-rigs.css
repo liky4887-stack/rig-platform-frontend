@@ -235,3 +235,4 @@ html:has(#rig-animated.rp-records-open){overflow:hidden}
 #rig-animated .rp-rigs .rp-pill:focus-visible{outline:2px solid var(--rig-focus);outline-offset:3px}
 .rp-session-active::before{background:var(--rig-success);box-shadow:none}
 .rp-gate-progress .rp-gate-percent{color:var(--rig-ink)}
+#rig-animated .rp-yard .rp-pin > .rp-quick-access,#rig-animated .rp-cover .rp-pin > .rp-quick-access{display:none!important}

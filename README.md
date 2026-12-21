@@ -18,3 +18,15 @@ Use the backend's frontend installer to mount an exact commit of this repo in a 
 Test the two repositories together before changing the pinned frontend revision. Keep the previous revision available for rollback.
 
 The private-preview visitor entry is `/rig-platform-entry`, an Arabic-first illustration with a keyboard-accessible caravan door. Credentials are posted only to Frappe's same-origin login endpoint; the UI does not store them. Desk keeps its native route and separate sign-in handling. The illustration is not protected film; film begins only after the usual native sign-in.
+
+## Cloudflare Pages Direct Upload preview
+
+The separate `cloudflare-preview/` build starts at the original caravan, plays the approved film, and shows 12 empty rig slots. This build has no sign-in, live records, private scenes, or save calls. It does not alter or install the Frappe app. Do not upload this repository root as a Pages site.
+
+Use the prepared Direct Upload ZIP or build the upload folder with Node.js 22:
+
+```sh
+node cloudflare-preview/build.mjs /path/to/approved/preview/media /path/to/new/upload-folder
+```
+
+Use the `media/` directory extracted from the approved ZIP. The builder checks every derivative against the committed SHA-256 manifest before copying it. The source films, raw brand image, media derivatives, and private assets are not tracked here. Upload the resulting folder or ZIP its **contents** so `index.html` and `_headers` are at the archive root. Use Pages Direct Upload in the intended account and check the new site root on a desktop and a phone. GitHub does not deploy it. Native ERPNext integration is a separate step with the locked pair and an authorized backend.

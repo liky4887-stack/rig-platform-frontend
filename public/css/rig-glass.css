@@ -204,3 +204,11 @@ body.rig-glass-login{font-family:var(--rig-font)}
   border-radius:inherit;filter:none;
  }
 }
+/* Beige cinematic markers only; leave film pixels, record points and semantic colors unchanged. */
+@media (forced-colors: none) {
+  #rig-animated .rp-rig-point::before {
+    background: radial-gradient(110% 105% at 24% 3%, #f8efde, #e8d8bd 78%);
+    border-color: #5d4938;
+    box-shadow: var(--rp-bubble-rim), 0 0 0 2px #5d4938, 0 0 0 3px #f8efde;
+  }
+}
