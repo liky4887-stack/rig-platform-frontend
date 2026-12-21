@@ -134,3 +134,10 @@ test('tour hotspots reveal the full stationary glass without a clip animation or
   assert.match(css,/\.rp-point-close\{z-index:1/);
   for(const mode of ['','-dark'])assert(html.includes(`href="/assets/rig_platform/images/rig-vesper-reflections${mode}.svg?v=warm-1"`));
 });
+
+test('touch film covers the large viewport without changing its scroll distance',()=>{
+ const css=read('assets/rig_platform/css/animated-rigs.css').toString();
+ assert.match(css,/@supports \(height:100lvh\)\{\s*@media \(pointer:coarse\) and \(prefers-reduced-motion:no-preference\)/);
+ assert.match(css,/\.rp-yard:has\(>\.rp-cinematic\)\{height:calc\(620svh \+ 100lvh\)\}/);
+ assert.match(css,/\.rp-yard>\.rp-cinematic\{height:100lvh\}/);
+});

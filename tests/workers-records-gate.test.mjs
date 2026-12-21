@@ -43,3 +43,10 @@ test('login attempt limiting and visitor assets are distinct',async()=>{
  assert.match(code,/await fetchRecords\(`\/slots\/\$\{n\}`/);
  assert.doesNotMatch(code,/RIG_RECORDS_PASSWORD|RIG_RECORDS_SESSION_KEY/);
 });
+
+test('an unavailable login allows password typing without enabling submission',()=>{
+ const code=readFileSync(new URL('../cloudflare-release/assets/rig_platform/js/animated-rigs.mjs',import.meta.url),'utf8');
+ assert.match(code,/field\.disabled=access\.phase==='checking'/);
+ assert.match(code,/submit\.disabled=access\.phase!=='locked'/);
+ assert.match(code,/event\.preventDefault\(\);if\(access\.phase!=='locked'\|\|!field\.value\)return;/);
+});

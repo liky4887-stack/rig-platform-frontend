@@ -237,4 +237,15 @@ html:has(#rig-animated.rp-records-open){overflow:hidden}
 .rp-gate-progress .rp-gate-percent{color:var(--rig-ink)}
 #rig-animated .rp-yard .rp-pin > .rp-quick-access,#rig-animated .rp-cover .rp-pin > .rp-quick-access{display:none!important}
 
+/* Keep the pinned film painted through the largest touch viewport even while
+   browser chrome is moving. Match the yard height to keep the scrub distance. */
+@supports (height:100lvh){
+ @media (pointer:coarse) and (prefers-reduced-motion:no-preference){
+  #rig-animated .rp-yard:has(>.rp-cinematic){height:calc(620svh + 100lvh)}
+  #rig-animated .rp-yard.rp-preload-height:has(>.rp-cinematic),
+  #rig-animated .rp-yard>.rp-cinematic{height:100lvh}
+  #rig-animated .rp-yard>.rp-cinematic .rp-point-panel{bottom:calc(100lvh - 100dvh + max(22px,calc(env(safe-area-inset-bottom) + 12px)))}
+ }
+}
+
 .rp-preview-pending::before{background:#9b8a72;box-shadow:none}

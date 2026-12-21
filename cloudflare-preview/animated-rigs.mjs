@@ -446,7 +446,8 @@ function render(){
   });
   const label=append('label','',A.password,form);label.htmlFor='rp-records-password';
   const field=append('input','',undefined,form);field.id='rp-records-password';field.type='password';field.name='password';field.autocomplete='current-password';field.required=true;field.maxLength=128;
-  const submit=append('button','rp-pill rp-records-submit',A.enter,form);submit.type='submit';submit.disabled=field.disabled=access.phase!=='locked';
+  const submit=append('button','rp-pill rp-records-submit',A.enter,form);submit.type='submit';submit.disabled=access.phase!=='locked';
+  field.disabled=access.phase==='checking';
   const message=append('p','rp-records-message',A[access.message]||'',form);message.setAttribute('role','status');return;
  }
  const workspace=append('section','rp-visual-fleet',undefined,body);
