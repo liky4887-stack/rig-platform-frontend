@@ -98,13 +98,76 @@ async function proxyFetch(request) {
   if (loc && loc.startsWith(BACKEND)) out.set("location", loc.slice(BACKEND.length) || "/");
   return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: out });
 }
+const gateRoot = "/rig-gate";
+const gateCookie = "__Host-rig_gate";
+const gateTtl = 30 * 24 * 60 * 60;
+function gateConfigured(env) {
+  return typeof env.RIG_GATE_CODE === "string" && env.RIG_GATE_CODE.length >= 4 && env.RIG_GATE_CODE.length <= 128
+    && typeof env.RIG_GATE_KEY === "string" && /^[a-f0-9]{64}$/i.test(env.RIG_GATE_KEY)
+    && typeof env.RIG_ERP_API_KEY === "string" && env.RIG_ERP_API_KEY.length > 0
+    && typeof env.RIG_ERP_API_SECRET === "string" && env.RIG_ERP_API_SECRET.length > 0;
+}
+function gateMessage(...values) {
+  return encoder.encode(JSON.stringify(["rig-gate-v1", ...values]));
+}
+async function gateKeyOf(secret) {
+  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+async function gateMac(key, data) {
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+async function gateAuthenticated(request, env) {
+  const jar = (request.headers.get("Cookie") || "").split(";").map(s => s.trim());
+  const values = jar.filter(s => s.startsWith(gateCookie + "="));
+  if (values.length !== 1) return false;
+  const token = values[0].slice(gateCookie.length + 1);
+  const m = /^(\d{10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(token);
+  if (!m) return false;
+  const [, expiry, nonce, sig] = m;
+  const now = Math.floor(Date.now() / 1000);
+  if (+expiry <= now || +expiry > now + gateTtl) return false;
+  const key = await gateKeyOf(env.RIG_GATE_KEY);
+  return await crypto.subtle.verify("HMAC", key, unhex(sig), gateMessage("session", env.RIG_GATE_CODE, expiry, nonce));
+}
+async function gate(request, env) {
+  const path = new URL(request.url).pathname;
+  if (request.headers.get("Sec-Fetch-Site") === "cross-site") return reply({ error: "origin_not_allowed" }, 403);
+  if (!gateConfigured(env)) return reply({ error: "gate_unavailable" }, 503);
+  const now = Math.floor(Date.now() / 1000);
+  if (path === gateRoot + "/status" && request.method === "GET") {
+    const ok = await gateAuthenticated(request, env);
+    return reply({ authenticated: ok });
+  }
+  if (path === gateRoot + "/login" && request.method === "POST") {
+    const body = await input(request);
+    const candidate = body && typeof body.code === "string" && body.code.length <= 128 ? body.code : "";
+    if (candidate !== env.RIG_GATE_CODE) return reply({ error: "incorrect_code" }, 401);
+    const key = await gateKeyOf(env.RIG_GATE_KEY);
+    const expiry = String(now + gateTtl);
+    const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
+    const signature = hex(await gateMac(key, gateMessage("session", env.RIG_GATE_CODE, expiry, nonce)));
+    return reply({ ok: true, expiresAt: +expiry }, 200, {
+      "Set-Cookie": gateCookie + "=" + expiry + "." + nonce + "." + signature + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + gateTtl
+    });
+  }
+  if (path === gateRoot + "/logout" && request.method === "POST") {
+    return reply({ ok: true }, 200, {
+      "Set-Cookie": gateCookie + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"
+    });
+  }
+  return reply({ error: "not_found" }, 404);
+}
+
 export default { async fetch(request, env) {
   const path = new URL(request.url).pathname;
   if (path === root || path.startsWith(root + "/")) {
     try { return await records(request, env); } catch { return reply({ error: "records_unavailable" }, 503); }
   }
+  if (path === gateRoot || path.startsWith(gateRoot + "/")) {
+    try { return await gate(request, env); } catch (e) { return reply({ error: "gate_unavailable" }, 503); }
+  }
   if (proxyPath(path)) {
-    try { return await proxyFetch(request); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
+    try { return await proxyFetch(request, env); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
   }
   return env.ASSETS.fetch(request);
 }};

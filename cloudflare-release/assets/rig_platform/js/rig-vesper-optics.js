@@ -171,39 +171,39 @@
     return d;
   }
 
-  async function showLoginDialog() {
-    var d = openDialog('Log in to Frappe backend',
-      '<label>Username / Email</label><input id="rf-usr" autocomplete="username" dir="ltr">' +
-      '<label>Password</label><input id="rf-pwd" type="password" autocomplete="current-password" dir="ltr">' +
-      '<button class="rf-primary" id="rf-login-btn" type="button">Log in</button>' +
-      '<div class="rf-msg" id="rf-login-msg"></div>'
-    );
-    var msg = d.querySelector('#rf-login-msg');
-    var btn = d.querySelector('#rf-login-btn');
-    var attempt = async function () {
-      var usr = d.querySelector('#rf-usr').value.trim();
-      var pwd = d.querySelector('#rf-pwd').value;
-      if (!usr || !pwd) { msg.textContent = 'Enter username and password.'; return; }
-      btn.disabled = true;
-      msg.className = 'rf-msg'; msg.textContent = 'Logging in...';
-      try {
-        await postForm('method/login', { usr: usr, pwd: pwd });
-        msg.textContent = 'Logged in.';
-        closeDialog();
-        await updateStatusPill();
-        if (pendingSlot) { var n = pendingSlot; pendingSlot = null; await showRigDialog(n); }
-      } catch (e) {
-        msg.className = 'rf-msg rf-err';
-        msg.textContent = 'Login failed: ' + e.message;
-      } finally { btn.disabled = false; }
-    };
-    btn.onclick = attempt;
-    d.querySelector('#rf-pwd').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') attempt(); });
-  }
-
-  async function showRigDialog(n) {
-    var user = await getLoggedUser();
-    if (!user) { pendingSlot = n; await showLoginDialog(); return; }
+  async function showGateDialog() {
+  var d = openDialog('Access code',
+    '<p style="margin:0 0 12px;color:#aaa;font-size:13px">Enter the access code to view and edit rig records.</p>' +
+    '<label>Access code</label><input id="rf-code" type="password" autocomplete="off" dir="ltr" autofocus>' +
+    '<button class="rf-primary" id="rf-code-btn" type="button">Unlock</button>' +
+    '<div class="rf-msg" id="rf-code-msg"></div>'
+  );
+  var input = d.querySelector('#rf-code');
+  var msg = d.querySelector('#rf-code-msg');
+  var btn = d.querySelector('#rf-code-btn');
+  var submit = async function () {
+    var code = input.value.trim();
+    if (!code) { msg.textContent = 'Enter the access code.'; return; }
+    btn.disabled = true;
+    msg.className = 'rf-msg'; msg.textContent = 'Checking...';
+    try {
+      var r = await fetch('/rig-gate/login', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ code: code }) });
+      var j = {}; try { j = await r.json(); } catch (e) {}
+      if (!r.ok) { msg.className = 'rf-msg rf-err'; msg.textContent = j.error === 'incorrect_code' ? 'Wrong code. Try again.' : (j.error || ('HTTP ' + r.status)); btn.disabled = false; return; }
+      closeDialog(); await updateStatusPill();
+      if (pendingSlot) { var n = pendingSlot; pendingSlot = null; await showRigDialog(n); }
+    } catch (e) { msg.className = 'rf-msg rf-err'; msg.textContent = 'Error: ' + e.message; } finally { btn.disabled = false; }
+  };
+  btn.onclick = submit;
+  input.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') submit(); });
+  setTimeout(function () { try { input.focus(); } catch (e) {} }, 100);
+}
+async function checkGate() {
+  try { var r = await fetch('/rig-gate/status', { credentials: 'same-origin' }); if (!r.ok) return false; var j = await r.json(); return Boolean(j && j.authenticated); } catch (e) { return false; }
+}
+async function showRigDialog(n) {
+    var ok = await checkGate();
+    if (!ok) { pendingSlot = n; await showGateDialog(); return; }
 
     var rigs;
     try {
@@ -390,14 +390,13 @@
   }
 
   async function updateStatusPill() {
-    var el = document.getElementById('rig-frappe-status');
-    if (!el) { el = document.createElement('div'); el.id = 'rig-frappe-status'; document.body.appendChild(el); }
-    var u = await getLoggedUser();
-    if (u) { el.className = 'ok'; el.textContent = 'Backend: ' + u + ' · connected'; el.onclick = null; el.style.cursor = 'default'; }
-    else { el.className = ''; el.textContent = 'Backend: not logged in · click to login'; el.style.cursor = 'pointer'; el.onclick = showLoginDialog; }
-  }
-
-  function findSlot(target) {
+  var el = document.getElementById('rig-frappe-status');
+  if (!el) { el = document.createElement('div'); el.id = 'rig-frappe-status'; document.body.appendChild(el); }
+  var ok = await checkGate();
+  if (ok) { el.className = 'ok'; el.textContent = 'Unlocked · click a rig'; el.onclick = null; el.style.cursor = 'default'; }
+  else { el.className = ''; el.textContent = 'Locked · click to enter code'; el.style.cursor = 'pointer'; el.onclick = showGateDialog; }
+}
+function findSlot(target) {
     if (!target || !(target instanceof Element)) return null;
     var node = target;
     for (var i = 0; i < 8 && node && node !== document.body; i++, node = node.parentElement) {
