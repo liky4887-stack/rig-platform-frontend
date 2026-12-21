@@ -5,9 +5,22 @@
   "assets": {
     "directory": "./cloudflare-release",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/rig-records", "/api/rig-records/*"],
+    "run_worker_first": [
+      "/api/rig-records",
+      "/api/rig-records/*"
+    ],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
-    },
-  "ratelimits": [{"name":"RIG_RECORDS_RATE","namespace_id":"7341621","simple":{"limit":6,"period":60}}]
+  },
+  "ratelimits": [
+    {
+      "name": "RIG_RECORDS_RATE",
+      "namespace_id": "7341621",
+      "simple": {
+        "limit": 6,
+        "period": 60
+      }
+    }
+  ],
+  "keep_vars": true
 }
