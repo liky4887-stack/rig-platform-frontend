@@ -20,11 +20,17 @@
 .rp-story-index span{background:var(--rig-muted-ink);opacity:.73}
 .rp-story-index .rp-story-current{background:var(--rig-ink);opacity:1}
 
+/* Keep the fold tint on a separate layer: only its opacity changes on scroll. */
+.rp-story-fold{position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(to left,var(--rig-coffee-a35),transparent 18%,transparent 82%,var(--rig-glint-a50))}
+
 @media(prefers-reduced-motion:no-preference){
  .rp-story-scene:not(:last-child){position:sticky;top:0}
  .rp-story[data-story-ready] .rp-story-shell:not([data-story-visible]):not(:focus-within){opacity:0;pointer-events:none}
- .rp-story-shell[data-paper-face]{transform-origin:var(--rp-paper-edge-pos,100%) 56%;transform:perspective(1250px) translateY(var(--rp-paper-rise,0px)) rotateY(var(--rp-paper-angle,0deg));opacity:var(--rp-paper-opacity,1);will-change:transform,opacity}
- .rp-story-shell[data-paper-face]::after{content:'';position:absolute;inset:0;pointer-events:none;opacity:var(--rp-paper-fold,0);background:linear-gradient(var(--rp-paper-fold-dir,to left),var(--rig-coffee-a35),transparent 18%,transparent 82%,var(--rig-glint-a50));}
+ .rp-story-shell[data-story-visible]{will-change:transform,opacity}
+ .rp-story-shell[data-paper-edge=right]{transform-origin:100% 56%}
+ .rp-story-shell[data-paper-edge=left]{transform-origin:0% 56%}
+ .rp-story-shell[data-paper-face]>.rp-story-fold{will-change:opacity}
+ .rp-story-shell[data-paper-edge=left]>.rp-story-fold{background:linear-gradient(to right,var(--rig-coffee-a35),transparent 18%,transparent 82%,var(--rig-glint-a50))}
  .rp-story-shell[data-paper-face=outgoing]:not(:focus-within){pointer-events:none}
 }
 /* Keep the lightweight panel geometry warm, but the hidden panel out of

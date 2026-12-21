@@ -27,45 +27,57 @@ export function mountPostTour(parent,before,onRecords){
   const dots=item('div','rp-story-index',shell);dots.setAttribute('aria-hidden','true');for(let j=0;j<5;j++){const dot=item('span',j===i?'rp-story-current':'',dots);}
   const cta=i===4?item('a','rp-story-cta',words):null;
   if(cta){cta.href='#fleet';cta.addEventListener('click',onRecords);}
-  return {section,shell,title,body,cta};
+  const fold=item('div','rp-story-fold',shell);fold.setAttribute('aria-hidden','true');
+  return {section,shell,title,body,cta,fold};
  });
  const motion=matchMedia('(prefers-reduced-motion: reduce)');
- let raf=0,measureRaf=0,height=0,starts=[],previous,visible=new Set();
- function clearShell(shell){
-  for(const key of ['--rp-paper-rise','--rp-paper-angle','--rp-paper-opacity','--rp-paper-fold','--rp-paper-edge-pos','--rp-paper-fold-dir'])shell.style.removeProperty(key);
+ let raf=0,measureRaf=0,height=0,starts=[],previous,frameY,visible=new Set();
+ function clearShell({shell,fold}){
+  if(!shell.dataset.paperFace)return;
+  shell.style.removeProperty('transform');shell.style.removeProperty('opacity');fold.style.removeProperty('opacity');
   delete shell.dataset.paperFace;delete shell.dataset.paperEdge;
  }
- function face(shell, values, side){
-  const put=(k,v)=>shell.style.setProperty(`--rp-paper-${k}`,v);
-  put('rise',`${values.rise.toFixed(2)}px`);put('angle',`${values.angle.toFixed(2)}deg`);
-  put('opacity',values.alpha.toFixed(4));put('fold',values.fold.toFixed(4));
-  put('edge-pos',values.edge==='right'?'100%':'0%');put('fold-dir',values.edge==='right'?'to left':'to right');
-  shell.dataset.paperFace=side;shell.dataset.paperEdge=values.edge;
+ function face({shell,fold},values,side){
+  if(shell.dataset.paperFace!==side)shell.dataset.paperFace=side;
+  if(shell.dataset.paperEdge!==values.edge)shell.dataset.paperEdge=values.edge;
+  shell.style.transform=`perspective(1250px) translateY(${values.rise.toFixed(2)}px) rotateY(${values.angle.toFixed(2)}deg)`;
+  shell.style.opacity=values.alpha.toFixed(4);fold.style.opacity=values.fold.toFixed(4);
  }
  function update(){
   raf=0;if(motion.matches||!starts.length||!height)return;
-  const y=window.scrollY;const state=pageTurn(y,height,starts,previous);previous={...state,y};
-  const show=new Set(state.active<0?[]:[state.active]);
-  if(state.turn){show.add(state.turn.to);if(state.turn.to>0)show.add(state.turn.to-1);}
-  for(const index of visible)if(!show.has(index)){
-   const shell=parts[index].shell;shell.removeAttribute('data-story-visible');clearShell(shell);
+  const y=window.scrollY;if(y===frameY)return;frameY=y;
+  const last=previous,state=pageTurn(y,height,starts,last);previous={...state,y};
+  if(!last||last.active!==state.active||last.turn?.to!==state.turn?.to){
+   const show=new Set(state.active<0?[]:[state.active]);
+   if(state.turn){show.add(state.turn.to);if(state.turn.to>0)show.add(state.turn.to-1);}
+   for(const index of visible)if(!show.has(index)){
+    const part=parts[index];part.shell.removeAttribute('data-story-visible');clearShell(part);
+   }
+   for(const index of show)if(!visible.has(index))parts[index].shell.setAttribute('data-story-visible','');
+   visible=show;
   }
-  for(const index of show)if(!visible.has(index))parts[index].shell.setAttribute('data-story-visible','');
-  visible=show;
   if(state.turn){
    const {to,edge,progress}=state.turn;const faces=paperFaces(state.turn,height);
-   face(parts[to].shell,faces.in,'incoming');if(to>0)face(parts[to-1].shell,faces.out,'outgoing');
-   main.dataset.turnEdge=edge;main.dataset.turnProgress=progress.toFixed(4);
-  }else{
-   if(state.active>=0)clearShell(parts[state.active].shell);
+   face(parts[to],faces.in,'incoming');if(to>0)face(parts[to-1],faces.out,'outgoing');
+   if(main.dataset.turnEdge!==edge)main.dataset.turnEdge=edge;
+   main.dataset.turnProgress=progress.toFixed(4);
+  }else if(last?.turn){
+   if(state.active>=0)clearShell(parts[state.active]);
    delete main.dataset.turnEdge;delete main.dataset.turnProgress;
   }
-  if(state.active>=0)main.dataset.storyStep=String(state.active+1);else delete main.dataset.storyStep;
+  if(!last||last.active!==state.active){
+   if(state.active>=0)main.dataset.storyStep=String(state.active+1);else delete main.dataset.storyStep;
+  }
   if(!main.hasAttribute('data-story-ready'))main.setAttribute('data-story-ready','');
  }
- function queue(){if(!raf&&starts.length)raf=requestAnimationFrame(update);}
+ function queue(){
+  if(raf||!starts.length)return;
+  if(previous?.active===-1&&scrollY<starts[0]-height*.9)return;
+  raf=requestAnimationFrame(update);
+ }
  function measure(){
-  measureRaf=0;if(motion.matches){starts=[];previous=undefined;visible.clear();for(const {shell} of parts){clearShell(shell);shell.removeAttribute('data-story-visible');}main.removeAttribute('data-story-ready');delete main.dataset.storyStep;delete main.dataset.turnEdge;delete main.dataset.turnProgress;return;}
+  measureRaf=0;frameY=undefined;
+  if(motion.matches){starts=[];previous=undefined;visible.clear();for(const part of parts){clearShell(part);part.shell.removeAttribute('data-story-visible');}main.removeAttribute('data-story-ready');delete main.dataset.storyStep;delete main.dataset.turnEdge;delete main.dataset.turnProgress;return;}
   const y=window.scrollY,base=main.getBoundingClientRect().top+y;
   height=document.documentElement.clientHeight||innerHeight;
   // Sticky elements' live rectangles are clamped after pinning. The normal-flow
@@ -76,7 +88,7 @@ export function mountPostTour(parent,before,onRecords){
  }
  function queueMeasure(){if(!measureRaf)measureRaf=requestAnimationFrame(measure);}
  window.addEventListener('scroll',queue,{passive:true});window.addEventListener('resize',queueMeasure,{passive:true});
- window.visualViewport?.addEventListener('resize',queueMeasure,{passive:true});motion.addEventListener('change',queueMeasure);
+ motion.addEventListener('change',queueMeasure);
  const observer=new ResizeObserver(queueMeasure);observer.observe(parent);for(const {section} of parts)observer.observe(section);queueMeasure();
  let image;
  return {

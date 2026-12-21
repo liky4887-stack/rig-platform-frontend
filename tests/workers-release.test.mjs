@@ -55,7 +55,7 @@ test('retired landing film and shared browser cache have visitor-only scope', ()
   assert.match(sw, /url\.origin!==self\.location\.origin/);
   assert.doesNotMatch(sw, /\/api\//);
   assert.match(read('_headers').toString(), /worker-src 'self'; media-src 'self' blob:/);
-  assert.match(read('assets/rig_platform/css/rig-post-tour.css').toString(),/translateY\(var\(--rp-paper-rise,0px\)\) rotateY/);
+  assert.match(read('assets/rig_platform/js/rig-post-tour.mjs').toString(),/style\.transform=`perspective\(1250px\) translateY\(/);
 });
 
 
