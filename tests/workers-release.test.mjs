@@ -10,9 +10,11 @@ const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 
 test('linked Worker publishes only the completed static release, not the source/templates', () => {
   const config = JSON.parse(source('wrangler.jsonc'));
-  assert.deepEqual(Object.keys(config).sort(), ['assets','compatibility_date','name']);
+  assert.deepEqual(Object.keys(config).sort(), ['assets','compatibility_date','main','name','ratelimits']);
+  assert.equal(config.main,'worker/rig-records.mjs');
+  assert.deepEqual(config.ratelimits,[{name:'RIG_RECORDS_RATE',namespace_id:'7341621',simple:{limit:6,period:60}}]);
   assert.equal(config.name, 'rig');
-  assert.deepEqual(config.assets, { directory:'./cloudflare-release', html_handling:'auto-trailing-slash', not_found_handling:'none' });
+  assert.deepEqual(config.assets, { directory:'./cloudflare-release',binding:'ASSETS',run_worker_first:['/api/rig-records','/api/rig-records/*'],html_handling:'auto-trailing-slash', not_found_handling:'none' });
   const files = readdirSync(dir, { withFileTypes:true, recursive:true }).filter(e => !e.isDirectory()).map(e => join(e.parentPath, e.name));
   assert.equal(files.length, 91);
   assert(!files.some(file => !/\/media\/landing-(?:wide|portrait)-v[12]\.mp4$/.test(file)&&/(?:\.mp4|\.mov|\.jpg|\.jpe?g|\.sql|\.zip|\.key|\/\.env.*|\/rig-(?:landscape|portrait)\.webp)$/i.test(file)));
@@ -124,7 +126,7 @@ test('tour hotspots reveal the full stationary glass without a clip animation or
   const html=read('index.html').toString();
   assert.match(css,/\.rp-point-panel\[hidden\]\{display:block;visibility:hidden;pointer-events:none/);
   assert.match(css,/prefers-reduced-motion:no-preference\)\{\s*#rig-animated \.rp-rig-point\[aria-expanded=true\]::before/);
-  const settle=css.slice(css.indexOf('@keyframes rp-tour-point-settle'));
+  const settle=css.split('\n').find(line=>line.startsWith('@keyframes rp-tour-point-settle'));
   assert.match(settle,/from\{scale:1\.13\}to\{scale:1\}/);
   assert.doesNotMatch(settle,/opacity|clip-path|filter/);
   assert.doesNotMatch(css,/rp-tour-point-reveal/);

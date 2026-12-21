@@ -40,3 +40,10 @@
  #rig-animated .rp-rig-point[aria-expanded=true]::before{animation:rp-tour-point-settle 145ms ease-out both}
 }
 @keyframes rp-tour-point-settle{from{scale:1.13}to{scale:1}}
+
+.rp-records-sign-in{max-width:30rem}.rp-records-form{display:grid;gap:.65rem;max-width:24rem}.rp-records-form label{font-weight:650}
+.rp-records-form input{box-sizing:border-box;min-height:45px;padding:.65rem .85rem;border:1px solid var(--rig-border);border-radius:.55rem;background:var(--rig-card);color:var(--rig-ink);font:inherit}
+.rp-records-form input:focus-visible{outline:2px solid var(--rig-focus);outline-offset:2px}.rp-records-submit{justify-self:start;min-height:44px}
+.rp-records-form :disabled{opacity:.61;cursor:not-allowed}.rp-records-message{min-height:1.5em;margin:.25rem 0;color:var(--rig-ink)}
+.rp-records-overlay[data-records-locked]{width:min(96vw,43rem)}
+.rp-records-overlay :is(.rp-account-state,.rp-session-active,.rp-kicker,.rp-records-logout)[hidden]{display:none}

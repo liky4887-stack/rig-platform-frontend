@@ -1,0 +1,72 @@
+const root='/api/rig-records';
+const production='https://rig.faiad-bergen.workers.dev';
+const cookieName='__Host-rig_records';
+const ttl=30*60;
+const encoder=new TextEncoder();
+const slots=Object.freeze(Array.from({length:12},(_,index)=>index+1));
+const responseHeaders={
+ 'Cache-Control':'no-store, private','Content-Type':'application/json; charset=utf-8','Vary':'Cookie',
+ 'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer',
+ 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'",
+};
+function reply(value,status=200,extra={}){return Response.json(value,{status,headers:{...responseHeaders,...extra}});}
+function cookie(value,age){return `${cookieName}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;}
+function hex(bytes){return Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');}
+function unhex(value){return Uint8Array.from(value.match(/../g),x=>parseInt(x,16));}
+function message(...values){return encoder.encode(JSON.stringify(['rig-records-v1',...values]));}
+async function keyOf(secret){return crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);}
+async function mac(key,data){return new Uint8Array(await crypto.subtle.sign('HMAC',key,data));}
+function configured(env){
+ return typeof env.RIG_RECORDS_PASSWORD==='string'&&env.RIG_RECORDS_PASSWORD.length>=20&&env.RIG_RECORDS_PASSWORD.length<=128&&
+  typeof env.RIG_RECORDS_SESSION_KEY==='string'&&/^[a-f0-9]{64}$/i.test(env.RIG_RECORDS_SESSION_KEY)&&Boolean(env.RIG_RECORDS_RATE?.limit);
+}
+async function authenticated(request,key,password,now){
+ const jar=(request.headers.get('Cookie')||'').split(';').map(s=>s.trim());
+ const values=jar.filter(s=>s.startsWith(`${cookieName}=`));if(values.length!==1)return false;
+ const token=values[0].slice(cookieName.length+1);
+ const match=/^(\d{10})\.([a-f0-9]{32})\.([a-f0-9]{64})$/.exec(token);if(!match)return false;
+ const [,expiry,nonce,signature]=match;
+ if(+expiry<=now||+expiry>now+ttl)return false;
+ return await crypto.subtle.verify('HMAC',key,unhex(signature),message('session',password,expiry,nonce))?+expiry:0;
+}
+async function input(request){
+ if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||'')||!request.body)return null;
+ const reader=request.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true});let size=0,text='';
+ try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>1200){await reader.cancel();return null;}text+=decoder.decode(value,{stream:true});}return JSON.parse(text+decoder.decode());}
+ catch{return null;}finally{reader.releaseLock();}
+}
+export async function records(request,env){
+ const url=new URL(request.url), path=url.pathname;
+ if(url.origin!==production&&!(env.RIG_RECORDS_DEV==='local'&&/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url.origin)))return reply({error:'records_unavailable'},503);
+ if(request.headers.get('Sec-Fetch-Site')==='cross-site')return reply({error:'origin_not_allowed'},403);
+ const detail=/^\/api\/rig-records\/slots\/(?:[1-9]|1[0-2])$/.test(path);
+ const read=path===root||detail;
+ if(!read&&path!==`${root}/session`&&path!==`${root}/logout`)return reply({error:'not_found'},404);
+ if(request.method!==(read?'GET':'POST'))return reply({error:'method_not_allowed'},405,{Allow:read?'GET':'POST'});
+ if(!read&&request.headers.get('Origin')!==url.origin)return reply({error:'origin_not_allowed'},403);
+ if(path===`${root}/logout`)return reply({ok:true},200,{'Set-Cookie':cookie('',0)});
+ if(!configured(env))return reply({error:'records_unavailable'},503);
+ const password=env.RIG_RECORDS_PASSWORD,key=await keyOf(env.RIG_RECORDS_SESSION_KEY);
+ const now=Math.floor(Date.now()/1000);
+ if(read){
+  const expiresAt=await authenticated(request,key,password,now);
+  if(!expiresAt)return reply({error:'sign_in_required'},401);
+  if(detail)return reply({slot:Number(path.split('/').at(-1)),status:'unlinked'});
+  return reply({slots,expiresAt});
+ }
+ // Cloudflare tells the Worker the connecting IP. Do not accept a client-selected key.
+ const rate=await env.RIG_RECORDS_RATE.limit({key:`rig-records:${request.headers.get('CF-Connecting-IP')||'unknown'}`});
+ if(!rate.success)return reply({error:'try_later'},429,{'Retry-After':'60'});
+ const body=await input(request);
+ const candidate=typeof body?.password==='string'&&body.password.length<=128?body.password:'';
+ const expected=await mac(key,message('password',password));
+ if(!await crypto.subtle.verify('HMAC',key,expected,message('password',candidate)))return reply({error:'incorrect_password'},401);
+ const expiry=String(now+ttl),nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
+ const signature=hex(await mac(key,message('session',password,expiry,nonce)));
+ return reply({slots,expiresAt:+expiry},200,{'Set-Cookie':cookie(`${expiry}.${nonce}.${signature}`,ttl)});
+}
+export default {async fetch(request,env){
+ const path=new URL(request.url).pathname;
+ if(path!==root&&!path.startsWith(`${root}/`))return env.ASSETS.fetch(request);
+ try{return await records(request,env);}catch{return reply({error:'records_unavailable'},503);}
+}};

@@ -7,12 +7,15 @@ import { test } from 'node:test';
 
 const read = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
-test('native caravan remains same-origin and preview never renders a login form or uses the API', () => {
+test('native caravan remains separate and the public preview uses only its own records gate', () => {
   assert.match(read('templates/rig-platform-entry.html'), /<form\b/);
   assert.match(read('public/js/rig-caravan.mjs'), /\/api\/method\/login/);
-  for (const file of ['index.html', 'rig-platform-animated.html', 'rig-public-entry.mjs', 'animated-rigs.mjs']) {
+  for (const file of ['index.html', 'rig-platform-animated.html', 'rig-public-entry.mjs']) {
     assert.doesNotMatch(read(`cloudflare-preview/${file}`), /<form\b|<input\b|\/api\/|rig-(?:landscape|portrait)\.webp/);
   }
+  const publicTour=read('cloudflare-preview/animated-rigs.mjs');
+  assert.match(publicTour,/const accessPath='\/api\/rig-records'/);
+  assert.doesNotMatch(publicTour.replace('/api/rig-records',''),/\/api\/|rig-(?:landscape|portrait)\.webp/);
   assert.match(read('cloudflare-preview/_headers'), /form-action 'none'/);
   assert.match(read('cloudflare-preview/rig-platform-animated.html'), /data-loading-brand="__RIG_MARK_DATA__"/);
 });

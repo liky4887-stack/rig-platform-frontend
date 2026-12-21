@@ -15,12 +15,9 @@ const manifest=document.querySelector('#rig-portrait-track');
 const verticalTrack=manifest?JSON.parse(manifest.textContent):null;
 const initialUrl=new URL(location.href);
 history.scrollRestoration='manual';
-// Preserve history traversal, while ordinary reloads of an old anchor still
-// restart the tour. An explicit post-login entry always opens the same overlay.
-const historyEntry=performance.getEntriesByType('navigation')[0]?.type==='back_forward';
-if(initialUrl.hash==='#fleet'&&!historyEntry){initialUrl.hash='';history.replaceState(history.state,'',initialUrl);}
+// Direct records bookmarks get the same sign-in screen as the tour buttons.
 const urlMode=initialUrl.searchParams;
-const enterRecords=urlMode.get('entry')==='records';
+const enterRecords=urlMode.get('entry')==='records'||initialUrl.hash==='#fleet';
 const tourURL=new URL(location.pathname,location.origin);
 for(const key of ['view','quality','_rig_track'])if(urlMode.has(key))tourURL.searchParams.set(key,urlMode.get(key));
 const knownTrack=value=>value==='portrait'||value==='landscape'?value:null;
@@ -236,14 +233,14 @@ function openRecords(event,doHistory=true){
  event?.preventDefault();
  if(event?.currentTarget instanceof HTMLElement && !overlay.contains(event.currentTarget))opener=event.currentTarget;
  selectBubble(records);
- if(!overlay.open){root.classList.add('rp-records-open');overlay.showModal();overlay.scrollTop=0;}
+ if(!overlay.open){root.classList.add('rp-records-open');overlay.showModal();overlay.scrollTop=0;void requestRecords();}
  if(doHistory&&location.hash!=='#fleet'){
   const u=new URL(location.href);u.hash='#fleet';history.pushState({...history.state,rigRecords:true},'',u);
  }
 }
 function startFilm(){if(film&&!filmStarted){filmStarted=true;void prepare();}}
 function closeRecords(fromHistory=false){
- if(overlay.open){overlay.close();root.classList.remove('rp-records-open');if(opener)(opener.getClientRects().length?opener:quickRecords).focus({preventScroll:true});opener=null;}
+ if(overlay.open){clearAccess();overlay.close();root.classList.remove('rp-records-open');if(opener)(opener.getClientRects().length?opener:quickRecords).focus({preventScroll:true});opener=null;}
  if(!fromHistory&&location.hash==='#fleet'&&history.state?.rigRecords){backPending=true;history.back();}
  else if(!fromHistory){const u=new URL(location.href);u.hash='';u.searchParams.delete('entry');urlMode.delete('entry');history.replaceState(history.state,'',u);}
  startFilm();
@@ -255,7 +252,8 @@ function matchRecordsHistory(){
 }
 window.addEventListener('popstate',matchRecordsHistory);
 window.addEventListener('hashchange',matchRecordsHistory);
-window.addEventListener('pageshow',e=>{if(e.persisted)matchRecordsHistory();});
+window.addEventListener('pagehide',()=>{if(overlay.open)clearAccess();});
+window.addEventListener('pageshow',e=>{if(e.persisted){matchRecordsHistory();if(overlay.open)void requestRecords();}});
 skip.addEventListener('click',openRecords);toData.addEventListener('click',openRecords);
 platform.action.addEventListener('click',e=>{e.preventDefault();closeRecords();});
 const portraitMeta=append('div','rp-portrait-meta',undefined,stage);
@@ -306,6 +304,7 @@ themeButton(header);const closeButton=append('button','rp-pill rp-close-records'
 const account=append('div','rp-account-state',undefined,data);
 const signedState=append('span','rp-session-active rp-preview-pending','',account);signedState.tabIndex=-1;
 const returnToTour=link('', '/',account);
+const signOut=append('button','rp-pill rp-records-logout',undefined,account);signOut.type='button';signOut.hidden=true;signOut.onclick=()=>void endSession();
 const source=append('div','rp-kicker',L.source,data);const dataTitle=append('h2','',L.rigs,data);dataTitle.id='rp-fleet-heading';dataTitle.tabIndex=-1;dataTitle.autofocus=true;
 const body=append('div','rp-content',undefined,data);body.setAttribute('aria-live','polite');
 overlay.addEventListener('cancel',e=>{e.preventDefault();closeRecords();});
@@ -376,23 +375,88 @@ const diagramText={
  en:{slot:'Rig',pending:'Awaiting a record link',linked:'Linked to the system',diagram:'Interactive rig scene',back:'All rigs',hint:'Choose a rig, then select a point on the scene.',unlinked:'This slot is ready. Records appear after its link to a real rig is approved.',overview:'Rig identity',maintenance:'Maintenance center',crew:'Operations crew',daily:'Shift log',documents:'Document library',spares:'Parts inventory',crewStatus:{}}
 };
 const formatSlot=n=>String(n).padStart(2,'0');
+const accessCopy={
+ ar:{title:'تسجيل الدخول',intro:'أدخل كلمة السر لعرض خانات الحفارات.',password:'كلمة السر',enter:'دخول',checking:'جاري التحقق…',unavailable:'الدخول للسجلات غير جاهز حالياً. الجولة متاحة.',incorrect:'كلمة السر غير صحيحة.',limited:'محاولات كثيرة. جرّب بعد دقيقة.',offline:'تعذّر الاتصال. جرّب مرة ثانية.',logout:'تسجيل الخروج',logoutFailed:'ما قدرناش نأكد تسجيل الخروج. جرّب مرة ثانية.'},
+ en:{title:'Sign in',intro:'Enter the password to view the rig slots.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
+};
+const accessPath='/api/rig-records';
+let access={phase:'locked',message:'',slots:[]},pendingAccess,expiryTimer;
+function state(phase,message='',slots=[]){access={phase,message,slots};render();}
+function clearAccess(){pendingAccess?.abort();pendingAccess=null;clearTimeout(expiryTimer);state('locked');}
+async function fetchRecords(path,body,signal){
+ const response=await fetch(accessPath+path,{method:body===undefined?'GET':'POST',
+  signal,credentials:'same-origin',redirect:'error',cache:'no-store',
+  ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+ return {status:response.status,data:await response.json()};
+}
+function begin(){pendingAccess?.abort();pendingAccess=new AbortController();return pendingAccess;}
+function accept(reply){
+ const ids=reply.data?.slots,expiry=reply.data?.expiresAt;
+ if(reply.status!==200||!Array.isArray(ids)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>12)||!Number.isInteger(expiry)||expiry*1000<=Date.now())return false;
+ clearTimeout(expiryTimer);state('unlocked','',ids);
+ expiryTimer=setTimeout(clearAccess,Math.min(1800000,expiry*1000-Date.now()));return true;
+}
+async function requestRecords(password){
+ if(!overlay.open)return;
+ const operation=begin();state('checking','checking');
+ try{
+  const result=await (password===undefined?fetchRecords('',undefined,operation.signal):fetchRecords('/session',{password},operation.signal));
+  if(operation!==pendingAccess||operation.signal.aborted||!overlay.open)return;
+  if(accept(result))return;
+  if(result.status===503)state('unavailable','unavailable');
+  else if(result.status===401)state('locked',password===undefined?'':'incorrect');
+  else if(result.status===429)state('locked','limited');
+  else state('locked','offline');
+ }catch{if(operation===pendingAccess&&!operation.signal.aborted&&overlay.open)state('locked','offline');}
+}
+async function endSession(){
+ const operation=begin();clearTimeout(expiryTimer);state('checking','checking');
+ try{const result=await fetchRecords('/logout',{},operation.signal);if(operation===pendingAccess&&!operation.signal.aborted)state(result.status===200?'locked':'logoutFailed',result.status===200?'':'logoutFailed');}
+ catch{if(operation===pendingAccess&&!operation.signal.aborted)state('logoutFailed','logoutFailed');}
+}
+async function showSlot(n,name,workspace,card){
+ const operation=begin();card.disabled=true;
+ try{
+  const result=await fetchRecords(`/slots/${n}`,undefined,operation.signal);
+  if(operation!==pendingAccess||operation.signal.aborted||!overlay.open||!card.isConnected)return;
+  if(result.status===401){clearAccess();return;}
+  if(result.status!==200||result.data.slot!==n||result.data.status!=='unlinked'){state('locked','offline');return;}
+  const ar=lang==='ar';
+  const dlg=append('dialog','rp-entry-panel rp-vesper-record',undefined,workspace);const shell=append('section','rp-entry-shell rp-vesper-surface',undefined,dlg);
+  const header=append('h3','',name,shell);header.id='preview-slot-heading';dlg.setAttribute('aria-labelledby',header.id);
+  append('p','rp-note',ar?'ربط الحفارة بسجلها والمشهد الخاص ما زال قيد الإعداد.':'This rig is not yet linked to a record or its protected scene.',shell);
+  const close=append('button','rp-pill',ar?'الرجوع للخانات':'Back to the slots',shell);close.type='button';close.onclick=()=>dlg.close();
+  dlg.addEventListener('close',()=>{dlg.remove();card.focus();},{once:true});dlg.showModal();close.focus();
+ }catch{if(operation===pendingAccess&&!operation.signal.aborted)state('locked','offline');}
+ finally{card.disabled=false;}
+}
 function render(){
  body.replaceChildren();
- const ar=lang==='ar', words=diagramText[lang]||diagramText.ar;
+ const ar=lang==='ar', words=diagramText[lang]||diagramText.ar,A=accessCopy[lang]||accessCopy.ar;
+ const granted=access.phase==='unlocked';
+ overlay.toggleAttribute('data-records-locked',!granted);account.hidden=!granted&&access.phase!=='logoutFailed';
+ signedState.hidden=!granted;source.hidden=!granted;signOut.hidden=!granted&&access.phase!=='logoutFailed';signOut.textContent=A.logout;
+ dataTitle.textContent=granted?L.rigs:A.title;
+ if(!granted){
+  const gate=append('section','rp-records-sign-in',undefined,body);
+  append('p','rp-fleet-intro',A.intro,gate);
+  const form=append('form','rp-records-form',undefined,gate);form.addEventListener('submit',event=>{
+   event.preventDefault();if(access.phase!=='locked'||!field.value)return;
+   const password=field.value;field.value='';void requestRecords(password);
+  });
+  const label=append('label','',A.password,form);label.htmlFor='rp-records-password';
+  const field=append('input','',undefined,form);field.id='rp-records-password';field.type='password';field.name='password';field.autocomplete='current-password';field.required=true;field.maxLength=128;
+  const submit=append('button','rp-pill rp-records-submit',A.enter,form);submit.type='submit';submit.disabled=field.disabled=access.phase!=='locked';
+  const message=append('p','rp-records-message',A[access.message]||'',form);message.setAttribute('role','status');return;
+ }
  const workspace=append('section','rp-visual-fleet',undefined,body);
  const hint=append('p','rp-fleet-intro',ar?'معاينة الخانات فقط. لا عرض لسجلات فعلية ولا حفظ.':'Layout preview only. No live records or saving.',workspace);
  hint.id='rp-visual-fleet-hint';
  const grid=append('div','rp-platform-slots',undefined,workspace);grid.setAttribute('aria-describedby',hint.id);
- for(let n=1;n<=12;n++){
-  const name=`${words.slot} ${formatSlot(n)}`, card=append('button','rp-platform-slot',undefined,grid);card.type='button';card.dataset.slot=String(n);
-  append('span','rp-slot-num',formatSlot(n)+' / 12',card);append('strong','',name,card);append('small','',words.pending,card);
-  card.onclick=()=>{
-   const dlg=append('dialog','rp-entry-panel rp-vesper-record',undefined,workspace);const shell=append('section','rp-entry-shell rp-vesper-surface',undefined,dlg);
-   const header=append('h3','',name,shell);header.id='preview-slot-heading';dlg.setAttribute('aria-labelledby',header.id);
-   append('p','rp-note',ar?'المشهد الخاص والسجلات يظهروا بعد تسجيل الدخول وربط الحفارة.':'The protected scene and records appear after sign-in and rig assignment.',shell);
-   const close=append('button','rp-pill',ar?'الرجوع للخانات':'Back to the slots',shell);close.type='button';close.onclick=()=>dlg.close();
-   dlg.addEventListener('close',()=>{dlg.remove();card.focus();},{once:true});dlg.showModal();close.focus();
-  };
+ for(const n of access.slots){
+  const name=`${words.slot} ${formatSlot(n)}`,card=append('button','rp-platform-slot',undefined,grid);card.type='button';card.dataset.slot=String(n);
+  append('span','rp-slot-num',formatSlot(n)+' / '+access.slots.length,card);append('strong','',name,card);append('small','',words.pending,card);
+  card.onclick=()=>void showSlot(n,name,workspace,card);
  }
 }
 change.onclick=()=>{lang=lang==='ar'?'en':'ar';L=lang==='ar'?ar:en;localize();render();selectBubble(language);};localize();render();
