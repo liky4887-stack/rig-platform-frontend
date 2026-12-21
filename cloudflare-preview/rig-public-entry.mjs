@@ -1,15 +1,23 @@
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=landing-1';
+import {makeScrubRenderer} from './rig-scrub-renderer.mjs?v=sharp-1';
 import {previewCacheReady} from './rig-cache-ready.mjs';
 const ui=document.querySelector('[data-guest-entry]');
 const dialog=ui.querySelector('dialog'),door=ui.querySelector('[data-open]'),close=dialog.querySelector('[data-close]');
 const switcher=ui.querySelector('[data-language]'),gate=ui.querySelector('[data-film-loader]');
 const retry=gate.querySelector('[data-film-retry]'),status=gate.querySelector('[data-film-status]');
-const messages={ar:{loading:'جاري تحميل الفيديو الأصلي',verifying:'جاري تجهيز الفيديو للحركة',error:'الفيديو ما تحمّلش بالكامل. جرّب مرة ثانية.'},en:{loading:'Loading the original film',verifying:'Preparing the film for scrubbing',error:'The film did not finish loading. Try again.'}};
-const fullFilm={portrait:{bytes:7140082,atlas:3507612,frames:427,seconds:35.541667,w:720,h:1280},wide:{bytes:6314114,atlas:3135278,frames:386,seconds:32.125,w:1280,h:720}};
-let loadState='loading',atlas,last=-1,lastShot='',fullEnd,detailTimer,detailSeq=0;
+const messages={ar:{loading:'جاري تحميل الفيديو الأصلي',verifying:'جاري تجهيز المشهد ومعاينة الكرفان',error:'الفيديو ما تحمّلش بالكامل. جرّب مرة ثانية.'},en:{loading:'Loading the original film',verifying:'Preparing the scene and caravan',error:'The film did not finish loading. Try again.'}};
+const fullFilm={portrait:{bytes:7140082,atlas:13321660,frames:427,seconds:35.541667,w:720,h:1280},wide:{bytes:6314114,atlas:11917616,frames:386,seconds:32.125,w:1280,h:720}};
+let loadState='loading',atlas,last=-1,lastShot='',fullEnd;
+let renderer;
 const en={eyebrow:'Interface preview',heading:'The rig yard',intro:'Open the caravan to preview the platform.',caravan:'Caravan',brand:'Faiad Bergin',signin:'Preview Rig Platform',use:'Interface preview. Sign-in, records and saving are not connected yet.',erp:'Preview the 12 rig slots',tour:'Original tour',loadBrand:'Faiad Bergin',loadSector:'Oil Services',retry:'Try again'};
 const ar=Object.fromEntries([...ui.querySelectorAll('[data-copy]')].map(x=>[x.dataset.copy,x.textContent]));
-const video=ui.querySelector('[data-arrival-film]'),canvas=ui.querySelector('[data-arrival-frame]'),ctx=canvas.getContext('2d',{alpha:false});
+const video=ui.querySelector('[data-arrival-film]'),canvas=ui.querySelector('[data-arrival-frame]');
+let canvasFallback=canvas;
+canvas.addEventListener('webglcontextlost',()=>{
+ if(!renderer?.accelerated)return;
+ canvasFallback=canvas.cloneNode();canvas.replaceWith(canvasFallback);
+ renderer=null;wanted='';void setFilm();
+});
 const scene=ui.querySelector('[data-real-doorway]');
 const motion=matchMedia('(prefers-reduced-motion: reduce)'),upright=matchMedia('(orientation: portrait)');
 let wanted='',request=0,objectURL,mediaRequest,touch,swiped=false,progress=0,viewportHeight=1;
@@ -45,19 +53,16 @@ function clearCanvas(){
  points.sync(-1,0);if(lastShot!=='opening'){lastShot='opening';align();}
 }
 function showFrame(){
- if(!ctx||!atlas||document.hidden||dialog.open||ui.dataset.entryMotion!=='active')return;
+ if(!renderer||!atlas||document.hidden||dialog.open||ui.dataset.entryMotion!=='active')return;
  const frame=clamp(Math.round(progress*(atlas.frames-1)),0,atlas.frames-1);
  if(frame===last)return;last=frame;
  if(!frame){clearCanvas();return;}
  const {w,h,fps,tiles,frames}=atlas,t=frame/fps,vertical=w<h;
  const terminal=frame===frames-1;
- const useOriginal=terminal&&fullEnd;
- const paintW=useOriginal?fullEnd.width:w,paintH=useOriginal?fullEnd.height:h;
- if(canvas.width!==paintW||canvas.height!==paintH){canvas.width=paintW;canvas.height=paintH;}
- if(useOriginal)ctx.drawImage(fullEnd,0,0);
+ if(terminal)renderer.draw(fullEnd,0,0,atlas.fullWidth,atlas.fullHeight);
  else{
-  const cell=frame%32,source=tiles[Math.floor(frame/32)];
-  ctx.drawImage(source,2+(cell%8)*(w+2),2+Math.floor(cell/8)*(h+2),w,h,0,0,w,h);
+  const cell=frame%16,source=tiles[Math.floor(frame/16)];
+  renderer.draw(source,2+(cell%4)*(w+2),2+Math.floor(cell/4)*(h+2),w,h);
  }
  ui.dataset.entryFrame=t.toFixed(4);
  const assembled=t>=(vertical?6.45:7.0)&&t<=(vertical?7.55:8.15);
@@ -68,29 +73,12 @@ function showFrame(){
   align();
  }
 }
-// Sharpen the same sampled frame after release. Never seek while a finger is
-// on the screen; a stale native decode cannot overwrite a later gesture.
-function cancelDetail(){clearTimeout(detailTimer);detailSeq++;}
-function settleDetail(){
- cancelDetail();
- if(!atlas||last<=0||last===atlas.frames-1||!Number.isFinite(video.duration))return;
- const index=last,time=index/atlas.fps,revision=detailSeq;
- detailTimer=setTimeout(()=>{
-  if(touch||last!==index||revision!==detailSeq||document.hidden)return;
-  const paint=()=>{
-   if(touch||last!==index||revision!==detailSeq||video.readyState<2||Math.abs(video.currentTime-time)>.025)return;
-   canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0);
-  };
-  if(!video.seeking&&Math.abs(video.currentTime-time)<=.008){paint();return;}
-  video.addEventListener('seeked',paint,{once:true});video.currentTime=time;
- },90);
-}
 function changeProgress(dy){progress=clamp(progress+dy/distance(),0,1);ui.dataset.entryProgress=progress.toFixed(5);}
 // Pointer deltas change only the cinema's private position. Browser scroll is
 // never used, and decoded touch frames can only be shown during a real move.
 ui.addEventListener('pointerdown',event=>{
  if(event.pointerType!=='touch'||!event.isPrimary||dialog.open||event.target.closest('.rp-point-panel')||ui.dataset.entryMotion!=='active')return;
- cancelDetail();swiped=false;
+ swiped=false;
  touch={id:event.pointerId,previous:event.clientY,start:event.clientY};
 });
 window.addEventListener('pointermove',event=>{
@@ -100,19 +88,19 @@ window.addEventListener('pointermove',event=>{
  touch.previous=event.clientY;
  swiped=true;changeProgress(dy);showFrame();
 });
-const stop=event=>{if(event.pointerId===touch?.id){touch=undefined;settleDetail();}};
+const stop=event=>{if(event.pointerId===touch?.id){touch=undefined;}};
 window.addEventListener('pointerup',stop);window.addEventListener('pointercancel',stop);
 ui.addEventListener('click',event=>{if(swiped&&event.pointerType==='touch'){swiped=false;event.preventDefault();event.stopImmediatePropagation();}},{capture:true});
 window.addEventListener('wheel',event=>{
  if(event.ctrlKey||dialog.open||event.target.closest?.('.rp-point-panel')||ui.dataset.entryMotion!=='active')return;
- event.preventDefault();changeProgress(event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?viewportHeight:1));showFrame();settleDetail();
+ event.preventDefault();changeProgress(event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?viewportHeight:1));showFrame();
 },{passive:false});
 window.addEventListener('keydown',event=>{
  if(event.defaultPrevented||event.altKey||event.metaKey||event.ctrlKey||dialog.open||event.target.closest?.('button,a,input,.rp-point-panel')||ui.dataset.entryMotion!=='active')return;
  const amount={ArrowUp:-40,ArrowDown:40,PageUp:-viewportHeight,PageDown:viewportHeight,Home:-Infinity,End:Infinity,' ':viewportHeight}[event.key];
- if(amount===undefined)return;event.preventDefault();changeProgress(event.shiftKey&&event.key===' '?-amount:amount);showFrame();settleDetail();
+ if(amount===undefined)return;event.preventDefault();changeProgress(event.shiftKey&&event.key===' '?-amount:amount);showFrame();
 });
-function clearFrames(){atlas?.tiles.forEach(tile=>tile.close?.());atlas=undefined;last=-1;lastShot='';if(fullEnd){fullEnd.width=fullEnd.height=0;fullEnd=undefined;}}
+function clearFrames(){atlas?.tiles.forEach(tile=>renderer?.release(tile));atlas=undefined;last=-1;lastShot='';if(fullEnd){renderer?.release(fullEnd);fullEnd=undefined;}}
 function emptyScene(){
  delete ui.dataset.entryMotion;delete ui.dataset.entryFrame;delete ui.dataset.caravanInShot;
  points.sync(-1,0);align();
@@ -129,35 +117,61 @@ async function inspectSeek(time,signal){
  if(Math.abs(video.currentTime-time)>.003||video.seeking)await nextVideoEvent('seeked',signal,()=>{video.currentTime=time;});
  if(video.readyState<2||Math.abs(video.currentTime-time)>.12)throw Error('Film frame unavailable');
 }
-async function parseAtlas(blob,expected,signal,progressPaint){
+async function parseAtlas(blob,expected,signal,drawer,progressPaint){
  const buffer=await blob.arrayBuffer(),v=new DataView(buffer);
- if(v.getUint32(0)!==0x52494753||v.getUint32(4)!==0x43524231)throw Error('Unexpected scrub pack');
+ if(v.getUint32(0)!==0x52494753||v.getUint32(4)!==0x43524232)throw Error('Unexpected scrub pack');
  const [w,h,frames,fps,pages]=Array.from({length:5},(_,i)=>v.getUint32(8+4*i,true));
- if(w!==expected.w/4||h!==expected.h/4||frames!==expected.frames||fps!==12||pages!==Math.ceil(frames/32))throw Error('Unexpected scrub geometry');
+ if(w!==expected.w*3/5||h!==expected.h*3/5||frames!==expected.frames||fps!==12||pages!==Math.ceil(frames/16))throw Error('Unexpected scrub geometry');
  const tiles=[];let n=28;
  try{
   for(let i=0;i<pages;i++){
    if(signal.aborted||n+4>buffer.byteLength)throw Error('Scrub pack incomplete');
    const size=v.getUint32(n,true);n+=4;if(size<20||n+size>buffer.byteLength)throw Error('Scrub page incomplete');
    const page=new Blob([new Uint8Array(buffer,n,size)],{type:'image/webp'});n+=size;
-   const image=await createImageBitmap(page);tiles.push(image);
-   if(image.width!==8*(w+2)+2||image.height!==4*(h+2)+2)throw Error('Unexpected scrub page dimensions');
+   const image=await createImageBitmap(page);
+   if(image.width!==4*(w+2)+2||image.height!==4*(h+2)+2){image.close();throw Error('Unexpected scrub page dimensions');}
+   tiles.push(drawer.prepare(image));
    progressPaint(i+1,pages);
   }
   if(n!==buffer.byteLength)throw Error('Unexpected scrub pack data');
-  return {w,h,frames,fps,tiles};
- }catch(error){tiles.forEach(image=>image.close());throw error;}
+  return {w,h,frames,fps,tiles,fullWidth:expected.w,fullHeight:expected.h};
+ }catch(error){tiles.forEach(image=>drawer.release(image));throw error;}
+}
+const assets='/assets/rig_platform/';
+let previewReady;
+function nextPaint(){return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}
+function prepareCaravan(signal){
+ if(!previewReady)previewReady=(async()=>{
+  const image=src=>{const item=new Image();item.src=src;return item.decode();};
+  const ribbon=getComputedStyle(dialog).getPropertyValue('--arrival-ribbon').trim().slice(5,-2);
+  const reflection=assets+'images/rig-vesper-reflections.svg?v=warm-1';
+  const arabic='معاينة منصة الحفارات افتح الكرفان';
+  await Promise.all([scene.decode(),image(ribbon),image(reflection),image('/media/mark.webp'),
+   document.fonts.load('400 16px Readex',arabic),document.fonts.load('700 32px Readex',arabic),
+   document.fonts.load('400 16px Readex','Rig Platform'),document.fonts.load('700 32px Readex','Rig Platform')]);
+  // Inert, non-modal sizing lets the glass observer finish its paths before the first tap.
+  dialog.inert=true;dialog.setAttribute('data-preview-warm','');dialog.setAttribute('open','');
+  try{await nextPaint();if(!dialog.querySelector('.rp-vesper-ready'))throw Error('Preview glass not ready');}
+  finally{dialog.removeAttribute('open');dialog.removeAttribute('data-preview-warm');dialog.inert=false;}
+ })().catch(error=>{previewReady=undefined;throw error;});
+ return new Promise((resolve,reject)=>{
+  const abort=()=>reject(Error('Preview preparation cancelled'));
+  if(signal.aborted){abort();return;}
+  signal.addEventListener('abort',abort,{once:true});
+  previewReady.then(resolve,reject).finally(()=>signal.removeEventListener('abort',abort));
+ });
 }
 async function setFilm(){
  const track=upright.matches?'portrait':'wide',expected=fullFilm[track];
- const src=`/media/landing-${track}-v2.mp4`,slides=`/media/landing-${track}-scrub-v1.pack`;
+ const src=`/media/landing-${track}-v2.mp4`,slides=`/media/landing-${track}-scrub-v2.pack`;
  if(!motion.matches&&wanted===src)return;
- const id=++request;mediaRequest?.abort();touch=undefined;cancelDetail();
+ const id=++request;mediaRequest?.abort();touch=undefined;
  clearFrames();emptyScene();
  if(objectURL){video.removeAttribute('src');video.load();URL.revokeObjectURL(objectURL);objectURL=undefined;}
  if(motion.matches){wanted='';gate.hidden=true;switcher.inert=door.inert=false;return;}
  const controller=new AbortController(),signal=controller.signal;mediaRequest=controller;wanted=src;
  gate.hidden=false;switcher.inert=door.inert=true;setProgress(0);updateLoadState('loading');
+ let drawer;
  let timeout;const read=[0,0];
  function waitForActivity(){clearTimeout(timeout);timeout=setTimeout(()=>controller.abort(),45000);}
  async function receive(path,target,mime,index){
@@ -178,8 +192,12 @@ async function setFilm(){
   if(bytes!==target||signal.aborted)throw Error('Incomplete landing media');
   return new Blob(parts,{type:mime});
  }
- let decoded;
+ let decoded,finalShot;
+ const preview=prepareCaravan(signal).then(()=>true,()=>false);
  try{
+  try{renderer??=makeScrubRenderer(canvasFallback,canvasFallback===canvas);}
+  catch{canvasFallback=canvas.cloneNode();canvas.replaceWith(canvasFallback);renderer=makeScrubRenderer(canvasFallback,false);}
+  drawer=renderer;
   waitForActivity();await previewCacheReady();if(request!==id||signal.aborted)throw Error('Film load cancelled');
   const [movie,pack]=await Promise.all([receive(src,expected.bytes,'video/mp4',0),receive(slides,expected.atlas,'application/octet-stream',1)]);
   if(request!==id||signal.aborted)throw Error('Film load cancelled');
@@ -189,11 +207,13 @@ async function setFilm(){
   if(video.videoWidth!==expected.w||video.videoHeight!==expected.h||Math.abs(video.duration-expected.seconds)>.08)throw Error('Unexpected film metadata');
   await inspectSeek((expected.frames-1)/12,signal);waitForActivity();
   const end=document.createElement('canvas');end.width=expected.w;end.height=expected.h;end.getContext('2d',{alpha:false}).drawImage(video,0,0);
-  decoded=await parseAtlas(pack,expected,signal,(ready,count)=>{waitForActivity();if(request===id)setProgress(94+Math.floor(5*ready/count));});
-  if(request!==id||signal.aborted)throw Error('Film load cancelled');
-  atlas=decoded;decoded=undefined;fullEnd=end;setProgress(100);ui.dataset.entryMotion='active';showFrame();gate.hidden=true;switcher.inert=door.inert=false;
+  finalShot=drawer.prepare(end);
+  drawer.size(expected.w,expected.h);
+  decoded=await parseAtlas(pack,expected,signal,drawer,(ready,count)=>{waitForActivity();if(request===id)setProgress(94+Math.floor(5*ready/count));});
+  if(!await preview||request!==id||signal.aborted)throw Error('Landing scene not ready');
+  atlas=decoded;decoded=undefined;fullEnd=finalShot;finalShot=undefined;setProgress(100);ui.dataset.entryMotion='active';showFrame();gate.hidden=true;switcher.inert=door.inert=false;
  }catch{
-  controller.abort();decoded?.tiles.forEach(image=>image.close());
+  controller.abort();decoded?.tiles.forEach(image=>drawer.release(image));if(finalShot)drawer.release(finalShot);
   if(request===id){wanted='';emptyScene();updateLoadState('error');}
  }finally{clearTimeout(timeout);}
 }

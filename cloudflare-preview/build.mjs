@@ -14,13 +14,13 @@ if (outsideSource === '' || !outsideSource.startsWith('../')) throw new Error('U
 
 const media = new Map();
 for (const line of (await readFile(join(here, 'approved-media.sha256'), 'utf8')).trim().split('\n')) {
-  const m = /^([a-f0-9]{64})  ((?:sp\d\d|sw\d\d)\.pack|(?:doorway|mark|terminal-wide|terminal-portrait)\.webp|landing-(?:wide|portrait)-(?:v[12]\.mp4|scrub-v1\.pack))$/.exec(line);
+  const m = /^([a-f0-9]{64})  ((?:sp\d\d|sw\d\d)\.pack|(?:doorway|mark|terminal-wide|terminal-portrait)\.webp|landing-(?:wide|portrait)-(?:v[12]\.mp4|scrub-v[12]\.pack))$/.exec(line);
   if (!m || media.has(m[2])) throw new Error('Invalid or duplicate approved media entry');
   const bytes = await readFile(join(mediaDir, m[2]));
   if (bytes.length > 25 * 1024 ** 2 || createHash('sha256').update(bytes).digest('hex') !== m[1]) throw new Error(`Unexpected bytes for ${m[2]}`);
   media.set(m[2], bytes);
 }
-if (media.size !== 49 || !media.has('mark.webp')) throw new Error('Incomplete approved media manifest');
+if (media.size !== 51 || !media.has('mark.webp')) throw new Error('Incomplete approved media manifest');
 
 const css = [
   'animated-rigs.css','rig-caravan.css','rig-fleet-diagram.css','rig-glass.css',
@@ -42,7 +42,7 @@ for (const [folder, names] of Object.entries({ css, js, fonts, images })) {
 }
 for (const [name, folder] of Object.entries({
   'rig-public-entry.css':'css', 'rig-post-tour.css':'css', 'animated-rigs.mjs':'js', 'rig-public-entry.mjs':'js',
-  'rig-post-tour.mjs':'js', 'rig-page-turn.mjs':'js', 'source-scroll-film.mjs':'js', 'rig-cache-ready.mjs':'js', 'OFL.txt':'fonts',
+  'rig-post-tour.mjs':'js', 'rig-page-turn.mjs':'js', 'source-scroll-film.mjs':'js', 'rig-cache-ready.mjs':'js', 'rig-scrub-renderer.mjs':'js', 'OFL.txt':'fonts',
 })) await copyFile(join(here, name), join(assets, folder, basename(name)));
 await writeFile(join(assets, 'css/animated-rigs.css'), '\n.rp-preview-pending::before{background:#9b8a72;box-shadow:none}\n', { flag:'a' });
 await mkdir(join(output, 'media'));
