@@ -117,3 +117,33 @@ test('same records password yields distinct individual windows and images; repla
  }
  corrupt=true;assert.equal((await records(req('/slots/1/media/wide',headers('a')),deps)).status,502);
 });
+
+test('optional app code flow creates only the matching opaque actor cookie and never falls back to the shared records password',async()=>{
+ const token='e'.repeat(43),code='FixtureAlphaCode12345678';const calls=[];let live=false,canRevoke=false;
+ const deps={...env,RIG_APP_CODE_GATE:'1',RIG_SCOPED_PANELS:{fetch:async r=>{
+  const p=new URL(r.url).pathname;calls.push(p);
+  if(p==='/v1/session/code'){
+   assert.deepEqual(await r.json(),{code});assert.equal(r.headers.get('Cookie'),null);
+   live=true;return Response.json({opaqueSession:token,private_metadata:'not forwarded'},{headers:{'X-Dummy':'not forwarded'}});
+  }
+  if(r.headers.get('Cookie')!==`__Host-rig_actor=${token}`||!live)return Response.json({}, {status:401});
+  if(p==='/v1/session/logout'){
+   if(!canRevoke)return Response.json({}, {status:503});
+   live=false;return Response.json({ok:true});
+  }
+  if(p==='/v1/slots')return Response.json({slots:[3],expiresAt:Math.floor(Date.now()/1000)+800});
+  return Response.json({}, {status:404});
+ }}};
+ const stage=await records(req(''),deps);assert.equal(stage.status,401);assert.equal(stage.headers.get('X-Rig-Records-Mode'),'personal_code');
+ const old=cookie(await auth());assert.equal((await records(req('',{Cookie:old}),deps)).status,401);
+ const wrong=await records(form('/session',{password:'wrong'}),deps);
+ assert.equal(wrong.status,401);assert.equal(calls.length,0);
+ const login=await records(form('/session',{password:code}),deps);
+ assert.equal(login.status,200);assert.deepEqual(await login.json(),{refresh:true});assert.equal(login.headers.get('X-Dummy'),null);
+ const set=login.headers.get('Set-Cookie');assert.match(set,/^__Host-rig_actor=e{43}; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=900$/);
+ const personal={Cookie:set.split(';')[0]};assert.deepEqual((await (await records(req('',personal),deps)).json()).slots,[3]);
+ assert.equal((await records(req('/slots/2/media/wide',personal),deps)).status,404);
+ const logout=()=>records(new Request(origin+route+'/logout',{method:'POST',headers:{Origin:origin,...personal}}),deps);
+ const notConfirmed=await logout();assert.equal(notConfirmed.status,503);assert.equal(notConfirmed.headers.get('Set-Cookie'),null);
+ canRevoke=true;assert.equal((await logout()).status,200);assert.equal((await records(req('',personal),deps)).status,401);
+});

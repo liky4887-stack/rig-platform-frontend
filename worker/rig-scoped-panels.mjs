@@ -5,7 +5,7 @@ const patterns = /^\/api\/rig-records\/slots\/(?:[1-9]|1[0-2])(?:\/(?:media\/(?:
 const point = /^p(?:0[1-9]|1[0-9]|2[01])$/;
 export const isScopedRigRoute = path => patterns.test(path);
 
-function actorCookie(request) {
+export function actorCookie(request) {
  const parts = (request.headers.get('Cookie') || '').split(';').map(x => x.trim()).filter(x => x.startsWith('__Host-rig_actor='));
  if (parts.length !== 1) return null;
  return /^__Host-rig_actor=[a-zA-Z0-9_-]{32,512}$/.test(parts[0]) ? parts[0] : null;
@@ -61,7 +61,7 @@ export async function scopedRigSlots(request,env) {
   const {status,data}=await scopedRequest(request,env,'',4096);
   if([401,403,404].includes(status))return {slots:[],individualAccess:'required'};
   if(status!==200||!Array.isArray(data?.slots)||data.slots.length>12||new Set(data.slots).size!==data.slots.length||data.slots.some(v=>!Number.isSafeInteger(v)||v<1||v>12))return {slots:[],individualAccess:'unavailable'};
-  return {slots:data.slots,individualAccess:'verified'};
+  return {slots:data.slots,individualAccess:'verified',...(Number.isSafeInteger(data.expiresAt)?{expiresAt:data.expiresAt}:{})};
  }catch{return {slots:[],individualAccess:'unavailable'};}
 }
 export async function scopedRigRoute(request, env, reply) {

@@ -53,3 +53,5 @@
 .rp-records-form :disabled{opacity:.61;cursor:not-allowed}.rp-records-message{min-height:1.5em;margin:.25rem 0;color:var(--rig-ink)}
 .rp-records-overlay[data-records-locked]{width:min(96vw,43rem)}
 .rp-records-overlay :is(.rp-account-state,.rp-session-active,.rp-kicker,.rp-records-logout)[hidden]{display:none}
+
+.rp-records-form[data-personal-code] .rp-records-submit:not(:disabled){color:#fff;background:#725232;border-color:#725232}

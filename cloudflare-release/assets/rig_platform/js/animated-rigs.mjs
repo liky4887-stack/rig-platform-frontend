@@ -377,10 +377,11 @@ const diagramText={
 };
 const formatSlot=n=>String(n).padStart(2,'0');
 const accessCopy={
- ar:{title:'تسجيل الدخول',intro:'أدخل كلمة مرور السجلات. يتطلب عرض الخانات حسابًا شخصيًا مصرحًا له.',password:'كلمة السر',enter:'دخول',checking:'جاري التحقق…',unavailable:'الدخول للسجلات غير جاهز حالياً. الجولة متاحة.',incorrect:'كلمة السر غير صحيحة.',limited:'محاولات كثيرة. جرّب بعد دقيقة.',offline:'تعذّر الاتصال. جرّب مرة ثانية.',logout:'تسجيل الخروج',logoutFailed:'ما قدرناش نأكد تسجيل الخروج. جرّب مرة ثانية.'},
- en:{title:'Sign in',intro:'Enter the records password. Viewing slots also requires an authorized personal account.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
+ ar:{title:'تسجيل الدخول',intro:'أدخل كلمة مرور السجلات. يتطلب عرض الخانات حسابًا شخصيًا مصرحًا له.',password:'كلمة السر',enter:'دخول',checking:'جاري التحقق…',unavailable:'الدخول للسجلات غير جاهز حالياً. الجولة متاحة.',incorrect:'كلمة السر غير صحيحة.',incorrectCode:'الرمز الشخصي غير صحيح.',limited:'محاولات كثيرة. جرّب بعد دقيقة.',offline:'تعذّر الاتصال. جرّب مرة ثانية.',logout:'تسجيل الخروج',logoutFailed:'ما قدرناش نأكد تسجيل الخروج. جرّب مرة ثانية.'},
+ en:{title:'Sign in',intro:'Enter the records password. Viewing slots also requires an authorized personal account.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',incorrectCode:'Incorrect personal code.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
 };
 const accessPath='/api/rig-records';
+let personalCodeMode=false;
 let access={phase:'locked',message:'',slots:[],scope:''},pendingAccess,expiryTimer,closeScopedScene;
 function state(phase,message='',slots=[],scope=''){access={phase,message,slots,scope};render();}
 function clearAccess(){pendingAccess?.abort();pendingAccess=null;clearTimeout(expiryTimer);state('locked');}
@@ -388,6 +389,7 @@ async function fetchRecords(path,body,signal){
  const response=await fetch(accessPath+path,{method:body===undefined?'GET':'POST',
   signal,credentials:'same-origin',redirect:'error',cache:'no-store',
   ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+ if(response.headers.get('X-Rig-Records-Mode')==='personal_code')personalCodeMode=true;
  return {status:response.status,data:await response.json()};
 }
 function begin(){pendingAccess?.abort();pendingAccess=new AbortController();return pendingAccess;}
@@ -403,9 +405,10 @@ async function requestRecords(password){
  try{
   const result=await (password===undefined?fetchRecords('',undefined,operation.signal):fetchRecords('/session',{password},operation.signal));
   if(operation!==pendingAccess||operation.signal.aborted||!overlay.open)return;
+  if(result.status===200&&result.data?.refresh===true&&password!==undefined){void requestRecords();return;}
   if(accept(result))return;
   if(result.status===503)state('unavailable','unavailable');
-  else if(result.status===401)state('locked',password===undefined?'':'incorrect');
+  else if(result.status===401)state('locked',password===undefined?'':personalCodeMode?'incorrectCode':'incorrect');
   else if(result.status===429)state('locked','limited');
   else state('locked','offline');
  }catch{if(operation===pendingAccess&&!operation.signal.aborted&&overlay.open)state('locked','offline');}
@@ -446,12 +449,12 @@ function render(){
  dataTitle.textContent=granted?L.rigs:A.title;
  if(!granted){
   const gate=append('section','rp-records-sign-in',undefined,body);
-  append('p','rp-fleet-intro',A.intro,gate);
-  const form=append('form','rp-records-form',undefined,gate);form.addEventListener('submit',event=>{
+  append('p','rp-fleet-intro',personalCodeMode?(ar?'أدخل رمزك الشخصي لفتح نافذتك الخاصة.':'Enter your personal code to open your private workspace.'):A.intro,gate);
+  const form=append('form','rp-records-form',undefined,gate);form.toggleAttribute('data-personal-code',personalCodeMode);form.addEventListener('submit',event=>{
    event.preventDefault();if(access.phase!=='locked'||!field.value)return;
    const password=field.value;field.value='';void requestRecords(password);
   });
-  const label=append('label','',A.password,form);label.htmlFor='rp-records-password';
+  const label=append('label','',personalCodeMode?(ar?'الرمز الشخصي':'Personal code'):A.password,form);label.htmlFor='rp-records-password';
   const field=append('input','',undefined,form);field.id='rp-records-password';field.type='password';field.name='password';field.autocomplete='current-password';field.required=true;field.maxLength=128;
   const submit=append('button','rp-pill rp-records-submit',A.enter,form);submit.type='submit';submit.disabled=access.phase!=='locked';
   field.disabled=access.phase==='checking';
