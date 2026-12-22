@@ -377,12 +377,12 @@ const diagramText={
 };
 const formatSlot=n=>String(n).padStart(2,'0');
 const accessCopy={
- ar:{title:'تسجيل الدخول',intro:'أدخل كلمة السر لعرض خانات الحفارات.',password:'كلمة السر',enter:'دخول',checking:'جاري التحقق…',unavailable:'الدخول للسجلات غير جاهز حالياً. الجولة متاحة.',incorrect:'كلمة السر غير صحيحة.',limited:'محاولات كثيرة. جرّب بعد دقيقة.',offline:'تعذّر الاتصال. جرّب مرة ثانية.',logout:'تسجيل الخروج',logoutFailed:'ما قدرناش نأكد تسجيل الخروج. جرّب مرة ثانية.'},
- en:{title:'Sign in',intro:'Enter the password to view the rig slots.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
+ ar:{title:'تسجيل الدخول',intro:'أدخل كلمة مرور السجلات. يتطلب عرض الخانات حسابًا شخصيًا مصرحًا له.',password:'كلمة السر',enter:'دخول',checking:'جاري التحقق…',unavailable:'الدخول للسجلات غير جاهز حالياً. الجولة متاحة.',incorrect:'كلمة السر غير صحيحة.',limited:'محاولات كثيرة. جرّب بعد دقيقة.',offline:'تعذّر الاتصال. جرّب مرة ثانية.',logout:'تسجيل الخروج',logoutFailed:'ما قدرناش نأكد تسجيل الخروج. جرّب مرة ثانية.'},
+ en:{title:'Sign in',intro:'Enter the records password. Viewing slots also requires an authorized personal account.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
 };
 const accessPath='/api/rig-records';
-let access={phase:'locked',message:'',slots:[]},pendingAccess,expiryTimer,closeScopedScene;
-function state(phase,message='',slots=[]){access={phase,message,slots};render();}
+let access={phase:'locked',message:'',slots:[],scope:''},pendingAccess,expiryTimer,closeScopedScene;
+function state(phase,message='',slots=[],scope=''){access={phase,message,slots,scope};render();}
 function clearAccess(){pendingAccess?.abort();pendingAccess=null;clearTimeout(expiryTimer);state('locked');}
 async function fetchRecords(path,body,signal){
  const response=await fetch(accessPath+path,{method:body===undefined?'GET':'POST',
@@ -393,8 +393,8 @@ async function fetchRecords(path,body,signal){
 function begin(){pendingAccess?.abort();pendingAccess=new AbortController();return pendingAccess;}
 function accept(reply){
  const ids=reply.data?.slots,expiry=reply.data?.expiresAt;
- if(reply.status!==200||!Array.isArray(ids)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>12)||!Number.isInteger(expiry)||expiry*1000<=Date.now())return false;
- clearTimeout(expiryTimer);state('unlocked','',ids);
+ if(reply.status!==200||!Array.isArray(ids)||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>12)||!Number.isInteger(expiry)||expiry*1000<=Date.now())return false;
+ clearTimeout(expiryTimer);state('unlocked','',ids,reply.data.individualAccess);
  expiryTimer=setTimeout(clearAccess,Math.min(1800000,expiry*1000-Date.now()));return true;
 }
 async function requestRecords(password){
@@ -421,16 +421,16 @@ async function showSlot(n,name,workspace,card){
   const result=await fetchRecords(`/slots/${n}`,undefined,operation.signal);
   if(operation!==pendingAccess||operation.signal.aborted||!overlay.open||!card.isConnected)return;
   if(result.status===401){clearAccess();return;}
-  if(result.status!==200||result.data.slot!==n){state('locked','offline');return;}
-  if(result.data.status==='illustration'||(result.data.status==='linked'&&Array.isArray(result.data.points))){
-   closeScopedScene=mountScopedScene(workspace,{slot:n,allowed:result.data.points||[],name,language:lang,loadPanel:fetchRecords,illustration:result.data.status==='illustration',onClose:()=>{closeScopedScene=null;if(card.isConnected)card.focus();}});
+  if(result.status!==200||result.data.slot!==n){void requestRecords();return;}
+  if(result.data.status==='linked'&&Array.isArray(result.data.points)){
+   closeScopedScene=mountScopedScene(workspace,{slot:n,allowed:result.data.points||[],name,language:lang,loadPanel:fetchRecords,hasArt:result.data.hasArt===true,onClose:()=>{closeScopedScene=null;if(card.isConnected)card.focus();}});
    return;
   }
-  if(result.data.status!=='unlinked')return;
+  if(result.data.status!=='pending_real')return;
   const ar=lang==='ar';
   const dlg=append('dialog','rp-entry-panel rp-vesper-record',undefined,workspace);const shell=append('section','rp-entry-shell rp-vesper-surface',undefined,dlg);
   const header=append('h3','',name,shell);header.id='preview-slot-heading';dlg.setAttribute('aria-labelledby',header.id);
-  append('p','rp-note',ar?'ربط الحفارة بسجلها والمشهد الخاص ما زال قيد الإعداد.':'This rig is not yet linked to a record or its protected scene.',shell);
+  append('p','rp-note',ar?'الخانة بانتظار سجل حفارة حقيقي ومعتمد.':'This slot is awaiting a verified real rig record.',shell);
   const close=append('button','rp-pill',ar?'الرجوع للخانات':'Back to the slots',shell);close.type='button';close.onclick=()=>dlg.close();
   dlg.addEventListener('close',()=>{dlg.remove();card.focus();},{once:true});dlg.showModal();close.focus();
  }catch{if(operation===pendingAccess&&!operation.signal.aborted)state('locked','offline');}
@@ -460,10 +460,11 @@ function render(){
  const workspace=append('section','rp-visual-fleet',undefined,body);
  const hint=append('p','rp-fleet-intro',ar?'اختر خانة. تظهر النقاط المسموح بها فقط بعد اعتماد الربط.':'Choose a slot. Only permitted points appear after its rig link is approved.',workspace);
  hint.id='rp-visual-fleet-hint';
+ if(!access.slots.length){hint.textContent=access.scope==='unavailable'?(ar?'تعذّر التحقق من صلاحيات الحساب الشخصي.':'Personal access verification is unavailable.'):access.scope==='verified'?(ar?'لا توجد خانات مخصّصة لهذا الحساب.':'No rig slots are assigned to this account.'):(ar?'سجّل الدخول بحسابك الشخصي لعرض نافذتك الخاصة.':'An individual account is required to open your assigned workspace.');return;}
  const grid=append('div','rp-platform-slots',undefined,workspace);grid.setAttribute('aria-describedby',hint.id);
  for(const n of access.slots){
   const name=`${words.slot} ${formatSlot(n)}`,card=append('button','rp-platform-slot',undefined,grid);card.type='button';card.dataset.slot=String(n);
-  append('span','rp-slot-num',formatSlot(n)+' / '+access.slots.length,card);append('strong','',name,card);append('small','',words.pending,card);
+  append('span','rp-slot-num',formatSlot(n)+' / 12',card);append('strong','',name,card);append('small','',words.diagram,card);
   card.onclick=()=>void showSlot(n,name,workspace,card);
  }
 }

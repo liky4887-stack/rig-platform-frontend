@@ -25,3 +25,5 @@
 .rp-secure-panel-kicker,.rp-secure-panel-state{color:#504536}
 [data-rig-theme="dark"] .rp-secure-panel-surface{color:#f5f1e9}
 [data-rig-theme="dark"] .rp-secure-panel-kicker,[data-rig-theme="dark"] .rp-secure-panel-state{color:#d4e4e9}
+
+.rp-secure-scene-without-art{display:flex;flex-wrap:wrap;gap:.75rem;justify-content:center;padding:1rem}

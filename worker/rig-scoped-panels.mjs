@@ -29,22 +29,12 @@ async function cappedBytes(response,max) {
  return bytes;
 }
 
-const artwork = Object.freeze({
- wide:{key:'rig-approved/v1/rig-landscape.webp',sha256:'ffdeb6937bd122557853de41673f42127af0f520c53776abddc6e8e4f5bfd07d',size:151342},
- portrait:{key:'rig-approved/v1/rig-portrait.webp',sha256:'11f73faedda767e8a1080524a9a0556cd513da2f7d67458233cbb7f127af8c20',size:225984},
-});
 const artHeaders = Object.freeze({'Content-Type':'image/webp','Cache-Control':'no-store, private','Vary':'Cookie',
  'Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff'});
-export const approvedArtManifest = artwork;
 
-async function artReady(store) {
- if (typeof store?.head!=='function'||typeof store?.get!=='function') return false;
- try { return (await Promise.all(Object.values(artwork).map(async art => (await store.head(art.key))?.size===art.size))).every(Boolean); }
- catch { return false; }
-}
-async function readArtwork(store,variant,reply) {
- const art=artwork[variant];
- if (!art||!store?.get) return reply({error:'not_found'},404);
+async function readArtwork(store,art,variant,reply) {
+ if (!art||!store?.get||typeof art.key!=='string'||!new RegExp(`^rig-private/[a-z0-9][a-z0-9-]{0,47}/${variant}\\.webp$`).test(art.key)||
+      !Number.isSafeInteger(art.size)||art.size<1||art.size>1_500_000||!(/^[a-f0-9]{64}$/).test(art.sha256??''))return reply({error:'not_found'},404);
  try {
   const object=await store.get(art.key);
   if (!object?.body||object.size!==art.size) return reply({error:'not_found'},404);
@@ -55,25 +45,38 @@ async function readArtwork(store,variant,reply) {
  } catch { return reply({error:'artwork_unavailable'},502); }
 }
 
+async function scopedRequest(request,env,suffix,max) {
+ const actor=actorCookie(request);
+ if(!actor)return {status:401};
+ if(typeof env.RIG_SCOPED_PANELS?.fetch!=='function')return {status:502};
+ const response=await env.RIG_SCOPED_PANELS.fetch(new Request(`https://rig-panels.internal/v1/slots${suffix}`,{
+  headers:{Cookie:actor,Accept:'application/json'},redirect:'error',
+ }));
+ if([401,403,404].includes(response.status))return {status:response.status};
+ if(!response.ok||!/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type')||''))return {status:502};
+ return {status:200,data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await cappedBytes(response,max)))};
+}
+export async function scopedRigSlots(request,env) {
+ try {
+  const {status,data}=await scopedRequest(request,env,'',4096);
+  if([401,403,404].includes(status))return {slots:[],individualAccess:'required'};
+  if(status!==200||!Array.isArray(data?.slots)||data.slots.length>12||new Set(data.slots).size!==data.slots.length||data.slots.some(v=>!Number.isSafeInteger(v)||v<1||v>12))return {slots:[],individualAccess:'unavailable'};
+  return {slots:data.slots,individualAccess:'verified'};
+ }catch{return {slots:[],individualAccess:'unavailable'};}
+}
 export async function scopedRigRoute(request, env, reply) {
  const url = new URL(request.url), suffix = url.pathname.slice(root.length), [id, kind, variant] = suffix.split('/');
  if (!isScopedRigRoute(url.pathname) || url.search) return reply({error:'not_found'},404);
- const art=env.RIG_APPROVED_SCENE_MEDIA;
- if (kind==='media') return readArtwork(art,variant,reply);
- const unlinked = async () => kind ? reply({error:'not_found'},404) :
-  reply({slot:Number(id),status:(await artReady(art))?'illustration':'unlinked'});
- const actor = actorCookie(request);
- if (!actor || !env.RIG_SCOPED_PANELS?.fetch) return unlinked();
  try {
-  const response = await env.RIG_SCOPED_PANELS.fetch(new Request(`https://rig-panels.internal/v1/slots/${suffix}`, {
-   headers:{Cookie:actor,Accept:'application/json'},redirect:'error',
-  }));
-  if ([401,403,404].includes(response.status)) return unlinked();
-  if (!response.ok||!/^application\/json(?:\s*;|$)/i.test(response.headers.get('Content-Type')||'')) return reply({error:'panel_unavailable'},502);
-  const data = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await cappedBytes(response,150000)));
-  if (kind==='panels') return panel(data,reply);
-  if (data?.slot!==Number(id) || data.status!=='linked' || !Array.isArray(data.points) || data.points.length>21 ||
-      new Set(data.points).size!==data.points.length || !data.points.every(x=>typeof x==='string'&&point.test(x))) return unlinked();
-  return reply({slot:Number(id),status:'linked',points:data.points});
- } catch { return reply({error:'panel_unavailable'},502); }
+  const {status,data}=await scopedRequest(request,env,`/${suffix}`,kind==='panels'?150000:4096);
+  if([401,403,404].includes(status))return reply({error:'not_found'},404);
+  if(status!==200)return reply({error:'panel_unavailable'},502);
+  if(kind==='media')return readArtwork(env.RIG_APPROVED_SCENE_MEDIA,data?.asset,variant,reply);
+  if(kind==='panels')return panel(data,reply);
+  if(data?.slot!==Number(id))return reply({error:'not_found'},404);
+  if(data.status==='pending_real')return reply({slot:Number(id),status:'pending_real'});
+  if(data.status!=='linked'||typeof data.hasArt!=='boolean'||!Array.isArray(data.points)||data.points.length>21||
+    new Set(data.points).size!==data.points.length||!data.points.every(x=>typeof x==='string'&&point.test(x)))return reply({error:'not_found'},404);
+  return reply({slot:Number(id),status:'linked',points:data.points,hasArt:data.hasArt});
+ }catch{return reply({error:'panel_unavailable'},502);}
 }

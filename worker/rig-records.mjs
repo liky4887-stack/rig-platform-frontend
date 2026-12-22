@@ -1,10 +1,9 @@
-import {isScopedRigRoute,scopedRigRoute} from './rig-scoped-panels.mjs';
+import {isScopedRigRoute,scopedRigRoute,scopedRigSlots} from './rig-scoped-panels.mjs';
 const root='/api/rig-records';
 const production='https://rig.faiad-bergen.workers.dev';
 const cookieName='__Host-rig_records';
 const ttl=30*60;
 const encoder=new TextEncoder();
-const slots=Object.freeze(Array.from({length:12},(_,index)=>index+1));
 const responseHeaders={
  'Cache-Control':'no-store, private','Content-Type':'application/json; charset=utf-8','Vary':'Cookie',
  'X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin','Referrer-Policy':'no-referrer',
@@ -47,7 +46,11 @@ export async function records(request,env){
  if(!read&&path!==`${root}/session`&&path!==`${root}/logout`)return reply({error:'not_found'},404);
  if(request.method!==(read?'GET':'POST'))return reply({error:'method_not_allowed'},405,{Allow:read?'GET':'POST'});
  if(!read&&request.headers.get('Origin')!==url.origin)return reply({error:'origin_not_allowed'},403);
- if(path===`${root}/logout`)return reply({ok:true},200,{'Set-Cookie':cookie('',0)});
+ if(path===`${root}/logout`){
+  const headers=new Headers(responseHeaders);headers.append('Set-Cookie',cookie('',0));
+  headers.append('Set-Cookie','__Host-rig_actor=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');
+  return Response.json({ok:true},{headers});
+ }
  if(!configured(env))return reply({error:'records_unavailable'},503);
  const password=recordsPass(env),key=await keyOf(recordsKey(env));
  const now=Math.floor(Date.now()/1000);
@@ -55,7 +58,7 @@ export async function records(request,env){
   const expiresAt=await authenticated(request,key,password,now);
   if(!expiresAt)return reply({error:'sign_in_required'},401);
   if(detail)return scopedRigRoute(request,env,reply);
-  return reply({slots,expiresAt});
+  return reply({...await scopedRigSlots(request,env),expiresAt});
  }
  // Cloudflare tells the Worker the connecting IP. Do not accept a client-selected key.
  const rate=await env.RIG_RECORDS_RATE.limit({key:`rig-records:${request.headers.get('CF-Connecting-IP')||'unknown'}`});
@@ -66,7 +69,7 @@ export async function records(request,env){
  if(!await crypto.subtle.verify('HMAC',key,expected,message('password',candidate)))return reply({error:'incorrect_password'},401);
  const expiry=String(now+ttl),nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
  const signature=hex(await mac(key,message('session',password,expiry,nonce)));
- return reply({slots,expiresAt:+expiry},200,{'Set-Cookie':cookie(`${expiry}.${nonce}.${signature}`,ttl)});
+ return reply({...await scopedRigSlots(request,env),expiresAt:+expiry},200,{'Set-Cookie':cookie(`${expiry}.${nonce}.${signature}`,ttl)});
 }
 const gateRoot = "/rig-gate";
 const gateCookie = "__Host-rig_gate";
