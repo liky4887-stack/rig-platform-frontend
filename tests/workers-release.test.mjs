@@ -16,7 +16,7 @@ test('linked Worker publishes only the completed static release, not the source/
   assert.equal(config.name, 'rig');
   assert.deepEqual(config.assets, { directory:'./cloudflare-release',binding:'ASSETS',run_worker_first:['/api/rig-records','/api/rig-records/*'],html_handling:'auto-trailing-slash', not_found_handling:'none' });
   const files = readdirSync(dir, { withFileTypes:true, recursive:true }).filter(e => !e.isDirectory()).map(e => join(e.parentPath, e.name));
-  assert.equal(files.length, 91);
+  assert.equal(files.length, 94);
   assert(!files.some(file => !/\/media\/landing-(?:wide|portrait)-v[12]\.mp4$/.test(file)&&/(?:\.mp4|\.mov|\.jpg|\.jpe?g|\.sql|\.zip|\.key|\/\.env.*|\/rig-(?:landscape|portrait)\.webp)$/i.test(file)));
   const homepage=read('index.html').toString();
   const animated=source('cloudflare-preview/rig-platform-animated.html');

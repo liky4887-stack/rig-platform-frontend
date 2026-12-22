@@ -1,3 +1,4 @@
+import {mountScopedScene} from './rig-scoped-scene.mjs';
 import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-yard-frames.mjs';
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
@@ -380,7 +381,7 @@ const accessCopy={
  en:{title:'Sign in',intro:'Enter the password to view the rig slots.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
 };
 const accessPath='/api/rig-records';
-let access={phase:'locked',message:'',slots:[]},pendingAccess,expiryTimer;
+let access={phase:'locked',message:'',slots:[]},pendingAccess,expiryTimer,closeScopedScene;
 function state(phase,message='',slots=[]){access={phase,message,slots};render();}
 function clearAccess(){pendingAccess?.abort();pendingAccess=null;clearTimeout(expiryTimer);state('locked');}
 async function fetchRecords(path,body,signal){
@@ -420,7 +421,12 @@ async function showSlot(n,name,workspace,card){
   const result=await fetchRecords(`/slots/${n}`,undefined,operation.signal);
   if(operation!==pendingAccess||operation.signal.aborted||!overlay.open||!card.isConnected)return;
   if(result.status===401){clearAccess();return;}
-  if(result.status!==200||result.data.slot!==n||result.data.status!=='unlinked'){state('locked','offline');return;}
+  if(result.status!==200||result.data.slot!==n){state('locked','offline');return;}
+  if(result.data.status==='linked'&&Array.isArray(result.data.points)){
+   closeScopedScene=mountScopedScene(workspace,{slot:n,allowed:result.data.points,name,language:lang,loadPanel:fetchRecords,onClose:()=>{closeScopedScene=null;if(card.isConnected)card.focus();}});
+   return;
+  }
+  if(result.data.status!=='unlinked')return;
   const ar=lang==='ar';
   const dlg=append('dialog','rp-entry-panel rp-vesper-record',undefined,workspace);const shell=append('section','rp-entry-shell rp-vesper-surface',undefined,dlg);
   const header=append('h3','',name,shell);header.id='preview-slot-heading';dlg.setAttribute('aria-labelledby',header.id);
@@ -431,6 +437,7 @@ async function showSlot(n,name,workspace,card){
  finally{card.disabled=false;}
 }
 function render(){
+ closeScopedScene?.();
  body.replaceChildren();
  const ar=lang==='ar', words=diagramText[lang]||diagramText.ar,A=accessCopy[lang]||accessCopy.ar;
  const granted=access.phase==='unlocked';
@@ -451,7 +458,7 @@ function render(){
   const message=append('p','rp-records-message',A[access.message]||'',form);message.setAttribute('role','status');return;
  }
  const workspace=append('section','rp-visual-fleet',undefined,body);
- const hint=append('p','rp-fleet-intro',ar?'معاينة الخانات فقط. لا عرض لسجلات فعلية ولا حفظ.':'Layout preview only. No live records or saving.',workspace);
+ const hint=append('p','rp-fleet-intro',ar?'اختر خانة. تظهر النقاط المسموح بها فقط بعد اعتماد الربط.':'Choose a slot. Only permitted points appear after its rig link is approved.',workspace);
  hint.id='rp-visual-fleet-hint';
  const grid=append('div','rp-platform-slots',undefined,workspace);grid.setAttribute('aria-describedby',hint.id);
  for(const n of access.slots){

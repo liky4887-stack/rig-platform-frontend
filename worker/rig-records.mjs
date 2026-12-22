@@ -1,3 +1,4 @@
+import {isScopedRigRoute,scopedRigRoute} from './rig-scoped-panels.mjs';
 const root='/api/rig-records';
 const production='https://rig.faiad-bergen.workers.dev';
 const cookieName='__Host-rig_records';
@@ -41,7 +42,7 @@ export async function records(request,env){
  const url=new URL(request.url), path=url.pathname;
  if(url.origin!==production&&!(env.RIG_RECORDS_DEV==='local'&&/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url.origin)))return reply({error:'records_unavailable'},503);
  if(request.headers.get('Sec-Fetch-Site')==='cross-site')return reply({error:'origin_not_allowed'},403);
- const detail=/^\/api\/rig-records\/slots\/(?:[1-9]|1[0-2])$/.test(path);
+ const detail=isScopedRigRoute(path);
  const read=path===root||detail;
  if(!read&&path!==`${root}/session`&&path!==`${root}/logout`)return reply({error:'not_found'},404);
  if(request.method!==(read?'GET':'POST'))return reply({error:'method_not_allowed'},405,{Allow:read?'GET':'POST'});
@@ -53,7 +54,7 @@ export async function records(request,env){
  if(read){
   const expiresAt=await authenticated(request,key,password,now);
   if(!expiresAt)return reply({error:'sign_in_required'},401);
-  if(detail)return reply({slot:Number(path.split('/').at(-1)),status:'unlinked'});
+  if(detail)return scopedRigRoute(request,env,reply);
   return reply({slots,expiresAt});
  }
  // Cloudflare tells the Worker the connecting IP. Do not accept a client-selected key.
@@ -66,39 +67,6 @@ export async function records(request,env){
  const expiry=String(now+ttl),nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
  const signature=hex(await mac(key,message('session',password,expiry,nonce)));
  return reply({slots,expiresAt:+expiry},200,{'Set-Cookie':cookie(`${expiry}.${nonce}.${signature}`,ttl)});
-}
-const BACKEND = "https://erpnext-mig-qqc.jh.frappe.cloud";
-function proxyPath(p) {
-  if (p === root || p.startsWith(root + "/")) return false;
-  if (p.startsWith("/api/")) return true;
-  if (p.startsWith("/files/")) return true;
-  if (p.startsWith("/private/files/")) return true;
-  return false;
-}
-async function proxyFetch(request) {
-  const u = new URL(request.url);
-  const target = new URL(u.pathname + u.search, BACKEND);
-  const h = new Headers(request.headers);
-  h.set("host", new URL(BACKEND).host);
-  h.delete("content-length");
-  if (h.has("origin")) h.set("origin", BACKEND);
-  const ref = h.get("referer");
-  if (ref && ref.startsWith(u.origin)) h.set("referer", BACKEND + ref.slice(u.origin.length));
-  let body = null;
-  if (!["GET","HEAD"].includes(request.method)) {
-    const ab = await request.arrayBuffer();
-    if (ab.byteLength > 0) body = ab;
-  }
-  const resp = await fetch(target, { method: request.method, headers: h, body, redirect: "manual" });
-  const out = new Headers(resp.headers);
-  const cookies = out.getSetCookie ? out.getSetCookie() : (out.get("set-cookie") ? [out.get("set-cookie")] : []);
-  if (cookies.length) {
-    out.delete("set-cookie");
-    for (const c of cookies) out.append("set-cookie", c.replace(/;\s*Domain=[^;]+/gi, ""));
-  }
-  const loc = out.get("location");
-  if (loc && loc.startsWith(BACKEND)) out.set("location", loc.slice(BACKEND.length) || "/");
-  return new Response(resp.body, { status: resp.status, statusText: resp.statusText, headers: out });
 }
 const gateRoot = "/rig-gate";
 const gateCookie = "__Host-rig_gate";
@@ -118,10 +86,8 @@ function recordsKey(env) {
   return typeof k === "string" ? k.trim() : "";
 }
 function gateConfigured(env) {
-  return typeof normSecret(env.RIG_GATE_CODE, "CODE=") === "string" && normSecret(env.RIG_GATE_CODE, "CODE=").length >= 4 && normSecret(env.RIG_GATE_CODE, "CODE=").length <= 128
-    && typeof normSecret(env.RIG_GATE_KEY, "GATE_KEY=") === "string" && /^[a-f0-9]{64}$/i.test(normSecret(env.RIG_GATE_KEY, "GATE_KEY="))
-    && typeof normSecret(env.RIG_ERP_API_KEY, "API_KEY=") === "string" && normSecret(env.RIG_ERP_API_KEY, "API_KEY=").length > 0
-    && typeof normSecret(env.RIG_ERP_API_SECRET, "API_SECRET=") === "string" && normSecret(env.RIG_ERP_API_SECRET, "API_SECRET=").length > 0;
+  const code=normSecret(env.RIG_GATE_CODE, "CODE=");
+  return code.length>=4&&code.length<=128&&/^[a-f0-9]{64}$/i.test(normSecret(env.RIG_GATE_KEY, "GATE_KEY="));
 }
 function gateMessage(...values) {
   return encoder.encode(JSON.stringify(["rig-gate-v1", ...values]));
@@ -187,37 +153,9 @@ export default { async fetch(request, env) {
   if (path === root || path.startsWith(root + "/")) {
     try { return await records(request, env); } catch { return reply({ error: "records_unavailable" }, 503); }
   }
-  if (path === gateRoot + "/debug" && request.method === "GET") {
-    const rawCode = env["RIG_GATE_CODE"];
-    const rawKey = env["RIG_GATE_KEY"];
-    const rawApiKey = env["RIG_ERP_API_KEY"];
-    const rawApiSecret = env["RIG_ERP_API_SECRET"];
-    const len = (v) => typeof v === "string" ? v.length : -1;
-    const normCode = normSecret(rawCode, "CODE=");
-    const normKey = normSecret(rawKey, "GATE_KEY=");
-    return reply({
-      raw: { codeLen: len(rawCode), keyLen: len(rawKey), apiKeyLen: len(rawApiKey), apiSecretLen: len(rawApiSecret) },
-      norm: { codeLen: normCode.length, keyLen: normKey.length },
-      valid: {
-        code: normCode.length >= 4 && normCode.length <= 128,
-        key: /^[a-f0-9]{64}$/i.test(normKey),
-        apiKey: normSecret(rawApiKey, "API_KEY=").length > 0,
-        apiSecret: normSecret(rawApiSecret, "API_SECRET=").length > 0
-      },
-      configured: gateConfigured(env)
-    });
-  }
   if (path === gateRoot || path.startsWith(gateRoot + "/")) {
     try { return await gate(request, env); } catch (e) { return reply({ error: "gate_unavailable" }, 503); }
   }
-  if (proxyPath(path)) {
-    if (!gateConfigured(env)) return reply({ error: "proxy_unavailable" }, 503);
-    if (!(await gateAuthenticated(request, env))) return reply({ error: "login_required" }, 401);
-    const h = new Headers(request.headers);
-    h.set("authorization", "token " + normSecret(env.RIG_ERP_API_KEY, "API_KEY=") + ":" + normSecret(env.RIG_ERP_API_SECRET, "API_SECRET="));
-    h.delete("cookie");
-    const req2 = new Request(request, { headers: h });
-    try { return await proxyFetch(req2); } catch (e) { return new Response("proxy_error: " + String(e && e.message || e), { status: 502 }); }
-  }
+  if (/^\/(?:api|files|private\/files)(?:\/|$)/.test(path)) return reply({error:'not_found'},404);
   return env.ASSETS.fetch(request);
 }};

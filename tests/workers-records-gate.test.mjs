@@ -50,3 +50,41 @@ test('an unavailable login allows password typing without enabling submission',(
  assert.match(code,/submit\.disabled=access\.phase!=='locked'/);
  assert.match(code,/event\.preventDefault\(\);if\(access\.phase!=='locked'\|\|!field\.value\)return;/);
 });
+
+test('scoped scenes require both records gate and real actor validation, and each point has its own path',async()=>{
+ const calls=[];
+ const panels={...env,RIG_SCOPED_PANELS:{fetch:async r=>{
+  const p=new URL(r.url).pathname;calls.push(p);
+  assert.deepEqual([...r.headers.keys()].sort(),['accept','cookie']);
+  assert.equal(r.headers.get('Cookie'),'__Host-rig_actor='+'a'.repeat(40));
+  if(p.endsWith('/p02'))return Response.json({}, {status:403});
+  if(p.endsWith('/portrait'))return new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'image/webp','Set-Cookie':'unsafe=1'}});
+  if(p.endsWith('/p01'))return Response.json({fields:[{label:'Property',value:'Approved fixture'}],extra:'discarded',write:true});
+  return Response.json({slot:1,status:'linked',points:['p01'],private:'discarded'});
+ }}};
+ const actor='__Host-rig_actor='+'a'.repeat(40);
+ const share=cookie(await auth());
+ const roles={Cookie:`${actor}; ${share}`,Authorization:'browser-not-authoritative','x-rig-role':'administrator'};
+ assert.equal((await records(req('/slots/1',{Cookie:actor}),panels)).status,401);
+ assert.deepEqual(await (await records(req('/slots/1',{Cookie:share}),panels)).json(),{slot:1,status:'unlinked'});
+ assert.equal(calls.length,0);
+ assert.deepEqual(await (await records(req('/slots/1',roles),panels)).json(),{slot:1,status:'linked',points:['p01']});
+ assert.deepEqual(await (await records(req('/slots/1/panels/p01',roles),panels)).json(),{fields:[{label:'Property',value:'Approved fixture'}],write:false});
+ assert.equal((await records(req('/slots/1/panels/p02',roles),panels)).status,404);
+ const media=await records(req('/slots/1/media/portrait',roles),panels);
+ assert.equal(media.status,200);assert.match(media.headers.get('Cache-Control'),/no-store/);assert.equal(media.headers.get('Set-Cookie'),null);
+ assert.equal((await records(req('/slots/1/panels/p22',roles),panels)).status,404);
+ assert.deepEqual(calls,['/v1/slots/1','/v1/slots/1/panels/p01','/v1/slots/1/panels/p02','/v1/slots/1/media/portrait']);
+ for(const path of ['/api/resource/Rig','/api/resource/Rig%20ERP%20Reference','/private/files/rig.webp'])
+  assert.equal((await worker.fetch(new Request(origin+path,{headers:roles}),panels)).status,404);
+});
+
+test('21 point keys and both approved coordinate maps are distinct and contained on image',async()=>{
+ const {points,pointIds,sceneVariants}=await import('../cloudflare-release/assets/rig_platform/js/rig-scoped-scene-map.mjs');
+ assert.equal(new Set(points.map(x=>x[0])).size,21);
+ assert.equal(new Set(pointIds).size,21);
+ for(const model of Object.values(sceneVariants)){
+  assert.equal(model.anchors.length,21);const [w,h]=model.size;
+  for(const [x,y,lx,ly] of model.anchors)assert(x>=0&&y>=0&&lx>=0&&ly>=0&&x<=w&&lx<=w&&y<=h&&ly<=h);
+ }
+});

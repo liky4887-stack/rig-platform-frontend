@@ -41,7 +41,7 @@ for (const [folder, names] of Object.entries({ css, js, fonts, images })) {
   await Promise.all(names.map(name => copyFile(join(publicDir, folder, name), join(assets, folder, name))));
 }
 for (const [name, folder] of Object.entries({
-  'rig-public-entry.css':'css', 'rig-post-tour.css':'css', 'animated-rigs.mjs':'js', 'rig-public-entry.mjs':'js',
+  'rig-scoped-scene.css':'css', 'rig-scoped-scene.mjs':'js', 'rig-scoped-scene-map.mjs':'js', 'rig-public-entry.css':'css', 'rig-post-tour.css':'css', 'animated-rigs.mjs':'js', 'rig-public-entry.mjs':'js',
   'rig-post-tour.mjs':'js', 'rig-page-turn.mjs':'js', 'source-scroll-film.mjs':'js', 'rig-cache-ready.mjs':'js', 'rig-scrub-renderer.mjs':'js', 'OFL.txt':'fonts',
 })) await copyFile(join(here, name), join(assets, folder, basename(name)));
 await writeFile(join(assets, 'css/animated-rigs.css'), '\n.rp-preview-pending::before{background:#9b8a72;box-shadow:none}\n', { flag:'a' });
