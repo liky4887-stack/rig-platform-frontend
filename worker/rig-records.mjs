@@ -1,3 +1,4 @@
+import {isScopedRigRoute,scopedRigRoute,scopedRigSlots,actorCookie} from './rig-scoped-panels.mjs';
 const root='/api/rig-records';
 const production='https://rig.faiad-bergen.workers.dev';
 const cookieName='__Host-rig_records';
@@ -41,6 +42,13 @@ export async function records(request,env){
  const url=new URL(request.url), path=url.pathname;
  if(url.origin!==production&&!(env.RIG_RECORDS_DEV==='local'&&/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url.origin)))return reply({error:'records_unavailable'},503);
  if(request.headers.get('Sec-Fetch-Site')==='cross-site')return reply({error:'origin_not_allowed'},403);
+ if(env.RIG_APP_CODE_GATE==='1'){
+  const detail=isScopedRigRoute(path), read=path===root||detail;
+  if(!read&&path!==`${root}/session`&&path!==`${root}/logout`)return reply({error:'not_found'},404);
+  if(request.method!==(read?'GET':'POST'))return reply({error:'method_not_allowed'},405,{Allow:read?'GET':'POST'});
+  if(!read&&request.headers.get('Origin')!==url.origin)return reply({error:'origin_not_allowed'},403);
+  try{return await appCodeRecords(request,env,path,detail);}catch{return reply({error:'records_unavailable'},503,appGateOptions);}
+ }
  const detail=/^\/api\/rig-records\/slots\/(?:[1-9]|1[0-2])$/.test(path);
  const read=path===root||detail;
  if(!read&&path!==`${root}/session`&&path!==`${root}/logout`)return reply({error:'not_found'},404);
@@ -66,6 +74,53 @@ export async function records(request,env){
  const expiry=String(now+ttl),nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
  const signature=hex(await mac(key,message('session',password,expiry,nonce)));
  return reply({slots,expiresAt:+expiry},200,{'Set-Cookie':cookie(`${expiry}.${nonce}.${signature}`,ttl)});
+}
+const appLife=900;
+const appGateOptions={'X-Rig-Records-Mode':'personal_code'};
+function clearedCookies(){
+ const headers=new Headers(responseHeaders);headers.append('Set-Cookie',cookie('',0));
+ headers.append('Set-Cookie','__Host-rig_actor=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0');
+ return Response.json({ok:true},{headers});
+}
+async function appCodeRecords(request,env,path,detail){
+ const service=env.RIG_SCOPED_PANELS;
+ const appReply=(body,status=200,extra={})=>reply(body,status,{...extra,...appGateOptions});
+ if(typeof service?.fetch!=='function')return appReply({error:'records_unavailable'},503);
+ const previous=actorCookie(request);
+ const relay=(endpoint,headers,body)=>service.fetch(new Request(`https://rig-panels.internal/v1/session/${endpoint}`,{method:'POST',headers,body,redirect:'manual'}));
+ if(path===`${root}/logout`){
+  if(previous){
+   const result=await relay('logout',{Cookie:previous});
+   if(!result.ok)return appReply({error:'not_confirmed'},503);
+  }
+  return clearedCookies();
+ }
+ if(path===`${root}/session`){
+  if(typeof env.RIG_RECORDS_RATE?.limit!=='function')return appReply({error:'records_unavailable'},503);
+  if(!(await env.RIG_RECORDS_RATE.limit({key:`rig-personal:${request.headers.get('CF-Connecting-IP')||'unknown'}`})).success)return appReply({error:'try_later'},429);
+  const body=await input(request),code=body?.password;
+  if(typeof code!=='string'||!/^[A-Za-z0-9]{24}$/.test(code))return appReply({error:'incorrect_password'},401);
+  const r=await relay('code',{'Content-Type':'application/json'},JSON.stringify({code}));
+  if(r.status===429)return appReply({error:'try_later'},429);
+  if(r.status===401)return appReply({error:'incorrect_password'},401);
+  // Do not forward relay headers, keys, session JSON or identity metadata to the browser.
+  if(!r.ok||!/^application\/json(?:\s*;|$)/i.test(r.headers.get('Content-Type')??''))return appReply({error:'records_unavailable'},503);
+  const reader=r.body?.getReader(), data=[];let size=0;
+  if(!reader)return appReply({error:'records_unavailable'},503);
+  try{for(;;){const {value,done}=await reader.read();if(done)break;size+=value.length;if(size>256){await reader.cancel();return appReply({error:'records_unavailable'},503);}data.push(value);}}
+  finally{reader.releaseLock();}
+  const bytes=new Uint8Array(size);let offset=0;for(const block of data){bytes.set(block,offset);offset+=block.length;}
+  const token=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)).opaqueSession;
+  if(typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return appReply({error:'records_unavailable'},503);
+  // Return an empty body envelope; the browser then loads its roster with the new cookie.
+  return appReply({refresh:true},200,{'Set-Cookie':`__Host-rig_actor=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${appLife}`});
+ }
+ if(!previous)return appReply({error:'sign_in_required'},401);
+ if(detail)return scopedRigRoute(request,env,reply);
+ const scope=await scopedRigSlots(request,env),now=Math.floor(Date.now()/1000);
+ if(scope.individualAccess==='unavailable')return appReply({error:'records_unavailable'},503);
+ if(scope.individualAccess!=='verified'||!Number.isSafeInteger(scope.expiresAt)||scope.expiresAt<=now||scope.expiresAt>now+appLife)return appReply({error:'sign_in_required'},401);
+ return appReply(scope);
 }
 const BACKEND = "https://erpnext-mig-qqc.jh.frappe.cloud";
 function proxyPath(p) {
