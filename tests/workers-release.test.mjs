@@ -10,9 +10,11 @@ const source = file => readFileSync(new URL(`../${file}`, import.meta.url), 'utf
 
 test('linked Worker publishes only the completed static release, not the source/templates', () => {
   const config = JSON.parse(source('wrangler.jsonc'));
-  assert.deepEqual(Object.keys(config).filter(k => !['keep_vars','observability'].includes(k)).sort(), ['assets','compatibility_date','main','name','ratelimits']);
+  assert.deepEqual(Object.keys(config).filter(k => !['keep_vars','observability'].includes(k)).sort(), ['assets','compatibility_date','main','name','previews','ratelimits']);
   assert.equal(config.main,'worker/rig-records.mjs');
   assert.deepEqual(config.ratelimits,[{name:'RIG_RECORDS_RATE',namespace_id:'7341621',simple:{limit:6,period:60}}]);
+  assert.deepEqual(config.previews,{ratelimits:[{...config.ratelimits[0],namespace_id:'927416503'}]});
+  assert.notEqual(config.previews.ratelimits[0].namespace_id,config.ratelimits[0].namespace_id);
   assert.equal(config.name, 'rig');
   assert.deepEqual(config.assets, { directory:'./cloudflare-release',binding:'ASSETS',run_worker_first:['/api/rig-records','/api/rig-records/*'],html_handling:'auto-trailing-slash', not_found_handling:'none' });
   const files = readdirSync(dir, { withFileTypes:true, recursive:true }).filter(e => !e.isDirectory()).map(e => join(e.parentPath, e.name));

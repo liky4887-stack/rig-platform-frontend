@@ -22,6 +22,15 @@
       }
     }
   ],
+  "previews": {
+    "ratelimits": [
+      {
+        "name": "RIG_RECORDS_RATE",
+        "namespace_id": "927416503",
+        "simple": { "limit": 6, "period": 60 }
+      }
+    ]
+  },
   "keep_vars": true,
   "observability": {
     "logs": {
