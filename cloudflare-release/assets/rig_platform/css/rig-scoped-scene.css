@@ -21,3 +21,7 @@
 @media(max-width:700px) and (orientation:portrait){.rp-secure-scene-tag{font-size:clamp(9px,2.25cqw,12px);padding:.11rem .2rem}.rp-secure-scene-anchor{width:26px;height:26px}.rp-secure-scene-anchor::after{width:8px;height:8px}}
 
 .rp-secure-scene-anchor[data-zone="1"]{--point-tone:#f0bf86}.rp-secure-scene-anchor[data-zone="2"]{--point-tone:#bce5e6}.rp-secure-scene-anchor[data-zone="3"]{--point-tone:#d8c8f5}
+.rp-secure-panel-surface{color:#2a241d}
+.rp-secure-panel-kicker,.rp-secure-panel-state{color:#504536}
+[data-rig-theme="dark"] .rp-secure-panel-surface{color:#f5f1e9}
+[data-rig-theme="dark"] .rp-secure-panel-kicker,[data-rig-theme="dark"] .rp-secure-panel-state{color:#d4e4e9}

@@ -58,7 +58,6 @@ test('scoped scenes require both records gate and real actor validation, and eac
   assert.deepEqual([...r.headers.keys()].sort(),['accept','cookie']);
   assert.equal(r.headers.get('Cookie'),'__Host-rig_actor='+'a'.repeat(40));
   if(p.endsWith('/p02'))return Response.json({}, {status:403});
-  if(p.endsWith('/portrait'))return new Response(new Uint8Array([1,2,3]),{headers:{'Content-Type':'image/webp','Set-Cookie':'unsafe=1'}});
   if(p.endsWith('/p01'))return Response.json({fields:[{label:'Property',value:'Approved fixture'}],extra:'discarded',write:true});
   return Response.json({slot:1,status:'linked',points:['p01'],private:'discarded'});
  }}};
@@ -72,9 +71,9 @@ test('scoped scenes require both records gate and real actor validation, and eac
  assert.deepEqual(await (await records(req('/slots/1/panels/p01',roles),panels)).json(),{fields:[{label:'Property',value:'Approved fixture'}],write:false});
  assert.equal((await records(req('/slots/1/panels/p02',roles),panels)).status,404);
  const media=await records(req('/slots/1/media/portrait',roles),panels);
- assert.equal(media.status,200);assert.match(media.headers.get('Cache-Control'),/no-store/);assert.equal(media.headers.get('Set-Cookie'),null);
+ assert.equal(media.status,404);
  assert.equal((await records(req('/slots/1/panels/p22',roles),panels)).status,404);
- assert.deepEqual(calls,['/v1/slots/1','/v1/slots/1/panels/p01','/v1/slots/1/panels/p02','/v1/slots/1/media/portrait']);
+ assert.deepEqual(calls,['/v1/slots/1','/v1/slots/1/panels/p01','/v1/slots/1/panels/p02']);
  for(const path of ['/api/resource/Rig','/api/resource/Rig%20ERP%20Reference','/private/files/rig.webp'])
   assert.equal((await worker.fetch(new Request(origin+path,{headers:roles}),panels)).status,404);
 });
@@ -87,4 +86,18 @@ test('21 point keys and both approved coordinate maps are distinct and contained
   assert.equal(model.anchors.length,21);const [w,h]=model.size;
   for(const [x,y,lx,ly] of model.anchors)assert(x>=0&&y>=0&&lx>=0&&ly>=0&&x<=w&&lx<=w&&y<=h&&ly<=h);
  }
+});
+
+test('approved artwork does not depend on record authorization and rejects replacement bytes',async()=>{
+ const {approvedArtManifest}=await import('../worker/rig-scoped-panels.mjs');
+ const art={head:async key=>Object.values(approvedArtManifest).find(x=>x.key===key),get:async key=>{
+  const {size}=Object.values(approvedArtManifest).find(x=>x.key===key);
+  return {size,body:new Response(new Uint8Array(size)).body};
+ }};
+ const deps={...env,RIG_APPROVED_SCENE_MEDIA:art,RIG_SCOPED_PANELS:{fetch:async()=>{throw new Error('unexpected read');}}};
+ for(const suffix of ['/slots/1','/slots/1/media/wide','/slots/1/panels/p01'])assert.equal((await records(req(suffix),deps)).status,401);
+ const headers={Cookie:cookie(await auth())};
+ assert.deepEqual(await (await records(req('/slots/1',headers),deps)).json(),{slot:1,status:'illustration'});
+ assert.equal((await records(req('/slots/1/panels/p01',headers),deps)).status,404);
+ assert.equal((await records(req('/slots/1/media/wide',headers),deps)).status,502);
 });

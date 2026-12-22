@@ -141,3 +141,10 @@ test('touch film covers the large viewport without changing its scroll distance'
  assert.match(css,/\.rp-yard:has\(>\.rp-cinematic\)\{height:calc\(620svh \+ 100lvh\)\}/);
  assert.match(css,/\.rp-yard>\.rp-cinematic\{height:100lvh\}/);
 });
+
+test('glass optics have no generic ERP overlay, guessed slot binding or click interception',()=>{
+  for(const content of [source('public/js/rig-vesper-optics.js'),read('assets/rig_platform/js/rig-vesper-optics.js').toString()]){
+    assert.match(content,/rp-vesper-surface/);
+    assert.doesNotMatch(content,/rig-frappe-dialog|showCreateRigDialog|showRigDialog|stopImmediatePropagation|\/api\//);
+  }
+});

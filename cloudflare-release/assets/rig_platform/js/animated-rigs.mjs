@@ -422,8 +422,8 @@ async function showSlot(n,name,workspace,card){
   if(operation!==pendingAccess||operation.signal.aborted||!overlay.open||!card.isConnected)return;
   if(result.status===401){clearAccess();return;}
   if(result.status!==200||result.data.slot!==n){state('locked','offline');return;}
-  if(result.data.status==='linked'&&Array.isArray(result.data.points)){
-   closeScopedScene=mountScopedScene(workspace,{slot:n,allowed:result.data.points,name,language:lang,loadPanel:fetchRecords,onClose:()=>{closeScopedScene=null;if(card.isConnected)card.focus();}});
+  if(result.data.status==='illustration'||(result.data.status==='linked'&&Array.isArray(result.data.points))){
+   closeScopedScene=mountScopedScene(workspace,{slot:n,allowed:result.data.points||[],name,language:lang,loadPanel:fetchRecords,illustration:result.data.status==='illustration',onClose:()=>{closeScopedScene=null;if(card.isConnected)card.focus();}});
    return;
   }
   if(result.data.status!=='unlinked')return;
