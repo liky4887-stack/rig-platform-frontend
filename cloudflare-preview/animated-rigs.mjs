@@ -1,3 +1,4 @@
+import {mountRoleWorkspace,readRoleWorkspace} from './rig-role-workspace.mjs';
 import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-yard-frames.mjs';
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
@@ -380,8 +381,8 @@ const accessCopy={
  en:{title:'Sign in',intro:'Enter the password to view the rig slots.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
 };
 const accessPath='/api/rig-records';
-let access={phase:'locked',message:'',slots:[],personal:false},pendingAccess,expiryTimer;
-function state(phase,message='',slots=[],personal=false){access={phase,message,slots,personal};render();}
+let access={phase:'locked',message:'',slots:[],personal:false,workspace:null},pendingAccess,expiryTimer;
+function state(phase,message='',slots=[],personal=false,workspace=null){access={phase,message,slots,personal,workspace};render();}
 function clearAccess(){pendingAccess?.abort();pendingAccess=null;clearTimeout(expiryTimer);state('locked');}
 async function fetchRecords(path,body,signal){
  const response=await fetch(accessPath+path,{method:body===undefined?'GET':'POST',
@@ -392,9 +393,12 @@ async function fetchRecords(path,body,signal){
 function begin(){pendingAccess?.abort();pendingAccess=new AbortController();return pendingAccess;}
 function accept(reply){
  const ids=reply.data?.slots,expiry=reply.data?.expiresAt;
- if(reply.status!==200||!Array.isArray(ids)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>12)||!Number.isInteger(expiry)||expiry*1000<=Date.now())return false;
+ const raw=reply.personal&&reply.data?.individualAccess==='verified'?reply.data.workspace:undefined;
+ const workspace=raw==null?null:readRoleWorkspace(raw);
+ if(raw!=null&&!workspace)return false;
+ if(reply.status!==200||!Array.isArray(ids)||(!ids.length&&!workspace)||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>12)||!Number.isInteger(expiry)||expiry*1000<=Date.now())return false;
  if(reply.personal&&reply.data.individualAccess!=='verified')return false;
- clearTimeout(expiryTimer);state('unlocked','',ids,reply.personal===true);
+ clearTimeout(expiryTimer);state('unlocked','',ids,reply.personal===true,workspace);
  expiryTimer=setTimeout(clearAccess,Math.min(1800000,expiry*1000-Date.now()));return true;
 }
 async function requestRecords(password){
@@ -476,6 +480,10 @@ function render(){
   const submit=append('button','rp-pill rp-records-submit',A.enter,form);submit.type='submit';submit.disabled=access.phase!=='locked';
   field.disabled=access.phase==='checking';
   const message=append('p','rp-records-message',A[access.message]||'',form);message.setAttribute('role','status');return;
+ }
+ if(personal&&access.workspace){
+  mountRoleWorkspace(body,{version:1,...access.workspace},{language:lang,slots:access.slots,openRig:(n,card,area)=>void showSlot(n,`${words.slot} ${formatSlot(n)}`,area,card)});
+  return;
  }
  const workspace=append('section','rp-visual-fleet',undefined,body);
  const hint=append('p','rp-fleet-intro',personal?(ar?'اختر حفارة لعرض سجل الهوية المصرح به. الوصول للقراءة فقط.':'Select a rig to view its authorized identity record. Read-only access.'):(ar?'معاينة الخانات فقط. لا عرض لسجلات فعلية ولا حفظ.':'Layout preview only. No live records or saving.'),workspace);

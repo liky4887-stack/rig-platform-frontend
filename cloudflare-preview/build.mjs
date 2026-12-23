@@ -28,7 +28,7 @@ const css = [
 ];
 const js = [
   'animated-rig-hotspots.mjs','animated-scroll-preload.mjs','animated-yard-frames.mjs',
-  'rig-split-slider.mjs','rig-theme.js','rig-vesper-optics.js',
+  'rig-split-slider.mjs','rig-theme.js','rig-vesper-optics.js','rig-role-workspace.mjs','rig-role-workspace.css',
   'rig-wordmark-footer.mjs',
 ];
 const fonts = [400,500,600,700].map(weight => `readex-pro-arabic-${weight}-normal.woff2`)
