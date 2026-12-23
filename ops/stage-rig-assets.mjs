@@ -4,11 +4,12 @@ import {extname,join} from 'node:path';
 import {blake3} from 'hash-wasm';
 
 const account=process.env.RIG_ASSETS_ACCOUNT;
-const worker='rig'; // Refuse other Worker names for this one-asset operation.
-const pinned='e59cf0ba2dc6257d0f2d8297bbddb7a5633e75cf';
+const worker='rig';
+const pinned='6328636ed194f8a24a52953d9f8d5351f46f8a49';
 const expected=process.env.RIG_ASSETS_LIVE_VERSION;
 const root='cloudflare-release';
-const changed='/assets/rig_platform/js/animated-rigs.mjs';
+const changed=['animated-rigs.mjs','rig-vesper-optics.js'].map(name=>'/assets/rig_platform/js/'+name);
+const site='https://rig.faiad-bergen.workers.dev';
 const credential=process.env.CLOUDFLARE_API_TOKEN;
 const api=`https://api.cloudflare.com/client/v4/accounts/${account}/workers`;
 const run=(...args)=>execFileSync('git',args,{encoding:'utf8'}).trim();
@@ -36,32 +37,39 @@ const settings=v=>JSON.stringify([v.main_module,v.compatibility_date,v.compatibi
 async function main(){
  ensure(run('rev-parse','HEAD')===pinned,'wrong tested source revision');
  const diffs=run('diff','--name-only','HEAD^','HEAD','--',root).split('\n');
- ensure(diffs.length===1&&diffs[0]===root+changed,'more than the approved live asset changed');
+ ensure(JSON.stringify(diffs)===JSON.stringify(changed.map(path=>root+path)),'the approved live asset set changed');
  const manifest={};
  for(const path of files().sort()){
   const value=readFileSync(join(root,path));manifest['/'+path]={size:value.length,hash:await digest(path,value)};
  }
- const prev=execFileSync('git',['show','HEAD^:'+root+changed]);
- ensure(await digest(changed,prev)===process.env.RIG_ASSETS_OLD_HASH,'asset hash algorithm did not match the observed current asset');
+ const verifyBaseline=async()=>{
+  for(const path of changed){
+   const prev=execFileSync('git',['show','HEAD^:'+root+path]);
+   const r=await fetch(site+path,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+   ensure(r.ok&&prev.equals(Buffer.from(await r.arrayBuffer())),`live baseline differs: ${path}`);
+  }
+ };
  if(process.env.RIG_ASSET_DRY_RUN==='1'){
-  console.log(`Verified ${Object.keys(manifest).length} paths and the old asset hash; no provider actions`);return;
+  await verifyBaseline();console.log(`Verified ${Object.keys(manifest).length} paths and both live asset baselines; no provider writes`);return;
  }
  ensure(/^[a-f0-9]{32}$/.test(account||'')&&/^[a-f0-9-]{36}$/.test(expected||''),'missing scoped target settings');
  ensure(credential,'existing Workers Builds token is not available to this scoped command');
  const before=await provider(latestPath);
  ensure(before.id===expected&&one(await active(),expected),'production or latest changed; no asset operation started');
+ await verifyBaseline();
  const session=await provider(`/scripts/${worker}/assets-upload-session`,{method:'POST',json:{manifest}});
- const asset=manifest[changed];
- ensure(Array.isArray(session.buckets)&&session.buckets.flat().every(x=>x===asset.hash)&&session.buckets.flat().length<=1,'a baseline asset was unexpectedly missing; no version was patched');
+ const allowed=new Map(changed.map(path=>[manifest[path].hash,path]));
+ const pending=Array.isArray(session.buckets)?session.buckets.flat():null;
+ ensure(pending&&pending.every(hash=>allowed.has(hash))&&new Set(pending).size===pending.length,'a baseline asset was unexpectedly missing; no version was patched');
  let completion=session.jwt;
- if(session.buckets.flat().length){
-  const b64=readFileSync(root+changed).toString('base64');
-  const form=new FormData();form.set(asset.hash,new Blob([b64],{type:'application/javascript; charset=utf-8'}),asset.hash);
+ if(pending.length){
+  const form=new FormData();
+  for(const hash of pending){const asset=readFileSync(root+allowed.get(hash)).toString('base64');form.set(hash,new Blob([asset],{type:'application/javascript; charset=utf-8'}),hash);}
   completion=(await provider('/assets/upload?base64=true',{method:'POST',body:form,token:session.jwt})).jwt;
  }
  ensure(typeof completion==='string'&&completion.length>30,'no completion token');
  ensure((await provider(latestPath)).id===expected&&one(await active(),expected),'production or latest changed during asset preparation');
- const staged=await provider(latestPath,{method:'PATCH',patch:true,json:{assets:{jwt:completion},annotations:{'workers/message':`Assets only: verified records sign-in refresh ${pinned.slice(0,7)}`}}});
+ const staged=await provider(latestPath,{method:'PATCH',patch:true,json:{assets:{jwt:completion},annotations:{'workers/message':`Assets only: exact scoped Rig identity view ${pinned.slice(0,7)}`}}});
  ensure(staged.id&&staged.id!==expected,'did not create a distinct candidate version');
  const candidate=await provider(latestPath);
  ensure(candidate.id===staged.id&&settings(candidate)===settings(before),'candidate settings differ; do not deploy');
