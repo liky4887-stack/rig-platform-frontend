@@ -5,7 +5,8 @@ import {build} from 'esbuild';
 const account='7cfb0c9afd16be4f860ef2ecec25a503';
 const reviewed='2fba793554500c89f5bd0d48efc32da66c5957f2';
 const registry='rig-private-auth-registry',receiver='rig-private-receiver';
-const [worker,expected,verifyID]=process.argv.slice(2),stage=process.env.RIG_WORKER_STAGE_MODE==='stage';
+let [worker,expected,verifyID]=process.argv.slice(2);
+const stage=process.env.RIG_WORKER_STAGE_MODE==='stage';
 const token=process.env.CLOUDFLARE_API_TOKEN;
 const api=`https://api.cloudflare.com/client/v4/accounts/${account}/workers`;
 const check=(x,message)=>{if(!x)throw Error(message);};
@@ -29,7 +30,15 @@ async function main(){
  const code=bundled[0].contents,hash=createHash('sha256').update(code).digest('hex');
  if(process.env.RIG_WORKER_STAGE_MODE==='validate'){console.log(`BUNDLE ${worker} ${code.length} SHA256=${hash}`);return;}
  const verify=process.env.RIG_WORKER_STAGE_MODE==='verify';
- check((stage||verify)&&isID(expected)&&token,'missing verified active baseline or the existing build privilege');
+ check(token&&(stage||verify),'missing existing build privilege or mode');
+ if(verify){
+  check(worker===receiver&&expected==='8320b244'&&verifyID==='de9866ce-8621-42c5-9296-8ba0fc981da8','not the reviewed receiver versions');
+  const current=(await cf(`/scripts/${worker}/deployments`)).deployments[0].versions;
+  check(current.length===1&&current[0].percentage===100&&isID(current[0].version_id)&&current[0].version_id.startsWith(expected+'-'),'live rollback baseline changed');
+  expected=current[0].version_id;
+  check((await cf(`/workers/${worker}/versions/latest`)).id===verifyID,'latest inactive candidate changed');
+ }
+ check(isID(expected),'missing verified active baseline');
  const latest=`/workers/${worker}/versions/latest`;
  const active=async()=>{const xs=(await cf(`/scripts/${worker}/deployments`)).deployments[0].versions;return xs.length===1&&xs[0].percentage===100&&xs[0].version_id===expected;};
  const b=await cf(verify?`/workers/${worker}/versions/${expected}`:latest);check(b.id===expected&&await active(),'live does not match the pinned rollback baseline');
