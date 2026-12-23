@@ -467,6 +467,8 @@ function render(){
  overlay.toggleAttribute('data-rig-personal-records',personal);
  overlay.toggleAttribute('data-records-locked',!granted);account.hidden=!granted&&access.phase!=='logoutFailed';
  signedState.hidden=!granted;source.hidden=!granted;signOut.hidden=!granted&&access.phase!=='logoutFailed';signOut.textContent=A.logout;
+ const roleView=Boolean(personal&&access.workspace);
+ dataTitle.hidden=roleView;source.hidden=!granted||roleView;signedState.hidden=!granted||roleView;returnToTour.hidden=roleView;
  dataTitle.textContent=granted?L.rigs:A.title;
  if(!granted){
   const gate=append('section','rp-records-sign-in',undefined,body);

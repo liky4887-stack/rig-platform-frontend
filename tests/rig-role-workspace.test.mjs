@@ -17,3 +17,9 @@ test('an actual empty data result differs from not-yet-connected and unassigned'
  for(const s of ['empty','not_connected','unassigned','unavailable'])assert.equal(readRoleWorkspace(w('operation-manager','tasks',s)).views[0].state,s);
  assert.equal(readRoleWorkspace(w('superintendent','maintenance','ready',[{title:'Repair history',detail:'Scoped summary',date:'2025-01-17'}])).views[0].rows.length,1);
 });
+test('projected rows with omitted optional fields can be accepted again by the renderer',()=>{
+ const input=w('superintendent','fleet','ready',[{title:'Rig 01'}]);
+ const validated=readRoleWorkspace(input);
+ assert.deepEqual(validated.views[0].rows,[{title:'Rig 01'}]);
+ assert.deepEqual(readRoleWorkspace({version:1,...validated}),validated);
+});

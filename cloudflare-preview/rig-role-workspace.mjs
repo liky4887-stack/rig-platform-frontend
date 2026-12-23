@@ -32,7 +32,7 @@ export function readRoleWorkspace(data){
  const views=[];
  for(const x of data.views){
   if(!x||!keys.includes(x.key)||seen.has(x.key)||!stateKeys.includes(x.state)||!validRows(x.rows)||(x.state==='ready')!==Boolean(x.rows.length))return null;
-  seen.add(x.key);views.push({key:x.key,state:x.state,rows:x.rows.map(({title,detail,date})=>({title,detail,date}))});
+  seen.add(x.key);views.push({key:x.key,state:x.state,rows:x.rows.map(({title,detail,date})=>({title,...(detail!==undefined?{detail}:{}),...(date!==undefined?{date}:{})}))});
  }
  return {role:data.role,views};
 }
