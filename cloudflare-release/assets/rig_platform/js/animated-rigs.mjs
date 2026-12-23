@@ -3,7 +3,7 @@ import {YARD_HEIGHT,YARD_WIDTH,YARD_TERMINAL,unit,yardFrameAt} from './animated-
 import {ScrollFilm,enhancedLandscape} from './animated-scroll-preload.mjs?v=5';
 import {mountHotspots} from './animated-rig-hotspots.mjs?v=7';
 
-import {SourceScrollFilm} from './source-scroll-film.mjs?v=cache-1';
+import {SourceScrollFilm} from './source-scroll-film.mjs?v=mobile-entry-1';
 import {mountPostTour} from './rig-post-tour.mjs?v=chapter-scroll-1';
 import {mountSplitSlider} from './rig-split-slider.mjs?v=1';
 import {mountWordmarkFooter} from './rig-wordmark-footer.mjs?v=1';
@@ -184,6 +184,8 @@ if(emblemAsset.startsWith('data:image/webp;base64,')){
 }
 const company=append('div','rp-gate-company','',gateCenter);
 const sector=append('span','rp-gate-sector','',gateCenter);
+const gateEntry=append('nav','rp-loading-entry',undefined,gate);
+const gateLogin=link('', '#fleet',gateEntry);gateLogin.setAttribute('aria-haspopup','dialog');
 const gateControls=append('div','rp-gate-controls',undefined,gate);
 const gateTitle=append('h1','rp-gate-title','',gateControls);
 const gateStatus=append('p','rp-gate-status','',gateControls);gateStatus.setAttribute('role','status');
@@ -228,6 +230,8 @@ function renderGate(){
  meter.setAttribute('aria-label',arabic?'ملفات الجولة الجاهزة':'Tour assets ready');
  retry.textContent=arabic?'إعادة المحاولة':'Retry';retry.hidden=!isFailed;
  skip.textContent=arabic?'افتح السجلات بدون الجولة':'Open records without the tour';
+ gateEntry.setAttribute('aria-label',arabic?'الدخول إلى المنصّة':'Platform sign-in');
+ gateLogin.textContent=arabic?'تسجيل الدخول':'Sign in';
 }
 let backPending=false, filmStarted=false, opener=null;
 function openRecords(event,doHistory=true){
@@ -255,7 +259,7 @@ window.addEventListener('popstate',matchRecordsHistory);
 window.addEventListener('hashchange',matchRecordsHistory);
 window.addEventListener('pagehide',()=>{if(overlay.open)clearAccess();});
 window.addEventListener('pageshow',e=>{if(e.persisted){matchRecordsHistory();if(overlay.open)void requestRecords();}});
-skip.addEventListener('click',openRecords);toData.addEventListener('click',openRecords);
+skip.addEventListener('click',openRecords);gateLogin.addEventListener('click',openRecords);toData.addEventListener('click',openRecords);
 platform.action.addEventListener('click',e=>{e.preventDefault();closeRecords();});
 const portraitMeta=append('div','rp-portrait-meta',undefined,stage);
 const portraitEyebrow=append('div','rp-portrait-eyebrow',undefined,portraitMeta);

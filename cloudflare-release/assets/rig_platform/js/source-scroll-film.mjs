@@ -21,7 +21,10 @@ export class SourceScrollFilm {
    while(!signal.aborted&&index<this.names.length){
     const name=this.names[index++], start=this.allNames.indexOf(name)*PER_PART;
     const r=await fetch(this.directory+name,{signal,cache:'default',credentials:'same-origin',redirect:'error'});
-    if(!r.ok||!/^application\/octet-stream\b/.test(r.headers.get('content-type')||''))throw Error('Invalid source track response');
+    // Static hosting can omit MIME for a .pack. The fixed-size frame checks,
+    // WebP signature, full decode, and exact dimensions below still apply.
+    const type=r.headers.get('content-type');
+    if(!r.ok||(type&&!/^application\/octet-stream\b/i.test(type)))throw Error('Invalid source track response');
     const data=await r.arrayBuffer(),headers=new DataView(data);let pos=0;
     for(let j=start;j<Math.min(this.frames.length,start+PER_PART);j++){
      if(pos+4>data.byteLength)throw Error('Incomplete source pack');
@@ -34,7 +37,8 @@ export class SourceScrollFilm {
      this.parts.set(j,verify);
      if(j===0||j===this.frames.length-1)this.bitmaps.set(j,bmp);else bmp.close();
      // The last frame is not terminal progress: all packs must pass boundary checks.
-     this.frameProgress?.(Math.min(++decoded,this.progressTotal-1),this.progressTotal);
+     decoded++;
+     this.frameProgress?.(Math.min(decoded,this.progressTotal-1),this.progressTotal);
     }
     if(pos!==data.byteLength)throw Error('Unexpected source pack data');
     this.progress(++loaded,this.names.length,name);
