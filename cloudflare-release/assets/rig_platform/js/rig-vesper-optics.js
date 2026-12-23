@@ -421,7 +421,7 @@ function findSlot(target) {
   }
 
   document.addEventListener('click', async function (e) {
-    if (e.target && e.target.closest && (e.target.closest('#rig-frappe-dialog') || e.target.closest('#rig-frappe-status'))) return;
+    if (e.target && e.target.closest && (e.target.closest('#rig-frappe-dialog, #rig-frappe-status, [data-rig-personal-records]'))) return;
     var n = findSlot(e.target);
     if (!n) return;
     e.stopImmediatePropagation();

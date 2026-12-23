@@ -380,20 +380,21 @@ const accessCopy={
  en:{title:'Sign in',intro:'Enter the password to view the rig slots.',password:'Password',enter:'Sign in',checking:'Checking access…',unavailable:'Records sign-in is not available yet. The tour is still open.',incorrect:'Incorrect password.',limited:'Too many attempts. Try again in one minute.',offline:'Could not connect. Try again.',logout:'Sign out',logoutFailed:'Sign-out could not be confirmed. Try again.'}
 };
 const accessPath='/api/rig-records';
-let access={phase:'locked',message:'',slots:[]},pendingAccess,expiryTimer;
-function state(phase,message='',slots=[]){access={phase,message,slots};render();}
+let access={phase:'locked',message:'',slots:[],personal:false},pendingAccess,expiryTimer;
+function state(phase,message='',slots=[],personal=false){access={phase,message,slots,personal};render();}
 function clearAccess(){pendingAccess?.abort();pendingAccess=null;clearTimeout(expiryTimer);state('locked');}
 async function fetchRecords(path,body,signal){
  const response=await fetch(accessPath+path,{method:body===undefined?'GET':'POST',
   signal,credentials:'same-origin',redirect:'error',cache:'no-store',
   ...(body===undefined?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
- return {status:response.status,data:await response.json()};
+ return {status:response.status,data:await response.json(),personal:response.headers.get('X-Rig-Records-Mode')==='personal_code'};
 }
 function begin(){pendingAccess?.abort();pendingAccess=new AbortController();return pendingAccess;}
 function accept(reply){
  const ids=reply.data?.slots,expiry=reply.data?.expiresAt;
  if(reply.status!==200||!Array.isArray(ids)||!ids.length||ids.length>12||new Set(ids).size!==ids.length||ids.some(id=>!Number.isInteger(id)||id<1||id>12)||!Number.isInteger(expiry)||expiry*1000<=Date.now())return false;
- clearTimeout(expiryTimer);state('unlocked','',ids);
+ if(reply.personal&&reply.data.individualAccess!=='verified')return false;
+ clearTimeout(expiryTimer);state('unlocked','',ids,reply.personal===true);
  expiryTimer=setTimeout(clearAccess,Math.min(1800000,expiry*1000-Date.now()));return true;
 }
 async function requestRecords(password){
@@ -418,26 +419,48 @@ async function endSession(){
  try{const result=await fetchRecords('/logout',{},operation.signal);if(operation===pendingAccess&&!operation.signal.aborted)state(result.status===200?'locked':'logoutFailed',result.status===200?'':'logoutFailed');}
  catch{if(operation===pendingAccess&&!operation.signal.aborted)state('logoutFailed','logoutFailed');}
 }
+function openSlotDetail(name,workspace,card,message,fields=[]){
+ const ar=lang==='ar',dlg=append('dialog','rp-entry-panel rp-vesper-record',undefined,workspace);
+ const shell=append('section','rp-entry-shell rp-vesper-surface',undefined,dlg);
+ const header=append('h3','',name,shell);header.id='preview-slot-heading';dlg.setAttribute('aria-labelledby',header.id);
+ append('p','rp-note',message,shell);
+ for(const field of fields){
+  const labels={'rig name':'اسم الحفارة','current status':'الحالة','rig type':'نوع الحفارة'};
+  row(ar?(labels[field.label]||field.label):field.label,[ar&&field.value==='Unspecified'?'غير محدد':(field.value||(ar?'غير محدد':'Not specified'))],shell);
+ }
+ const close=append('button','rp-pill',ar?'الرجوع للخانات':'Back to the slots',shell);close.type='button';close.onclick=()=>dlg.close();
+ dlg.addEventListener('close',()=>{dlg.remove();if(card.isConnected)card.focus();},{once:true});dlg.showModal();close.focus();
+}
 async function showSlot(n,name,workspace,card){
- const operation=begin();card.disabled=true;
+ const operation=begin(),personal=access.personal,ar=lang==='ar';card.disabled=true;
+ const current=()=>operation===pendingAccess&&!operation.signal.aborted&&overlay.open&&card.isConnected;
+ const unavailable=()=>openSlotDetail(name,workspace,card,ar?'تعذّر عرض سجل هذه الحفارة.':'This rig record could not be displayed.');
  try{
   const result=await fetchRecords(`/slots/${n}`,undefined,operation.signal);
-  if(operation!==pendingAccess||operation.signal.aborted||!overlay.open||!card.isConnected)return;
+  if(!current())return;
   if(result.status===401){clearAccess();return;}
-  if(result.status!==200||result.data.slot!==n||result.data.status!=='unlinked'){state('locked','offline');return;}
-  const ar=lang==='ar';
-  const dlg=append('dialog','rp-entry-panel rp-vesper-record',undefined,workspace);const shell=append('section','rp-entry-shell rp-vesper-surface',undefined,dlg);
-  const header=append('h3','',name,shell);header.id='preview-slot-heading';dlg.setAttribute('aria-labelledby',header.id);
-  append('p','rp-note',ar?'ربط الحفارة بسجلها والمشهد الخاص ما زال قيد الإعداد.':'This rig is not yet linked to a record or its protected scene.',shell);
-  const close=append('button','rp-pill',ar?'الرجوع للخانات':'Back to the slots',shell);close.type='button';close.onclick=()=>dlg.close();
-  dlg.addEventListener('close',()=>{dlg.remove();card.focus();},{once:true});dlg.showModal();close.focus();
- }catch{if(operation===pendingAccess&&!operation.signal.aborted)state('locked','offline');}
+  if(result.status!==200||result.data?.slot!==n){unavailable();return;}
+  if((personal&&result.data.status==='pending_real')||(!personal&&result.data.status==='unlinked')){
+   openSlotDetail(name,workspace,card,ar?'ربط الحفارة بسجلها ما زال قيد الإعداد.':'This rig is not yet linked to a record.');return;
+  }
+  if(!personal||result.data.status!=='linked'||!Array.isArray(result.data.points)||!result.data.points.includes('p01')){unavailable();return;}
+  const overview=await fetchRecords(`/slots/${n}/panels/p01`,undefined,operation.signal);
+  if(!current())return;
+  if(overview.status===401){clearAccess();return;}
+  const fields=overview.data?.fields;
+  if(overview.status!==200||overview.data?.write!==false||!Array.isArray(fields)||fields.length<1||fields.length>20||
+     fields.some(field=>typeof field?.label!=='string'||!field.label.trim()||field.label.length>80||typeof field.value!=='string'||field.value.length>1500)){unavailable();return;}
+  openSlotDetail(name,workspace,card,ar?'هوية الحفارة · عرض فقط':'Rig identity · Read only',fields);
+ }catch{if(current())unavailable();}
  finally{card.disabled=false;}
 }
 function render(){
  body.replaceChildren();
  const ar=lang==='ar', words=diagramText[lang]||diagramText.ar,A=accessCopy[lang]||accessCopy.ar;
- const granted=access.phase==='unlocked';
+ const granted=access.phase==='unlocked',personal=granted&&access.personal;
+ signedState.textContent=personal?(ar?'تم التحقق من الوصول الشخصي':'Personal access verified'):(ar?'ربط سجلات الحفارات قيد الإعداد':'Rig record integration is pending');
+ source.textContent=personal?(ar?'RIG PLATFORM · السجلات المصرح بها':'RIG PLATFORM · AUTHORIZED RECORDS'):(ar?'RIG PLATFORM · معاينة الواجهة':'RIG PLATFORM · INTERFACE PREVIEW');
+ overlay.toggleAttribute('data-rig-personal-records',personal);
  overlay.toggleAttribute('data-records-locked',!granted);account.hidden=!granted&&access.phase!=='logoutFailed';
  signedState.hidden=!granted;source.hidden=!granted;signOut.hidden=!granted&&access.phase!=='logoutFailed';signOut.textContent=A.logout;
  dataTitle.textContent=granted?L.rigs:A.title;
@@ -455,12 +478,12 @@ function render(){
   const message=append('p','rp-records-message',A[access.message]||'',form);message.setAttribute('role','status');return;
  }
  const workspace=append('section','rp-visual-fleet',undefined,body);
- const hint=append('p','rp-fleet-intro',ar?'معاينة الخانات فقط. لا عرض لسجلات فعلية ولا حفظ.':'Layout preview only. No live records or saving.',workspace);
+ const hint=append('p','rp-fleet-intro',personal?(ar?'اختر حفارة لعرض سجل الهوية المصرح به. الوصول للقراءة فقط.':'Select a rig to view its authorized identity record. Read-only access.'):(ar?'معاينة الخانات فقط. لا عرض لسجلات فعلية ولا حفظ.':'Layout preview only. No live records or saving.'),workspace);
  hint.id='rp-visual-fleet-hint';
  const grid=append('div','rp-platform-slots',undefined,workspace);grid.setAttribute('aria-describedby',hint.id);
  for(const n of access.slots){
   const name=`${words.slot} ${formatSlot(n)}`,card=append('button','rp-platform-slot',undefined,grid);card.type='button';card.dataset.slot=String(n);
-  append('span','rp-slot-num',formatSlot(n)+' / '+access.slots.length,card);append('strong','',name,card);append('small','',words.pending,card);
+  append('span','rp-slot-num',formatSlot(n)+' / '+access.slots.length,card);append('strong','',name,card);append('small','',personal?(ar?'عرض سجل الحفارة':'View rig record'):words.pending,card);
   card.onclick=()=>void showSlot(n,name,workspace,card);
  }
 }
