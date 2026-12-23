@@ -1,3 +1,4 @@
+import {readRoleWorkspace} from '../cloudflare-release/assets/rig_platform/js/rig-role-workspace.mjs';
 // The records/password gate is additional to the individual actor session.
 // This Worker does not accept browser-selected roles or ERP credentials.
 const root = '/api/rig-records/slots/';
@@ -58,10 +59,12 @@ async function scopedRequest(request,env,suffix,max) {
 }
 export async function scopedRigSlots(request,env) {
  try {
-  const {status,data}=await scopedRequest(request,env,'',4096);
+  const {status,data}=await scopedRequest(request,env,'',32768);
   if([401,403,404].includes(status))return {slots:[],individualAccess:'required'};
   if(status!==200||!Array.isArray(data?.slots)||data.slots.length>12||new Set(data.slots).size!==data.slots.length||data.slots.some(v=>!Number.isSafeInteger(v)||v<1||v>12))return {slots:[],individualAccess:'unavailable'};
-  return {slots:data.slots,individualAccess:'verified',...(Number.isSafeInteger(data.expiresAt)?{expiresAt:data.expiresAt}:{})};
+  const workspace=data.workspace===undefined?undefined:readRoleWorkspace(data.workspace);
+  if(workspace===null)return {slots:[],individualAccess:'unavailable'};
+  return {slots:data.slots,individualAccess:'verified',...(Number.isSafeInteger(data.expiresAt)?{expiresAt:data.expiresAt}:{}),...(workspace?{workspace:{version:1,...workspace}}:{})};
  }catch{return {slots:[],individualAccess:'unavailable'};}
 }
 export async function scopedRigRoute(request, env, reply) {
