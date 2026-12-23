@@ -184,7 +184,7 @@ if(emblemAsset.startsWith('data:image/webp;base64,')){
 }
 const company=append('div','rp-gate-company','',gateCenter);
 const sector=append('span','rp-gate-sector','',gateCenter);
-const gateEntry=append('nav','rp-loading-entry',undefined,gate);
+const gateEntry=append('nav','rp-original-entry',undefined,root);
 const gateLogin=link('', '#fleet',gateEntry);gateLogin.setAttribute('aria-haspopup','dialog');
 const gateControls=append('div','rp-gate-controls',undefined,gate);
 const gateTitle=append('h1','rp-gate-title','',gateControls);

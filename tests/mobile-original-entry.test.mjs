@@ -8,6 +8,7 @@ const media=new URL('../cloudflare-release/media/sp00.pack',import.meta.url);
 
 test('the root splash sign-in opens the existing records dialog independently of the tour',async()=>{
  const js=await readFile(source,'utf8');
+ assert.match(js,/const gateEntry=append\('nav','rp-original-entry',undefined,root\)/);
  assert.match(js,/const gateLogin=link\('', '#fleet',gateEntry\);gateLogin.setAttribute\('aria-haspopup','dialog'\);/);
  assert.match(js,/gateLogin\.addEventListener\('click',openRecords\)/);
  assert.match(js,/gateLogin\.textContent=arabic\?'تسجيل الدخول':'Sign in'/);

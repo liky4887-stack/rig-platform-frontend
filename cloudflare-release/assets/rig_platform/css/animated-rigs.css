@@ -250,6 +250,8 @@ html:has(#rig-animated.rp-records-open){overflow:hidden}
 
 .rp-preview-pending::before{background:#9b8a72;box-shadow:none}
 
-/* Keep original-site sign-in clear of mobile browser chrome even before the tour is ready. */
-.rp-loading-entry{position:absolute;z-index:3;inset-block-start:max(16px,calc(env(safe-area-inset-top) + 10px));inset-inline-end:max(16px,env(safe-area-inset-right),env(safe-area-inset-left));display:flex}
-.rp-loading-entry .rp-pill{display:inline-flex;align-items:center;min-height:44px;padding-inline:16px;border:1px solid var(--rig-hair,rgba(165,127,70,.45));background:var(--rig-stage-base,#171614);color:var(--rig-text,#f5e9d4);font-size:13px;white-space:nowrap}
+/* Keep sign-in visible on the original tour throughout loading and playback. */
+.rp-original-entry{position:fixed;z-index:20;inset-block-start:max(16px,calc(env(safe-area-inset-top) + 10px));inset-inline-end:max(16px,env(safe-area-inset-right),env(safe-area-inset-left));display:flex}
+.rp-original-entry .rp-pill{display:inline-flex;align-items:center;min-height:44px;padding-inline:16px;border:1px solid var(--rig-hair,rgba(165,127,70,.45));background:var(--rig-stage-base,#171614);color:var(--rig-text,#f5e9d4);font-size:13px;white-space:nowrap}
+
+.rp-records-open .rp-original-entry{visibility:hidden}
