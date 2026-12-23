@@ -10,7 +10,7 @@ const plan={
  'rig-private-receiver':{entry:'deploy/rig-private-cloudflare/receiver.mjs',newEnv:{RIG_ARCHIVE_PILOT_SLOTS:'6,9,11'},must:{RIG_EMPLOYEE_RUNTIME:{type:'service',service:'rig-private-auth-registry',entrypoint:'RigAuthRuntime'},RIG_PRIVATE_002_ENROLLMENT:{type:'service',service:'rig-private-auth-registry',entrypoint:'RigAuthEnrollment'},RIG_NATIVE_EXACT_CONNECTOR:{type:'service',service:'rig-private-native-connector',entrypoint:'RigNativeIdentityConnector'}}},
  'rig-private-native-connector':{entry:'deploy/rig-private-cloudflare/native-connector.mjs',newEnv:{RIG_NATIVE_ARCHIVE_ENABLE:'1'},must:{RIG_PRIVATE_ORIGIN_KEY:{type:'secret_text'},RIG_PRIVATE_BACKEND_ORIGIN:{type:'plain_text',text:'https://hosting.bot-keep.xyz'}}},
 };
-const [worker,account,pinned,expected]=process.argv.slice(2), p=Object.hasOwn(plan,worker)?plan[worker]:null, token=process.env.CLOUDFLARE_API_TOKEN;
+const [worker,account,pinned,expected,previousStaged=expected]=process.argv.slice(2), p=Object.hasOwn(plan,worker)?plan[worker]:null, token=process.env.CLOUDFLARE_API_TOKEN;
 const api=`https://api.cloudflare.com/client/v4/accounts/${account}/workers`;
 const valid=(v,re)=>typeof v==='string'&&re.test(v);
 const ensure=(x,m)=>{if(!x)throw Error(m);};
@@ -51,7 +51,7 @@ async function uploadAssets(root,baseConfig){
  ensure(valid(jwt,/^.{30,}$/),'invalid asset completion');return {jwt,config:baseConfig};
 }
 async function main(){
- ensure(p&&valid(account,/^[a-f0-9]{32}$/)&&valid(pinned,/^[a-f0-9]{40}$/)&&valid(expected,/^[a-f0-9-]{36}$/),'invalid release arguments');
+ ensure(p&&valid(account,/^[a-f0-9]{32}$/)&&valid(pinned,/^[a-f0-9]{40}$/)&&valid(expected,/^[a-f0-9-]{36}$/)&&valid(previousStaged,/^[a-f0-9-]{36}$/),'invalid release arguments');
  ensure(git('rev-parse','HEAD')===pinned,'checkout not pinned to the tested role source');
  const out=await build({entryPoints:[p.entry],bundle:true,format:'esm',platform:'neutral',external:['cloudflare:*','node:*'],target:'es2022',write:false,logLevel:'silent'});
  ensure(out.outputFiles.length===1,'unexpected module bundle');
@@ -62,7 +62,11 @@ async function main(){
  const latest=`/workers/${worker}/versions/latest`;
  const active=async()=> (await cf(`/scripts/${worker}/deployments`)).deployments[0].versions;
  const isExpected=xs=>xs.length===1&&xs[0].percentage===100&&xs[0].version_id===expected;
- const before=await cf(latest);ensure(before.id===expected&&isExpected(await active()),'existing deployed and latest versions differ from the reviewed baseline');
+ const before=await cf(latest);ensure(before.id===previousStaged&&isExpected(await active()),'existing deployed or latest version differs from the reviewed baseline');
+ if(previousStaged!==expected){
+  const deployed=await cf(`/workers/${worker}/versions/${expected}`);
+  ensure(deployed.id===expected&&Array.isArray(deployed.bindings)&&Array.isArray(before.bindings)&&equal(deployed.bindings.slice().sort(fileOrder),before.bindings.slice().sort(fileOrder))&&metaFields.every(k=>equal(deployed[k]??null,before[k]??null))&&equal(deployed.assets?.config,before.assets?.config),'reviewed inactive version has different binding or routing metadata');
+ }
  ensure(Array.isArray(before.bindings)&&new Set(before.bindings.map(x=>x.name)).size===before.bindings.length,'missing baseline bindings');
  for(const [name,props] of Object.entries(p.must)){
   const b=before.bindings.find(x=>x.name===name);ensure(b&&Object.entries(props).every(([k,v])=>b[k]===v),`unexpected baseline binding ${name}`);
@@ -73,7 +77,7 @@ async function main(){
  const extras=Object.entries(p.newEnv).map(([name,text])=>({type:'plain_text',name,text}));
  const metadata={main_module:module,...settings,bindings:before.bindings.map(b=>({type:'inherit',name:b.name,version_id:'latest'})).concat(extras),...(assets?{assets}:{})};
  Object.assign(metadata,{annotations:{'workers/message':`Rig mobile original entry candidate ${pinned.slice(0,8)}`}});
- ensure((await cf(latest)).id===expected&&isExpected(await active()),'provider changed during preparation; stop before staging');
+ ensure((await cf(latest)).id===previousStaged&&isExpected(await active()),'provider changed during preparation; stop before staging');
  const form=new FormData();form.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.set(module,new Blob([bundle],{type:'application/javascript+module'}),module);
  const candidate=await cf(`/scripts/${worker}/versions?bindings_inherit=strict`,{method:'POST',form});
  ensure(candidate.id&&candidate.id!==expected,'no distinct inactive candidate');
