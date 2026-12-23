@@ -400,8 +400,12 @@ async function requestRecords(password){
  if(!overlay.open)return;
  const operation=begin();state('checking','checking');
  try{
-  const result=await (password===undefined?fetchRecords('',undefined,operation.signal):fetchRecords('/session',{password},operation.signal));
+  let result=await (password===undefined?fetchRecords('',undefined,operation.signal):fetchRecords('/session',{password},operation.signal));
   if(operation!==pendingAccess||operation.signal.aborted||!overlay.open)return;
+  if(password!==undefined&&result.status===200&&result.data?.refresh===true){
+   result=await fetchRecords('',undefined,operation.signal);
+   if(operation!==pendingAccess||operation.signal.aborted||!overlay.open)return;
+  }
   if(accept(result))return;
   if(result.status===503)state('unavailable','unavailable');
   else if(result.status===401)state('locked',password===undefined?'':'incorrect');
