@@ -34,7 +34,7 @@ function all(root,dir=''){
 }
 async function uploadAssets(root,baseConfig){
  ensure(baseConfig&&typeof baseConfig==='object','baseline assets routing not available');
- const newAllowed=new Set(['/assets/rig_platform/js/animated-rigs.mjs','/assets/rig_platform/js/rig-role-workspace.mjs','/assets/rig_platform/css/rig-role-workspace.css']);
+ const newAllowed=new Set(['/assets/rig_platform/js/animated-rigs.mjs','/assets/rig_platform/js/source-scroll-film.mjs','/assets/rig_platform/css/animated-rigs.css']);
  const mime={'.mjs':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8'};
  const manifest={}, byHash=new Map();
  for(const path of all(root).sort()){
@@ -72,7 +72,7 @@ async function main(){
  const settings=Object.fromEntries(metaFields.filter(k=>before[k]!==undefined&&before[k]!==null).map(k=>[k,before[k]]));
  const extras=Object.entries(p.newEnv).map(([name,text])=>({type:'plain_text',name,text}));
  const metadata={main_module:module,...settings,bindings:before.bindings.map(b=>({type:'inherit',name:b.name,version_id:'latest'})).concat(extras),...(assets?{assets}:{})};
- Object.assign(metadata,{annotations:{'workers/message':`Rig exact archive role candidate ${pinned.slice(0,8)}`}});
+ Object.assign(metadata,{annotations:{'workers/message':`Rig mobile original entry candidate ${pinned.slice(0,8)}`}});
  ensure((await cf(latest)).id===expected&&isExpected(await active()),'provider changed during preparation; stop before staging');
  const form=new FormData();form.set('metadata',new Blob([JSON.stringify(metadata)],{type:'application/json'}),'metadata.json');form.set(module,new Blob([bundle],{type:'application/javascript+module'}),module);
  const candidate=await cf(`/scripts/${worker}/versions?bindings_inherit=strict`,{method:'POST',form});
