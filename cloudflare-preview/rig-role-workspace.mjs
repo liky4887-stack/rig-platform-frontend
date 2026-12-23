@@ -25,14 +25,14 @@ const profile=Object.freeze({
 export const ROLE_KEYS=Object.freeze(Object.keys(profile));
 const stateKeys=['ready','empty','unassigned','not_connected','unavailable'];
 const validText=(x,n)=>typeof x==='string'&&x.length>0&&x.length<=n&&!/[\u0000-\u001f\u007f]/u.test(x);
-function validRows(r){return Array.isArray(r)&&r.length<=32&&r.every(x=>x&&validText(x.title,180)&&(!Object.hasOwn(x,'detail')||typeof x.detail==='string'&&x.detail.length<=260)&&(!Object.hasOwn(x,'date')||/^\d{4}-\d{2}-\d{2}$/.test(x.date)));}
+function validRows(r){return Array.isArray(r)&&r.length<=32&&r.every(x=>x&&validText(x.title,180)&&(!Object.hasOwn(x,'detail')||typeof x.detail==='string'&&x.detail.length<=260)&&(!Object.hasOwn(x,'date')||/^\d{4}-\d{2}-\d{2}$/.test(x.date))&&(!Object.hasOwn(x,'kind')||['pms','repair'].includes(x.kind)));}
 export function readRoleWorkspace(data){
  if(data?.version!==1||!Object.hasOwn(profile,data.role)||!Array.isArray(data.views)||data.views.length>3)return null;
  const defs=profile[data.role], keys=defs.views.map(x=>x.key), seen=new Set();
  const views=[];
  for(const x of data.views){
   if(!x||!keys.includes(x.key)||seen.has(x.key)||!stateKeys.includes(x.state)||!validRows(x.rows)||(x.state==='ready')!==Boolean(x.rows.length))return null;
-  seen.add(x.key);views.push({key:x.key,state:x.state,rows:x.rows.map(({title,detail,date})=>({title,...(detail!==undefined?{detail}:{}),...(date!==undefined?{date}:{})}))});
+  seen.add(x.key);views.push({key:x.key,state:x.state,rows:x.rows.map(({title,detail,date,kind})=>({title,...(detail!==undefined?{detail}:{}),...(date!==undefined?{date}:{}),...(kind!==undefined?{kind}:{})}))});
  }
  return {role:data.role,views};
 }
@@ -66,6 +66,7 @@ export function mountRoleWorkspace(parent,workspace,{language='ar',slots=[],open
   }
   const entry=labels.views.find(x=>x.key===key), d=w.views.find(x=>x.key===key), panel=n('section','rc-pane rc-section',undefined,content);
   n('h3','',ar?entry.ar:entry.en,panel);
+  if(key==='maintenance'&&w.role==='superintendent'&&d?.state==='ready')n('p','rc-sub',ar?'عينة من سجلات الأرشيف المتاحة للعرض.':'A selection of archived maintenance records.',panel);
   if(key==='fleet'&&w.role==='superintendent'&&typeof openRig==='function'&&slots.length){
    const roster=n('div','rc-roster',undefined,panel);
    for(const k of slots){if(!Number.isSafeInteger(k)||k<1||k>12)continue;
@@ -76,7 +77,7 @@ export function mountRoleWorkspace(parent,workspace,{language='ar',slots=[],open
    const well=n('div','rc-well',undefined,panel);glyph('second',well);n('p','',stateText[d?.state??'not_connected'][idx],well);return;
   }
   const list=n('ul','rc-records',undefined,panel);
-  for(const row of d.rows){const li=n('li','rc-record',undefined,list), lead=n('div','',undefined,li);n('b','',row.title,lead);if(row.detail)n('span','',row.detail,lead);if(row.date){const t=n('time','',row.date,li);t.dateTime=row.date;t.dir='ltr';}}
+  for(const row of d.rows){const li=n('li','rc-record',undefined,list), lead=n('div','',undefined,li);n('b','',row.title,lead);if(row.detail||row.kind){const kind=row.kind==='pms'?(ar?'قائمة فحص الصيانة الوقائية':'Preventive maintenance checklist'):row.kind==='repair'?(ar?'سجل إصلاح':'Repair history'):'';n('span','',[row.detail,kind].filter(Boolean).join(' · '),lead);}if(row.date){const t=n('time','',row.date,li);t.dateTime=row.date;t.dir='ltr';}}
  };
  for(const [i, item] of labels.views.entries()){
   const title=ar?item.ar:item.en, btn=n('button','rc-action',undefined,rail);btn.type='button';btn.setAttribute('aria-label',title);btn.title=title;glyph(i===0?'overview':i===1?'first':'second',btn);n('span','rc-action-label',title,btn);btn.onclick=()=>gen(item.key);nav.push([btn,item.key]);
