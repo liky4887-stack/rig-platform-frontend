@@ -1,3 +1,4 @@
+import {guard,roleCookie} from './rig-access.mjs';
 import {isScopedRigRoute,scopedRigRoute,scopedRigSlots,actorCookie} from './rig-scoped-panels.mjs';
 const root='/api/rig-records';
 const production='https://rig.faiad-bergen.workers.dev';
@@ -113,10 +114,13 @@ async function appCodeRecords(request,env,path,detail){
   const token=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)).opaqueSession;
   if(typeof token!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(token))return appReply({error:'records_unavailable'},503);
   // Return an empty body envelope; the browser then loads its roster with the new cookie.
-  return appReply({refresh:true},200,{'Set-Cookie':`__Host-rig_actor=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${appLife}`});
+  const done=appReply({refresh:true},200,{'Set-Cookie':`__Host-rig_actor=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${appLife}`});
+  const role=await roleCookie(env,code,token,appLife);
+  if(role)done.headers.append('Set-Cookie',role);
+  return done;
  }
  if(!previous)return appReply({error:'sign_in_required'},401);
- if(detail)return scopedRigRoute(request,env,reply);
+ if(detail)return guard(request,env,reply,()=>scopedRigRoute(request,env,reply));
  const scope=await scopedRigSlots(request,env),now=Math.floor(Date.now()/1000);
  if(scope.individualAccess==='unavailable')return appReply({error:'records_unavailable'},503);
  if(scope.individualAccess!=='verified'||!Number.isSafeInteger(scope.expiresAt)||scope.expiresAt<=now||scope.expiresAt>now+appLife)return appReply({error:'sign_in_required'},401);
