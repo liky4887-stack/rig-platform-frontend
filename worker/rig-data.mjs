@@ -61,3 +61,13 @@ export function fieldsFor(tables,slot,point){
  return fields;
 }
 export async function panelData(env,slot,point){return fieldsFor(await load(env),slot,point);}
+export async function tableData(env,slot,point){
+ const tables=await load(env),[doctype,list,child]=MAP[point],rig=`Rig ${String(slot).padStart(2,'0')}`;
+ let rows=tables[doctype]||[];
+ if(doctype==='Rig')rows=rows.filter(r=>[r.name,r.id,r.rig_name].includes(rig));
+ else if(!SHARED.includes(doctype))rows=rows.filter(r=>!r.rig||r.rig===rig);
+ if(child)rows=rows.flatMap(r=>{try{return JSON.parse(r[child]||'[]').map(k=>({...k,name:r.name,rig:r.rig}));}catch{return [];}});
+ const cols=['name',...list.split(' ').filter(n=>n!=='name')];
+ if(doctype!=='Rig'&&!SHARED.includes(doctype))cols.push('rig');
+ return {cols,rows:rows.map(r=>cols.map(c=>String(r[c]??'').slice(0,300)))};
+}

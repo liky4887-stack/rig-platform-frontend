@@ -1,0 +1,8 @@
+*{box-sizing:border-box}body{margin:0;display:flex;min-height:100vh;background:#fff;color:#171717;font:14px system-ui,sans-serif}
+aside{width:170px;flex:none;background:#f7f7f7;border-inline-end:1px solid #e8e8e8;padding:8px}
+main{flex:1;min-width:0;padding:14px}header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}h2{margin:0;flex:1}a{color:inherit}
+button,input{font:inherit;color:inherit;background:#fff;border:1px solid #e2e2e2;border-radius:8px;padding:7px 11px}
+aside button{display:block;width:100%;text-align:start;border-color:transparent;background:none}aside .on{background:#fff;border-color:#e2e2e2;font-weight:600}
+nav{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid #e8e8e8;margin-top:12px;padding-bottom:8px}nav button{white-space:nowrap;border:0}nav .on{background:#171717;color:#fff}
+.w{overflow-x:auto;border:1px solid #e8e8e8;border-radius:10px}table{width:100%;border-collapse:collapse}th,td{padding:10px 12px;text-align:start;border-bottom:1px solid #eee;white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis}th{background:#f7f7f7;color:#737373;font-weight:500}
+@media(max-width:600px){aside{width:100px}}

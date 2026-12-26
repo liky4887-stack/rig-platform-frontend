@@ -1,0 +1,19 @@
+const T='هوية الحفارة,تغيّر الحالة,التقارير اليومية,الأنشطة,طاقم الوردية,أكواد IADC,قواعد الصيانة,الإصلاحات,أوامر الصيانة,عكس الصيانة,قطع الغيار,خرائط WITSML,أفراد الطاقم,الشهادات,الوثائق,حوادث السلامة,ساعات التشغيل,التقارير الآلية,المقترحات,تصنيف الأكواد,فئات الأسعار'.split(',');
+const L={name:'المعرّف',rig:'الحفارة',rig_name:'اسم الحفارة',current_status:'الحالة',rig_type:'النوع',status:'الحالة',title:'العنوان',doc_kind:'نوع الوثيقة',revision:'المراجعة',valid_until:'صالحة حتى',repair_date:'تاريخ الإصلاح',downtime_hours:'ساعات التوقف',repair_note:'ملاحظة',report_date:'تاريخ التقرير',report_number:'رقم التقرير',tour:'الوردية',hours:'الساعات',position:'الوظيفة'};
+const $=i=>document.getElementById(i),API='/api/rig-records/slots/';
+let rig=1,tab='p01',points=[],data={cols:[],rows:[]},page=0,run=0;
+function el(n,x,f,on){const e=document.createElement(n);e.textContent=x;if(f)e.onclick=f;if(on)e.className='on';return e}
+async function get(u,h){const r=await fetch(u,{credentials:'same-origin',cache:'no-store',headers:h});if(!r.ok)throw r.status;return r.json()}
+async function load(){const me=++run;page=0;data={cols:[],rows:[]};points=[];draw('جارٍ التحميل…');
+try{const s=await get(API+rig);if(me!==run)return;points=s.points||[];if(!points.includes(tab))tab=points[0];
+const d=tab?await get(API+rig+'/panels/'+tab,{'X-Rig-Table':'1'}):data;if(me!==run)return;data=d;draw(d.rows.length?'':'لا توجد بيانات بعد')}
+catch(e){if(me===run)draw(e===401||e===404?'سجّل الدخول بكودك من الموقع أولاً ثم ارجع هنا':'تعذر تحميل البيانات')}}
+function draw(msg){$('s').replaceChildren(...[1,2,3,4,5,6,7,8,9,10,11,12].map(n=>el('button','الحفارة '+n,()=>{rig=n;load()},n===rig)));
+$('h').textContent='الحفارة '+rig;$('t').replaceChildren(...points.map(p=>el('button',T[+p.slice(1)-1],()=>{tab=p;load()},p===tab)));
+if(msg!==undefined)$('m').textContent=msg;
+const q=$('q').value.toLowerCase(),rows=data.rows.filter(r=>r.join(' ').toLowerCase().includes(q)),last=Math.max(0,Math.ceil(rows.length/20)-1);
+const tr=(v,n)=>{const e=document.createElement('tr');e.append(...v.map(x=>el(n,x)));return e};
+$('b').replaceChildren(...(data.cols.length?[tr(data.cols.map(c=>L[c]||c),'th'),...rows.slice(page*20,page*20+20).map(r=>tr(r.map((x,i)=>x||(data.cols[i]==='rig'?'غير محدد':'—')),'td'))]:[]));
+const go=(x,d)=>el('button',x,()=>{page=Math.min(last,Math.max(0,page+d));draw()});
+$('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.length} سجل `,go('التالي',1))}
+$('q').oninput=()=>{page=0;draw()};load();
