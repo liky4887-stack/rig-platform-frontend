@@ -1,4 +1,5 @@
 import {readRoleWorkspace} from '../cloudflare-release/assets/rig_platform/js/rig-role-workspace.mjs';
+import {panelData} from './rig-data.mjs';
 // The records/password gate is additional to the individual actor session.
 // This Worker does not accept browser-selected roles or ERP credentials.
 const root = '/api/rig-records/slots/';
@@ -71,6 +72,11 @@ export async function scopedRigRoute(request, env, reply) {
  const url = new URL(request.url), suffix = url.pathname.slice(root.length), [id, kind, variant] = suffix.split('/');
  if (!isScopedRigRoute(url.pathname) || url.search) return reply({error:'not_found'},404);
  try {
+  if(kind==='panels'){
+   const gate=await scopedRequest(request,env,`/${id}`,4096);
+   if(gate.status!==200||gate.data?.status!=='linked'||!gate.data.points?.includes(variant))return reply({error:'not_found'},404);
+   return panel({fields:await panelData(env,Number(id),variant)},reply);
+  }
   const {status,data}=await scopedRequest(request,env,`/${suffix}`,kind==='panels'?150000:4096);
   if([401,403,404].includes(status))return reply({error:'not_found'},404);
   if(status!==200)return reply({error:'panel_unavailable'},502);
