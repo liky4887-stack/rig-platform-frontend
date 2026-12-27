@@ -7,7 +7,7 @@ async function get(u,h){const r=await fetch(u,{credentials:'same-origin',cache:'
 async function load(){const me=++run;page=0;data={cols:[],rows:[]};points=[];draw('جارٍ التحميل…');
 try{const s=await get(API+rig);if(me!==run)return;points=s.points||[];if(!points.includes(tab))tab=points[0];
 const d=tab?await get(API+rig+'/panels/'+tab,{'X-Rig-Table':'1'}):data;if(me!==run)return;data=d;draw(d.rows.length?'':'لا توجد بيانات بعد')}
-catch(e){if(e===403){await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/#fleet');return}if(me===run&&rig===1&&(e===401||e===404))location.replace('/#fleet');if(me===run)draw(e===401||e===404?'سجّل الدخول بكودك من الموقع أولاً ثم ارجع هنا':'تعذر تحميل البيانات')}}
+catch(e){if(e===403){await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/#fleet');return}if(me===run&&rig===1&&e===404){const o=await get('/api/rig-records').catch(()=>null);if(o&&o.slots&&o.slots.length===1&&o.slots[0]!==1){rig=o.slots[0];load();return}}if(me===run&&rig===1&&(e===401||e===404))location.replace('/#fleet');if(me===run)draw(e===401||e===404?'سجّل الدخول بكودك من الموقع أولاً ثم ارجع هنا':'تعذر تحميل البيانات')}}
 function draw(msg){$('s').replaceChildren(...[1,2,3,4,5,6,7,8,9,10,11,12].map(n=>el('button','الحفارة '+n,()=>{rig=n;load()},n===rig)));
 $('h').textContent='الحفارة '+rig;$('t').replaceChildren(...points.map(p=>el('button',T[+p.slice(1)-1],()=>{tab=p;load()},p===tab)));
 if(msg!==undefined)$('m').textContent=msg;

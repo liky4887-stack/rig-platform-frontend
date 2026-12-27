@@ -415,7 +415,7 @@ async function requestRecords(password){
    result=await fetchRecords('',undefined,operation.signal);
    if(operation!==pendingAccess||operation.signal.aborted||!overlay.open)return;
   }
-  if(result.status===200&&result.personal&&result.data?.individualAccess==='verified'&&result.data.slots?.includes(1)&&globalThis.location?.replace){globalThis.location.replace('/desk');return;} // DESK-FIRST
+  if(result.status===200&&result.personal&&result.data?.individualAccess==='verified'&&(result.data.slots?.includes(1)||result.data.slots?.length===1)&&globalThis.location?.replace){globalThis.location.replace('/desk');return;} // DESK-FIRST
   if(accept(result))return;
   if(result.status===503)state('unavailable','unavailable');
   else if(result.status===401)state('locked',password===undefined?'':'incorrect');
