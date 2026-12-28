@@ -25,15 +25,25 @@ if(store)box.append(
 const section=title=>box.append(el('h3',{textContent:title}));
 const card=(text,actions)=>{const c=el('article'),out=el('p');c.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:6px 0';c.append(el('div',{textContent:text}));actions?.(c,out);c.append(out);box.append(c)};
 const act=(c,out,label,body)=>{const b=button(label,()=>{if(confirm(label+'؟'))send(body(),out,b)});c.append(b)};
-if(d.role!=='013'){section('عُهد العُدد وأجهزة القياس');const today=new Date().toISOString().slice(0,10);
+if(d.role!=='013'&&d.role!=='015'){section('عُهد العُدد وأجهزة القياس');const today=new Date().toISOString().slice(0,10);
  for(const l of d.loans)card((l.at.split('-')[0])+' | '+l.text+' × '+l.qty+' | '+l.who+' | الإرجاع '+l.due+(l.due<today?' (متأخر)':'')+(l.cal?' | المعايرة '+l.cal+(l.cal<today?' (منتهية)':''):''),store&&((c,out)=>{act(c,out,'رجعت سليمة',()=>({action:'back',move:l.name}));act(c,out,'رجعت تالفة',()=>({action:'back',move:l.name,broken:true}))}));
  if(!d.loans.length)card('لا توجد عُهد مفتوحة')}
-const AR={temp:'في الرابش المؤقت',transit:'مع 014',pending:'باللهيب بانتظار القرار الفني',A:'A قابل للإصلاح',B:'B مستعمل صالح',C:'C خردة',W:'W ضمان / مرتجع مورد',wait2:'بانتظار الموافقة الثانية على الإتلاف',destroyed:'أتلفت'};
+const AR={issued:'صرفت من B',shipped:'عند المورد (ضمان)',closed:'ملف مغلق',temp:'في الرابش المؤقت',transit:'مع 014',pending:'باللهيب بانتظار القرار الفني',A:'A قابل للإصلاح',B:'B مستعمل صالح',C:'C خردة',W:'W ضمان / مرتجع مورد',wait2:'بانتظار الموافقة الثانية على الإتلاف',destroyed:'أتلفت'};
 section(store?'الرابش المؤقت '+'R'+d.role.slice(1)+'-SCRAP_TEMP':'الرابش');
 for(const l of d.lots)card(l.rig+' | '+l.text+' × '+l.qty+' | '+AR[l.stage]+(l.warranty?' | مشتبه ضمان':'')+' | '+l.why,(c,out)=>{
+ const input=hint=>{const n=el('input',{placeholder:hint});n.style.width='100%';c.append(n);return n};
+ if(l.history.length){const h=el('details'),p=el('div',{textContent:l.history.join('\n')});p.style.whiteSpace='pre-line';h.append(el('summary',{textContent:'السجل'}),p);c.append(h)}
+ const noted=(action,label,hint)=>{const n=input(hint);act(c,out,label,()=>({action,lot:l.name,note:n.value}))};
+ if(d.role==='013'&&l.stage==='A')noted('fixed','تم الإصلاح - للفحص','تفاصيل الإصلاح');
+ if(d.role==='013'&&l.stage==='W')noted('ship','تسليم للمورد عبر 014','رقم البوليصة / المستلم');
+ if(d.role==='013'&&l.stage==='shipped')noted('repl','استلام بديل سليم','رقم مستند / Serial البديل');
+ if(d.role==='015'&&l.stage==='shipped')noted('credit','تأكيد إشعار دائن / خصم','رقم الإشعار والقيمة');
+ if((l.can&&['A','B','C','W'].includes(l.stage))||((d.role==='001'||d.role==='002')&&l.stage==='wait2'))noted('undo','قيد عكسي للقرار','سبب التصحيح');
+ if(d.role==='013'&&l.stage==='B'){const s=el('select');for(const t of d.approved.filter(t=>t.item===l.item))s.append(new Option(t.rig+' | '+t.name+' | مطلوب '+t.asked,t.name));
+  if(!s.options.length)c.append(el('div',{textContent:'يحتاج طلب معتمد لنفس الصنف'}));else{c.append(s);const n=input('رقم المعدة');act(c,out,'صرف من B',()=>({action:'issueB',lot:l.name,transfer:s.value,equipment:n.value}))}}
  if(store&&l.stage==='temp')act(c,out,'تسليم لـ 014',()=>({action:'send',lot:l.name}));
  if(d.role==='013'&&l.stage==='transit')act(c,out,'استلام باللهيب',()=>({action:'recv',lot:l.name}));
- if((d.role==='005'||d.role==='006')&&l.stage==='pending'){const s=el('select'),n=el('input',{placeholder:'ملاحظة القرار'});for(const v of ['A','B','C','W'])s.append(new Option(AR[v],v));c.append(s,n);act(c,out,'حفظ القرار',()=>({action:'verdict',lot:l.name,verdict:s.value,note:n.value}))}
+ if(l.can&&l.stage==='pending'){const s=el('select'),n=el('input',{placeholder:l.discipline==='PPE'?'ملاحظة RXX-HES (إلزامية)':'ملاحظة القرار'});for(const v of ['A','B','C','W'])s.append(new Option(AR[v],v));c.append(s,n);act(c,out,'حفظ القرار',()=>({action:'verdict',lot:l.name,verdict:s.value,note:n.value}))}
  if((d.role==='001'||d.role==='002')&&(l.stage==='C'||l.stage==='wait2'))act(c,out,'موافقة على الإتلاف النهائي',()=>({action:'destroy',lot:l.name}))});
 if(!d.lots.length)card('لا توجد قطع');
 })();
