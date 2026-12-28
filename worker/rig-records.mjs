@@ -1,4 +1,5 @@
 import {guard,roleCookie} from './rig-access.mjs';
+import {warehouse} from './rig-wh.mjs';
 import {isScopedRigRoute,scopedRigRoute,scopedRigSlots,actorCookie} from './rig-scoped-panels.mjs';
 const root='/api/rig-records';
 const production='https://rig.faiad-bergen.workers.dev';
@@ -43,6 +44,7 @@ export async function records(request,env){
  const url=new URL(request.url), path=url.pathname;
  if(url.origin!==production&&!(env.RIG_RECORDS_DEV==='local'&&/^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(url.origin)))return reply({error:'records_unavailable'},503);
  if(request.headers.get('Sec-Fetch-Site')==='cross-site')return reply({error:'origin_not_allowed'},403);
+ if(path===`${root}/wh`)return warehouse(request,env,reply);
  if(env.RIG_APP_CODE_GATE==='1'){
   const detail=isScopedRigRoute(path), read=path===root||detail;
   if(!read&&path!==`${root}/session`&&path!==`${root}/logout`)return reply({error:'not_found'},404);

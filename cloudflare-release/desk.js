@@ -18,3 +18,5 @@ const go=(x,d)=>el('button',x,()=>{page=Math.min(last,Math.max(0,page+d));draw()
 $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.length} سجل `,go('التالي',1))}
 $('q').oninput=()=>{page=0;draw()};load();
 $('o').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};
+
+fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(r.ok&&r.headers.get('X-Wh-Role')==='013')location.replace('/wh')}).catch(()=>{});
