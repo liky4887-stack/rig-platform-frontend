@@ -19,4 +19,4 @@ $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.l
 $('q').oninput=()=>{page=0;draw()};load();
 $('o').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};
 
-fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(r.ok&&r.headers.get('X-Wh-Role')==='013')location.replace('/wh')}).catch(()=>{});
+fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w==='013')location.replace('/wh');if(r.ok&&w[0]==='s')location.replace('/store')}).catch(()=>{});

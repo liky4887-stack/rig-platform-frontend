@@ -16,6 +16,8 @@ export async function roleCookie(env,code,token,age){
  const id=Object.keys(VIEW).find(i=>secret(env,i)===code);
  if(!id){
   if(!secret(env,'001')||!String(env.RIG_CREW_HASHES||'').split(',').includes(await crewHash(code)))return null;
+  const n=String(env.RIG_STORE_HASHES||'').split(',').indexOf(await crewHash(code))+1;
+  if(n){const s='s'+String(n).padStart(2,'0');return `__Host-rig_role=${s}.${await sign(secret(env,'001'),s+':'+token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;}
   return `__Host-rig_role=crew.${await sign(secret(env,'001'),'crew:'+token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
  }
  return `__Host-rig_role=${id}.${await sign(code,token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
@@ -23,8 +25,8 @@ export async function roleCookie(env,code,token,age){
 export async function guard(request,env,reply,next){
  const actor=actorCookie(request),m=new URL(request.url).pathname.match(/\/slots\/(\d+)(\/panels\/(p\d\d))?$/);
  if(!secret(env,'001')||!actor||!m)return next();
- const c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(0\d\d|crew)\.([0-9a-f]{64})/);
- if(c&&c[1]==='crew')return await sign(secret(env,'001'),'crew:'+actor.split('=')[1])===c[2]?next():reply({error:'relogin'},403);
+ const c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(0\d\d|crew|s\d\d)\.([0-9a-f]{64})/);
+ if(c&&(c[1]==='crew'||c[1][0]==='s'))return await sign(secret(env,'001'),c[1]+':'+actor.split('=')[1])===c[2]?next():reply({error:'relogin'},403);
  if(!c||!VIEW[c[1]]||!secret(env,c[1])||await sign(secret(env,c[1]),actor.split('=')[1])!==c[2])return reply({error:'relogin'},403);
  const [,id]=c,points=VIEW[id].split(' ');
  if(m[3])return points.includes(m[3])?next():reply({error:'not_found'},404);
