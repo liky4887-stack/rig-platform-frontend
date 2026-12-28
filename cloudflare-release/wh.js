@@ -9,7 +9,7 @@ const info=c=>D.items.find(i=>i.item_code===c)||{};
 const inSite=loc=>{const f=$('site').value;if(!f)return true;if(f.startsWith('SCRAP-'))return false;return loc===f||loc.startsWith(f+'-')};
 function stock(test){const f=$('site').value;const rows=bal.filter(r=>test(r)&&(f.startsWith('SCRAP-')?r.loc==='LAHIB-SCRAP'&&r.zone===f.slice(6):inSite(r.loc)));
  return [['الموقع','المنطقة','الصنف','الاسم','OEM',...AR],rows.map(r=>{const i=info(r.item);return [r.loc,r.zone,r.item,i.name_ar||i.name_en,i.oem,...ST.map(s=>r.s[s]||0)]})]}
-function trans(test){return [['الرقم','الحفارة','الحالة','طوارئ','طالب الصرف','التاريخ'],D.transfers.filter(t=>test(t)&&inSite(t.rig)).map(t=>[t.name,t.rig,t.state,t.emergency?'نعم':'',t.requested_by,String(t.creation).slice(0,16)])]}
+function trans(test){return [['الرقم','الحفارة','الحالة','طوارئ','طالب الصرف','التاريخ'],D.transfers.filter(t=>test(t)&&inSite(t.rig)).map(t=>[t.name,t.rig,({Requested:'مطلوب',Approved:'معتمد',Picked:'مجهز','In Transit':'قيد النقل',Received:'مستلم',Disputed:'نزاع',Closed:'مغلق',Rejected:'مرفوض'})[t.state]||t.state,t.emergency?'نعم':'',t.requested_by,String(t.creation).slice(0,16)])]}
 const has=s=>r=>(r.s[s]||0)!==0;
 function view(){const lahib=r=>r.loc.startsWith('LAHIB');
  if(page===0)return trans(t=>!['Closed','Rejected'].includes(t.state));

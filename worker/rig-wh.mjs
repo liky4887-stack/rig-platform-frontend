@@ -6,13 +6,21 @@ async function sign(key,text){
  return [...new Uint8Array(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode(text)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 }
 export async function warehouse(request,env,reply,verify=scopedRigSlots){
- if(request.method!=='GET')return reply({error:'method_not_allowed'},405);
+ const write=request.method==='POST';
+ if(!write&&request.method!=='GET')return reply({error:'method_not_allowed'},405);
+ if(write&&request.headers.get('Origin')!==new URL(request.url).origin)return reply({error:'origin_not_allowed'},403);
  const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|013)\.([0-9a-f]{64})/);
  if(!actor)return reply({error:'sign_in_required'},401);
  const code=c&&env['RIG_EMPLOYEE_CODE_'+c[1]];
  if(!code||await sign(code,actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
+ if(write){
+  if(c[1]!=='013')return reply({error:'read_only_code'},403);
+  if(!env.RIG_WH_WRITE_KEY)return reply({error:'erp_key_missing'},503);
+  try{return reply(await act(await request.json(),env),200);}
+  catch(e){return e.user?reply({error:e.message},409):reply({error:'write_failed_check_log'},503);}
+ }
  if(new URL(request.url).searchParams.has('probe'))return reply({ok:true},200,head);
  if(!env.RIG_WH_KEY)return reply({error:'erp_key_missing'},503);
  const list=async(type,fields,limit)=>{
@@ -24,8 +32,60 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  try{
   const [items,moves,transfers]=await Promise.all([
    list('WH Item',['item_code','name_ar','name_en','oem','discipline','uom','reorder_point'],0),
-   list('WH Stock Move',['item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','actor','creation'],0),
+   list('WH Stock Move',['name','reverses','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','actor','creation'],0),
    list('WH Transfer',['name','rig','state','emergency','requested_by','creation'],500)]);
   return reply({items,moves,transfers},200,head);
  }catch{return reply({error:'erp_unavailable'},503);}
+}
+
+const bad=m=>{const e=Error(m);e.user=true;throw e;};
+async function act(b,env){
+ const call=async(method,path,body)=>{
+  const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+env.RIG_WH_WRITE_KEY,'Content-Type':'application/json',Accept:'application/json'}});
+  if(!r.ok)throw Error('erp '+r.status);
+  return (await r.json()).data;
+ };
+ const find=(type,filters,fields)=>call('GET',encodeURIComponent(type)+'?filters='+encodeURIComponent(JSON.stringify(filters))+'&fields='+encodeURIComponent(JSON.stringify(fields))+'&limit_page_length=0');
+ const text=(v,n=140)=>String(v??'').trim().slice(0,n);
+ const move=m=>call('POST','WH%20Stock%20Move',{actor:'013',...m});
+ if(b.action==='item'){
+  const d={name_ar:text(b.name_ar),name_en:text(b.name_en),oem:text(b.oem),discipline:b.discipline,uom:text(b.uom,20),reorder_point:Number(b.reorder_point)||0};
+  if(!d.name_ar||!d.oem||!d.uom||!['MECH','ELEC','CAMP','FLEET','PPE'].includes(d.discipline))bad('بيانات ناقصة');
+  if((await find('WH Item',[['oem','=',d.oem]],['item_code'])).length)bad('رقم المصنع OEM مسجل من قبل');
+  const last=await find('WH Item',[['item_code','like',d.discipline+'-%']],['item_code']);
+  const next=Math.max(0,...last.map(x=>Number(x.item_code.split('-')[1])||0))+1;
+  d.item_code=d.discipline+'-'+String(next).padStart(5,'0');
+  await call('POST','WH%20Item',d);return {ok:d.item_code};
+ }
+ const item=text(b.item),qty=Number(b.qty);
+ const balance=async(loc)=>(await find('WH Stock Move',[['item','=',item]],['qty','from_location','from_status','to_location','to_status']))
+  .reduce((n,m)=>n+(m.to_location===loc&&m.to_status==='Unrestricted'?m.qty:0)-(m.from_location===loc&&m.from_status==='Unrestricted'?m.qty:0),0);
+ if(b.action==='reverse'){
+  const name=encodeURIComponent(text(b.move)),m=await call('GET','WH%20Stock%20Move/'+name);
+  if(m.from_location||m.reverses||!text(b.reason))bad('العكس للاستلام فقط ومع سبب');
+  if((await find('WH Stock Move',[['reverses','=',m.name]],['name'])).length)bad('معكوس من قبل');
+  const items=(await find('WH Stock Move',[['item','=',m.item]],['qty','from_location','from_status','to_location','to_status']));
+  const have=items.reduce((n,x)=>n+(x.to_location===m.to_location&&x.to_status===m.to_status?x.qty:0)-(x.from_location===m.to_location&&x.from_status===m.to_status?x.qty:0),0);
+  if(have<m.qty)bad('الرصيد لا يكفي للعكس');
+  await move({item:m.item,qty:m.qty,from_location:m.to_location,from_status:m.to_status,reverses:m.name,reason:text(b.reason)});return {ok:'تم العكس'};
+ }
+ if(!item||!(qty>0&&qty<=1e6))bad('الصنف أو الكمية غير صحيحة');
+ const info=await call('GET','WH%20Item/'+encodeURIComponent(item));
+ const kind=info.discipline==='PPE'?'CAMP':info.discipline;
+ if(b.action==='receive'){
+  if(!text(b.ref))bad('اكتب رقم أمر الشراء أو المستند');
+  const status=b.qi?'Quality Inspection':'Unrestricted';
+  await move({item,qty,to_location:'LAHIB-'+kind,to_status:status,ref_doc:text(b.ref),bin:text(b.bin,40)});return {ok:'تم الاستلام'};
+ }
+ if(b.action==='send'){
+  const rig=text(b.rig,3),asked=Number(b.asked)||qty;
+  if(!/^R(0[1-9]|1[0-2])$/.test(rig)||kind==='FLEET'||asked<qty)bad('الحفارة أو الكمية غير صحيحة');
+  const have=await balance('LAHIB-'+kind);
+  if(qty>have)bad('المتاح في اللهيب '+have+' فقط');
+  const t=await call('POST','WH%20Transfer',{rig,state:'Picked',requested_by:'013',sent_by:'013',reason:text(b.reason),lines:[{item,qty_requested:asked,qty_sent:qty,remainder:asked>qty?'Backorder':''}]});
+  await move({item,qty,from_location:'LAHIB-'+kind,from_status:'Unrestricted',to_location:rig+'-'+kind,to_status:'In Transit',ref_doc:t.name});
+  await call('PUT','WH%20Transfer/'+encodeURIComponent(t.name),{state:'In Transit'});
+  return {ok:'خرج للنقل: '+t.name};
+ }
+ bad('عملية غير معروفة');
 }
