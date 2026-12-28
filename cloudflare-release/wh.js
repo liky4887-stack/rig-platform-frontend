@@ -4,7 +4,7 @@ const AR=['متاح','محجوز','قيد الفحص','موقوف/تالف','ض�
 const MENU=['لوحة التحكم','أرصدة اللهيب','أرصدة الحفارات','دليل الأصناف','طلبات الصرف والتحويل','مسار الطوارئ','الاستلام من الموردين','قيد النقل والفروقات','الرابش A/B/C','الضمان W','طلبات الشراء','الجرد','سجل الحركات','النماذج والتقارير'];
 let D={items:[],moves:[],transfers:[]},page=0,bal=[];
 function calc(){const m=new Map();const add=(x,loc,st,q,bin)=>{const z=loc.endsWith('SCRAP')?(bin||'').charAt(0).toUpperCase():'';const k=[loc,z,x].join('|');if(!m.has(k))m.set(k,{loc,zone:z,item:x,s:{}});const s=m.get(k).s;s[st]=(s[st]||0)+q};
- for(const v of D.moves){if(v.from_location)add(v.item,v.from_location,v.from_status,-v.qty,v.bin);if(v.to_location)add(v.item,v.to_location,v.to_status,v.qty,v.bin)}bal=[...m.values()].sort((a,b)=>a.loc.localeCompare(b.loc))}
+ for(const v of D.moves){if(v.from_location)add(v.item,v.from_location,v.from_status,-v.qty,v.from_status==='Quality Inspection'?'':v.bin);if(v.to_location)add(v.item,v.to_location,v.to_status,v.qty,v.bin)}bal=[...m.values()].sort((a,b)=>a.loc.localeCompare(b.loc))}
 const info=c=>D.items.find(i=>i.item_code===c)||{};
 const inSite=loc=>{const f=$('site').value;if(!f)return true;if(f.startsWith('SCRAP-'))return false;return loc===f||loc.startsWith(f+'-')};
 function stock(test){const f=$('site').value;const rows=bal.filter(r=>test(r)&&(f.startsWith('SCRAP-')?r.loc==='LAHIB-SCRAP'&&r.zone===f.slice(6):inSite(r.loc)));
