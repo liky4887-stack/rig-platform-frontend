@@ -15,6 +15,10 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if(!code||await sign(code,(rs?c[1]+':':'')+actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
+ if(new URL(request.url).searchParams.has('tickets')){
+  try{return await tickets(request,env,reply,c[1],head);}
+  catch(e){return e.user?reply({error:e.message},409):reply({error:'erp_unavailable'},503);}
+ }
  if(APPROVES[c[1]]){
   try{return await approve(request,env,reply,c[1],head);}
   catch(e){return e.user?reply({error:e.message},409):reply({error:'erp_unavailable'},503);}
@@ -41,7 +45,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
   const [items,moves,transfers]=await Promise.all([
    list('WH Item',['item_code','name_ar','name_en','oem','discipline','uom','reorder_point'],0),
    list('WH Stock Move',['name','reverses','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','actor','creation'],0),
-   list('WH Transfer',['name','rig','state','emergency','requested_by','creation','reason'],500)]);
+   list('WH Transfer',['name','rig','state','emergency','requested_by','creation','reason','audit_log'],500)]);
   return reply({items,moves,transfers},200,head);
  }catch{return reply({error:'erp_unavailable'},503);}
 }
@@ -128,11 +132,11 @@ async function store(request,env,reply,rig,head){
    list('WH Item',['item_code','name_ar','name_en','oem','discipline','uom'],[]),
    list('WH Stock Move',F,[['to_location','like',rig+'-%']]),
    list('WH Stock Move',F,[['from_location','like',rig+'-%']]),
-   list('WH Transfer',['name'],[['rig','=',rig],['state','in',['Requested','Approved','Rejected','In Transit','Disputed']]],'&order_by=creation%20desc')]);
+   list('WH Transfer',['name'],[['rig','=',rig],['state','in',['Requested','Approved','Rejected','In Transit','Disputed','Closed']]],'&order_by=creation%20desc')]);
   const seen=new Set(),moves=[];
   for(const m of [...into,...out]){const k=JSON.stringify(m);if(seen.has(k))continue;seen.add(k);
    moves.push({...m,from_location:mine(m.from_location)?m.from_location:null,to_location:mine(m.to_location)?m.to_location:null});}
-  const transfers=(await Promise.all(open.slice(0,20).map(t=>doc(t.name)))).map(t=>({name:t.name,state:t.state,creation:t.creation,lines:t.lines.map(l=>({line:l.name,item:l.item,asked:l.qty_requested,sent:l.qty_sent,good:l.qty_received,damaged:l.qty_damaged,short:l.qty_short}))}));
+  const transfers=(await Promise.all(open.slice(0,20).map(t=>doc(t.name)))).map(t=>({name:t.name,state:t.state,creation:t.creation,audit:t.audit_log,lines:t.lines.map(l=>({line:l.name,item:l.item,asked:l.qty_requested,sent:l.qty_sent,good:l.qty_received,damaged:l.qty_damaged,short:l.qty_short}))}));
   return reply({rig,items,moves,transfers},200,head);
  }
  const bad=m=>{const e=Error(m);e.user=true;throw e;};
@@ -152,7 +156,7 @@ async function store(request,env,reply,rig,head){
  if(issue&&!reason)bad('اكتب سبب النقص أو التلف');
  const places=[];
  for(const d of todo){const i=await call('GET','WH%20Item/'+encodeURIComponent(d.item));places.push(rig+'-'+(i.discipline==='PPE'?'CAMP':i.discipline));}
- await call('PUT','WH%20Transfer/'+encodeURIComponent(t.name),{state:issue?'Disputed':'Received',received_by:rig+'-STORE',reason:[t.reason,reason].filter(Boolean).join(' | '),lines,modified:t.modified});
+ await call('PUT','WH%20Transfer/'+encodeURIComponent(t.name),{state:issue?'Disputed':'Received',received_by:rig+'-STORE',reason:[t.reason,reason].filter(Boolean).join(' | ').slice(0,140),lines,modified:t.modified});
  for(let n=0;n<todo.length;n++){const d=todo[n],at=places[n];
   for(const [qty,status] of [[d.good,'Unrestricted'],[d.damaged,'Dispute']])
    if(qty>0)await call('POST','WH%20Stock%20Move',{item:d.item,qty,from_location:at,from_status:'In Transit',to_location:at,to_status:status,ref_doc:t.name,actor:rig+'-STORE',reason});
@@ -207,4 +211,81 @@ async function approve(request,env,reply,id,head){
  if(!await mine(t))bad('ليس من تخصصك');
  await call('PUT','WH%20Transfer/'+encodeURIComponent(t.name),{state:b.ok?'Approved':'Rejected',approved_by:id,modified:t.modified});
  return reply({ok:b.ok?'اعتمد':'رفض'},200,head);
+}
+
+const VERDICT={ok:'صالحة للاستخدام',repair:'تحتاج إصلاح',dead:'تالفة بالكامل'};
+const DECIDE={writeoff:'اعتماد العجز',return:'إرجاع للهيب',scrap:'تحويل للرابش',close:'تم التسليم/الحل'};
+async function tickets(request,env,reply,id,head){
+ const post=request.method==='POST',boss=id==='001'||id==='002',tech={'005':'MECH','006':'ELEC'}[id];
+ if(!boss&&!tech)return reply({error:'not_allowed'},403);
+ const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
+ if(!key)return reply({error:'erp_key_missing'},503);
+ const call=async(method,path,body)=>{
+  const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+  if(!r.ok)throw Error('erp '+r.status);
+  return (await r.json()).data;
+ };
+ const list=(type,fields,filters)=>call('GET',encodeURIComponent(type)+'?limit_page_length=0&fields='+encodeURIComponent(JSON.stringify(fields))+'&filters='+encodeURIComponent(JSON.stringify(filters)));
+ const load=async name=>{
+  const t=await call('GET','WH%20Transfer/'+encodeURIComponent(name));
+  const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','reason'],[['ref_doc','=',t.name]]);
+  const lines=[];
+  for(const l of t.lines){
+   const i=await call('GET','WH%20Item/'+encodeURIComponent(l.item)),kind=i.discipline==='PPE'?'CAMP':i.discipline,at=t.rig+'-'+kind;
+   const mv=moves.filter(m=>m.item===l.item);
+   const pool=s=>mv.reduce((n,m)=>n+(m.to_location===at&&m.to_status===s?m.qty:0)-(m.from_location===at&&m.from_status===s?m.qty:0),0);
+   const done=ks=>mv.filter(m=>ks.some(k=>String(m.reason).startsWith('DEC:'+k))).reduce((n,m)=>n+m.qty,0);
+   const transit=pool('In Transit'),dispute=pool('Dispute');
+   const short=Math.max(0,(l.qty_short||0)-done(['writeoff','return','close-s'])),damaged=Math.max(0,(l.qty_damaged||0)-done(['scrap','close-d']));
+   lines.push({item:l.item,name:i.name_ar||i.name_en,discipline:i.discipline,kind,at,sent:l.qty_sent,good:l.qty_received,short:l.qty_short,damaged:l.qty_damaged,openShort:short,openDamaged:damaged,transit,dispute,send:mv.find(m=>m.to_status==='In Transit')?.name});
+  }
+  return {t,lines};
+ };
+ if(!post){
+  const open=await list('WH Transfer',['name'],[['state','in',['Disputed','Closed']]]);
+  const out=[];
+  for(const o of open.slice(0,30)){
+   const {t,lines}=await load(o.name);
+   if(tech&&!lines.some(l=>l.discipline===tech))continue;
+   out.push({name:t.name,rig:t.rig,state:t.state,sender:t.sent_by,receiver:t.received_by,note:t.reason,tech:t.tech_note,audit:t.audit_log,lines});
+  }
+  return reply({role:id,tickets:out},200,head);
+ }
+ const bad=m=>{const e=Error(m);e.user=true;throw e;};
+ const b=await request.json(),{t,lines}=await load(String(b.transfer||''));
+ const note=String(b.note||'').trim().slice(0,80);
+ if(t.state!=='Disputed')bad('التذكرة مغلقة');
+ const path='WH%20Transfer/'+encodeURIComponent(t.name),when=new Date().toISOString().slice(0,19)+'Z';
+ if(b.decision==='tech'){
+  if(!tech||!VERDICT[b.verdict]||!lines.some(l=>l.discipline===tech&&l.openDamaged>0))bad('لا يوجد تالف من تخصصك');
+  await call('PUT',path,{tech_note:(when+' | '+id+' | '+VERDICT[b.verdict]+' | '+note+'\n'+(t.tech_note||'')).slice(0,1000),modified:t.modified});
+  return reply({ok:'سجل الحكم الفني'},200,head);
+ }
+ if(!boss)bad('القرار لـ 001 أو 002 فقط');
+ if(!DECIDE[b.decision])bad('قرار غير معروف');
+ if(!note)bad('السبب إلزامي');
+ const todo=[];
+ for(const l of lines){
+  let transit=l.transit,dispute=l.dispute;
+  const take=(qty,tag,to,status,order)=>{
+   for(const s of order){const have=s==='In Transit'?transit:dispute,n=Math.min(qty,have);if(n<=0)continue;
+    todo.push({item:l.item,qty:n,from_location:l.at,from_status:s,...(to?{to_location:to,to_status:status}:{}),...(tag==='return'&&l.send?{reverses:l.send}:{}),reason:('DEC:'+tag+' | '+note).slice(0,140)});
+    if(s==='In Transit')transit-=n;else dispute-=n;qty-=n;}
+   if(qty>0)bad('رصيد المعلق لا يطابق التذكرة، راجع سجل الحركات');
+  };
+  const S=['In Transit','Dispute'],Dm=['Dispute'];
+  if(b.decision==='writeoff'&&l.openShort)take(l.openShort,'writeoff',null,null,S);
+  if(b.decision==='return'&&l.openShort)take(l.openShort,'return','LAHIB-'+l.kind,'Unrestricted',S);
+  if(b.decision==='scrap'&&l.openDamaged)take(l.openDamaged,'scrap',l.at.split('-')[0]+'-SCRAP_TEMP','Blocked',Dm);
+  if(b.decision==='close'){
+   if(l.openDamaged)take(l.openDamaged,'close-d',l.at,'Unrestricted',Dm);
+   if(l.openShort)take(l.openShort,'close-s',l.at,'Unrestricted',S);
+  }
+ }
+ if(!todo.length)bad('لا توجد كمية معلقة لهذا القرار');
+ const left=lines.reduce((n,l)=>n+l.openShort+l.openDamaged,0)-todo.reduce((n,m)=>n+m.qty,0);
+ await call('PUT',path,{audit_log:(when+' | '+id+' | '+DECIDE[b.decision]+' | '+note+'\n'+(t.audit_log||'')).slice(0,3000),modified:t.modified});
+ for(const m of todo)await call('POST','WH%20Stock%20Move',{actor:id,ref_doc:t.name,...m});
+ if(left<=0)await call('PUT',path,{state:'Closed'});
+ return reply({ok:left<=0?'تم القرار وأغلقت التذكرة':'تم القرار، وباقي كمية معلقة'},200,head);
 }

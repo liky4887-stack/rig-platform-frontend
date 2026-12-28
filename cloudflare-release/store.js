@@ -4,12 +4,13 @@ const ST=['Unrestricted','Reserved','In Transit','Dispute','Blocked','Quality In
 let D;
 const name=c=>{const i=D.items.find(x=>x.item_code===c)||{};return c+' - '+(i.name_ar||i.name_en||'')};
 function card(t){const f=el('form');f.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:10px;margin-bottom:10px';
- f.append(el('b',{textContent:'شحنة '+t.name+' - '+({Requested:'طلب بانتظار الاعتماد',Approved:'معتمد بانتظار اللهيب',Rejected:'مرفوض','In Transit':'قيد النقل'}[t.state]||'عليها تذكرة فرق')}));
+ f.append(el('b',{textContent:'شحنة '+t.name+' - '+({Requested:'طلب بانتظار الاعتماد',Approved:'معتمد بانتظار اللهيب',Rejected:'مرفوض',Closed:'أغلقت التذكرة','In Transit':'قيد النقل'}[t.state]||'عليها تذكرة فرق')}));
  const inputs=t.lines.map(l=>{const d=el('div',{textContent:name(l.item)+' | المشحون: '+l.sent});f.append(d);
   if(['Requested','Approved','Rejected'].includes(t.state)){d.textContent=name(l.item)+' | المطلوب: '+l.asked;return null}
   if(t.state!=='In Transit'){d.textContent+=' | سليم '+l.good+' | تالف '+l.damaged+' | ناقص '+l.short;return null}
   const mk=(label,v)=>{const w=el('label',{textContent:' '+label+' '}),i=el('input',{type:'number',min:0,max:l.sent,step:'any',value:v,required:true});i.style.width='80px';w.append(i);d.append(w);return i};
   return {line:l.line,good:mk('سليم',l.sent),damaged:mk('تالف',0)}});
+ if(t.audit){const a=el('div',{textContent:'قرار: '+t.audit});a.style.cssText='white-space:pre-line;color:#26384B';f.append(a)}
  if(t.state!=='In Transit')return f;
  const why=el('input',{placeholder:'سبب النقص أو التلف (إلزامي لو فيه فرق)'}),ok=el('button',{textContent:'تأكيد الاستلام'}),m=el('p');why.style.cssText='display:block;width:100%;padding:8px;margin:6px 0';f.append(why,ok,m);
  f.onsubmit=async e=>{e.preventDefault();if(!confirm('تأكيد الاستلام؟'))return;ok.disabled=true;
