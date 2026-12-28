@@ -20,3 +20,5 @@ $('q').oninput=()=>{page=0;draw()};load();
 $('o').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};
 
 fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w==='013')location.replace('/wh');if(r.ok&&w[0]==='s')location.replace('/store')}).catch(()=>{});
+
+fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(r.ok&&['005','006','016'].includes(r.headers.get('X-Wh-Role'))){const a=document.createElement('a');a.href='/approve';a.textContent='طلبات بانتظار اعتمادك';a.style.cssText='position:fixed;bottom:16px;left:16px;background:#26384B;color:#fff;padding:12px 16px;border-radius:8px;z-index:9';document.body.append(a)}}).catch(()=>{});
