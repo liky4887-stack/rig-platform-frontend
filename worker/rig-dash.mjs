@@ -19,7 +19,7 @@ export async function dash(request,env,reply,id,head){
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
-  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['trip','r2r','pob','pr','price','count','cfg']]]);
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['crew','trip','r2r','pob','pr','price','count','cfg']]]);
   const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
   const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
@@ -38,6 +38,7 @@ export async function dash(request,env,reply,id,head){
    for(const l of lots.filter(l=>l.tag==='send'))orders.push({ref:l.r.name,kind:'رابش راجع',from:l.r.to_location.split('-')[0],to:'اللهيب',cargo:[label(l.r.item)+' × '+l.r.qty],open:true});
    for(const m of moves.filter(m=>String(m.reason).startsWith('ship|')))orders.push({ref:m.name,kind:'مرتجع ضمان للمورد',from:'اللهيب',to:'المورد',cargo:[label(m.item)+' × '+m.qty],open:true});
    const trips=of('trip'),trip=ref=>trips.find(t=>t.code==='TRIP-'+ref);
+   for(const s of of('crew').filter(s=>s.type==='oil'&&s.status==='open'))orders.push({ref:s.code,kind:'عينة زيت',from:s.site,to:'اللهيب',cargo:[s.equipment+' | '+s.text],open:trip(s.code)?.status!=='delivered'});
    if(!post){
     // no balances or prices: cargo and route only
     const rows=orders.map(o=>{const t=trip(o.ref)||{};return {...o,status:t.status||'waiting',truck:t.truck||'',driver:t.driver||'',signer:t.signer||'',sign:t.sign||''};}).filter(o=>o.open||o.status!=='delivered').filter(o=>o.open||trip(o.ref));

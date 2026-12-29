@@ -14,6 +14,7 @@ a.style.cssText='display:inline-block;background:#26384B;color:#fff;border-radiu
 const here=location.pathname.replace('.html','');
 const link=(href,text)=>{const x=a.cloneNode();x.href=href;x.textContent=text;a.after(x)};
 if(['/wh','/store','/desk'].includes(here))link('/print','طباعة النماذج');
+if(here==='/desk')real('/api/rig-records/wh?crew=probe').then(r=>{if(r.ok)link('/crew','شاشة الطاقم')}).catch(()=>{});
 if(here==='/desk')real('/api/rig-records/wh?dash=probe').then(r=>{if(r.ok)link('/dash','لوحتي')}).catch(()=>{});
 if(['/desk','/approve','/store'].includes(here))real('/api/rig-records/wh?site=1').then(r=>{if(r.ok)link('/site','POB ومهمات السلامة')}).catch(()=>{});
 if(['/wh','/store','/approve','/desk'].includes(here)){const x=a.cloneNode();x.href='/r2r';x.textContent='تحويل بين الحفارات';a.after(x)}
