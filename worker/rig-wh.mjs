@@ -3,6 +3,7 @@ import {actorCookie,scopedRigSlots} from './rig-scoped-panels.mjs';
 import {emergency} from './rig-emg.mjs';
 import {parts} from './rig-parts.mjs';
 import {guard,counts} from './rig-ops.mjs';
+import {stock} from './rig-stock.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -19,6 +20,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(new URL(request.url).searchParams.has('stock'))return stock(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('count'))return counts(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('parts'))return parts(request,env,reply,c[1],head);
  if(c[1]==='015')return reply({error:'not_allowed'},403);
@@ -60,6 +62,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
 
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 async function act(b,env){
+ if(['receive','fulfil'].includes(b.action))bad('من صفحة المخزون /stock');
  const call=async(method,path,body)=>{
   const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+env.RIG_WH_WRITE_KEY,'Content-Type':'application/json',Accept:'application/json'}});
   if(!r.ok)throw Error('erp '+r.status);
@@ -141,7 +144,7 @@ async function store(request,env,reply,rig,head){
    list('WH Item',['item_code','name_ar','name_en','oem','discipline','uom'],[]),
    list('WH Stock Move',F,[['to_location','like',rig+'-%']]),
    list('WH Stock Move',F,[['from_location','like',rig+'-%']]),
-   list('WH Transfer',['name'],[['rig','=',rig],['state','in',['Requested','Approved','Rejected','In Transit','Disputed','Closed']]],'&order_by=creation%20desc')]);
+   list('WH Transfer',['name'],[['rig','=',rig],['state','in',['Requested','Approved','Picked','Rejected','In Transit','Disputed','Closed']]],'&order_by=creation%20desc')]);
   const seen=new Set(),moves=[];
   for(const m of [...into,...out]){const k=JSON.stringify(m);if(seen.has(k))continue;seen.add(k);
    moves.push({...m,from_location:mine(m.from_location)?m.from_location:null,to_location:mine(m.to_location)?m.to_location:null});}

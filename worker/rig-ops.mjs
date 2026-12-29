@@ -20,7 +20,7 @@ export async function guard(request,env,reply,id){
   if(url.searchParams.has('count'))return {request};
   const open=await openCounts(call);if(!open.length)return {request};
   const b=await request.clone().json();
-  if(b.action==='request'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
+  if(b.action==='request'||b.action==='card'||b.action==='backorder'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
   const rigs=[id[0]==='s'?'R'+id.slice(1):'LAHIB'];
   let items=b.item?[b.item]:[];
   const ref=b.move||b.lot;
@@ -49,9 +49,9 @@ export async function counts(request,env,reply,id,head){
   const b=await request.json(),done=ok=>reply({ok},200,head);
   if(b.action==='config'){
    if(!boss)bad('لـ 001 و002 فقط');
-   const v={qty:Number(b.qty),pct:Number(b.pct)};if(!(v.qty>=0&&v.pct>=0)||b.qty===''||b.pct==='')bad('قيم غير صحيحة');
-   const old=await cfg(),p=old.pending,ok=p&&p.by!==id&&p.qty===v.qty&&p.pct===v.pct;
-   const data=JSON.stringify(ok?{...v,by:p.by+'+'+id}:{qty:old.qty,pct:old.pct,pending:{...v,by:id}});
+   const v={qty:Number(b.qty),pct:Number(b.pct),value:Number(b.value)||0};if(!(v.qty>=0&&v.pct>=0)||b.qty===''||b.pct==='')bad('قيم غير صحيحة');
+   const old=await cfg(),p=old.pending,ok=p&&p.by!==id&&p.qty===v.qty&&p.pct===v.pct&&p.value===v.value;
+   const data=JSON.stringify(ok?{...v,by:p.by+'+'+id}:{qty:old.qty,pct:old.pct,value:old.value,pending:{...v,by:id}});
    if(old.fresh)await call('POST','WH%20Doc',{code:'CFG',kind:'cfg',data});else await call('PUT','WH%20Doc/CFG',{data});
    return done(ok?'اعتمد الحد الجديد':'اقتراح مسجل، يلزم الكود الآخر بنفس القيم');
   }
@@ -61,6 +61,7 @@ export async function counts(request,env,reply,id,head){
    let list=items.filter(i=>(i.discipline==='PPE'?'CAMP':i.discipline)===kind).map(i=>i.item_code);
    if(b.items?.length)list=list.filter(c=>b.items.includes(c));
    if(!list.length)bad('لا توجد أصناف');
+   if(site==='LAHIB')for(const m of await call('GET',q('WH Stock Move',['item','qty','from_location','from_status','to_location','to_status'],[['item','in',list]])).then(all=>list.map(i=>({i,n:all.reduce((n,m)=>m.item!==i?n:n+(m.to_location===b.site&&m.to_status==='Reserved'?m.qty:0)-(m.from_location===b.site&&m.from_status==='Reserved'?m.qty:0),0)}))))if(m.n>0)bad('اشحن أو ألغ حجز '+m.i+' قبل الجرد');
    if((await openCounts(call)).some(c=>c.site===b.site))bad('يوجد جرد مفتوح لهذا الموقع');
    const code='CC-'+b.site+'-'+Date.now();
    await call('POST','WH%20Doc',{code,kind:'count',site:b.site,status:'open',data:JSON.stringify({items:list,by:id})});
@@ -73,12 +74,15 @@ export async function counts(request,env,reply,id,head){
   const book=async code=>(await call('GET',q('WH Stock Move',['qty','from_location','from_status','to_location','to_status'],[['item','=',code]]))).reduce((n,m)=>n+(m.to_location===c.site&&m.to_status==='Unrestricted'?m.qty:0)-(m.from_location===c.site&&m.from_status==='Unrestricted'?m.qty:0),0);
   if(b.action==='cancel'){d.closed=id;await save('cancelled');return done('ألغي الجرد وفك التجميد');}
   if(b.action==='submit'&&c.status==='open'&&!boss){
-   const big=await cfg();d.lines=[];d.big=false;
+   const big=await cfg();d.lines=[];d.big=false;d.total=0;
+   const prices=Object.fromEntries((await call('GET',q('WH Doc',['code','data'],[['kind','=','price']]))).map(p=>[p.code.slice(2),JSON.parse(p.data).price]));
    for(const code of d.items){
     const v=b.actual?.[code],actual=Number(v);if(v===undefined||v===''||!(actual>=0))bad('أدخل العد الفعلي لكل صنف');
     const have=await book(code),diff=actual-have;d.lines.push({item:code,book:have,actual,diff});
-    if(diff&&(Math.abs(diff)>big.qty||Math.abs(diff)*100>big.pct*Math.abs(have)))d.big=true;
+    const price=prices[code];d.total+=Math.abs(diff)*(price||0);
+    if(diff&&!(big.value>0&&price)&&(Math.abs(diff)>big.qty||Math.abs(diff)*100>big.pct*Math.abs(have)))d.big=true;
    }
+   if(big.value>0&&d.total>big.value)d.big=true;
    d.counted=id;d.approvals=[];await save('review');
    return done(d.big?'رفع المحضر: فرق كبير (002 و001)':'رفع المحضر: ينتظر 002 أو 001');
   }
