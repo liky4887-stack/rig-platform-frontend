@@ -1,0 +1,33 @@
+(async()=>{
+const el=(t,p={})=>Object.assign(document.createElement(t),p),url='/api/rig-records/wh?dash=1',main=document.querySelector('main');
+const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok){main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
+const d=await r.json(),out=el('p');main.append(out);
+const card=(text,box=main)=>{const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';a.append(el('div',{textContent:text}));box.append(a);return a};
+const go=(href,text,box=main)=>{const a=el('a',{href,textContent:text});a.style.cssText='display:inline-block;background:#26384B;color:#fff;border-radius:6px;padding:9px 12px;margin:4px';box.append(a)};
+if(d.role==='014'){
+ const AR={waiting:'بانتظار التحميل',road:'في الطريق',delivered:'تم التسليم'};
+ if(!d.rows.length)card('لا توجد أوامر نقل');
+ for(const o of d.rows){const a=card(o.kind+' | '+o.from+' ← '+o.to+' | '+o.ref+' | '+AR[o.status]);for(const c of o.cargo)a.append(el('div',{textContent:c}));
+  if(o.status==='delivered'){a.append(el('div',{textContent:o.truck+' | '+o.driver+' | استلم: '+o.signer}));if(o.sign){const i=el('img',{src:o.sign,alt:'توقيع'});i.style.maxWidth='100%';a.append(i)}continue}
+  const field=(hint,value)=>{const i=el('input',{placeholder:hint,value});i.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';a.append(i);return i};
+  const truck=field('رقم الشاحنة',o.truck),driver=field('السائق',o.driver),s=el('select');
+  for(const k of ['waiting','road','delivered'].slice(['waiting','road','delivered'].indexOf(o.status)))s.append(new Option(AR[k],k));a.append(s);
+  const signer=field('اسم المستلم (عند التسليم)',''),pad=el('canvas',{width:300,height:120}),x=pad.getContext('2d');let drawn=false,down=false;
+  pad.style.cssText='display:block;border:1px dashed #26384B;background:#fff;touch-action:none;width:300px;height:120px;margin:4px 0';
+  const at=e=>{const b=pad.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]};
+  pad.onpointerdown=e=>{down=true;x.beginPath();x.moveTo(...at(e))};pad.onpointerup=pad.onpointerleave=()=>down=false;
+  pad.onpointermove=e=>{if(!down)return;x.lineTo(...at(e));x.lineWidth=2;x.stroke();drawn=true};
+  a.append(el('small',{textContent:'توقيع المستلم'}),pad);
+  const save=el('button',{textContent:'حفظ',onclick:async()=>{if(!confirm('حفظ حالة النقل؟'))return;save.disabled=true;
+   try{const res=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'fleet-update',ref:o.ref,truck:truck.value,driver:driver.value,status:s.value,signer:signer.value,sign:drawn?pad.toDataURL('image/png'):''})}),j=await res.json();out.textContent=res.ok?j.ok:j.error;window.scrollTo(0,0);if(res.ok)setTimeout(()=>location.reload(),1200);else save.disabled=false}
+   catch{out.textContent='انقطع الاتصال';save.disabled=false}}});
+  const clear=el('button',{textContent:'مسح التوقيع',onclick:()=>{x.clearRect(0,0,300,120);drawn=false}});save.style.cssText=clear.style.cssText='padding:9px 12px;margin:4px';a.append(save,clear)}
+ return}
+if(d.role==='016'){go('/approve','اعتماد الطلبات');go('/parts','رابش CAMP');
+ for(const s of d.sites){const h=el('details'),t=el('summary',{textContent:s.site+' | POB '+s.pob+' | أصناف '+s.stock.length});t.style.padding='10px 0';h.append(t,...s.stock.map(x=>el('div',{textContent:x})));main.append(h)}return}
+card('قيمة المخزون '+d.value+' د.ل | أوامر شراء مفتوحة '+d.openPo+' د.ل'+(d.unpriced?' | أرصدة بدون سعر: '+d.unpriced:''));
+main.append(el('h3',{textContent:'بانتظار قرارك ('+d.waiting.length+')'}));for(const w of d.waiting)go(w.link,'فتح',card(w.text));
+main.append(el('h3',{textContent:'المواقع'}));
+for(const s of d.sites){const a=card(s.site+' | قيمة '+s.value+' د.ل');a.append(el('div',{textContent:'طوارئ مفتوحة '+s.emergencies+' (متأخرة '+s.late+') | تذاكر '+s.disputes+' | إتلاف C '+s.destroy+' | تحت الحد '+s.low+' | راكد '+s.idle}));if(s.late||s.disputes)a.style.borderColor='#B91C1C'}
+go('/emergency','الطوارئ');go('/tickets','التذاكر');
+})();

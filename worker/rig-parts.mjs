@@ -40,7 +40,7 @@ export async function parts(request,env,reply,id,head){
   if(id==='013')for(const o of await call('GET','WH%20Transfer?limit_page_length=30&filters='+encodeURIComponent(JSON.stringify([['state','=','Approved']])))){
    const t=await call('GET','WH%20Transfer/'+encodeURIComponent(o.name));if(t.lines.length===1)approved.push(t);
   }
-  if(!post)return reply({approved:approved.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,asked:t.lines[0].qty_requested})),role:id,issues,loans:rig||boss||tech?loans.filter(l=>!tech||kindOf(l.item)===tech):[],lots:lots.filter(l=>!tech||l.discipline===tech).map(({last,...l})=>l).reverse(),items:rig?items:[]},200,head);
+  if(!post)return reply({approved:approved.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,asked:t.lines[0].qty_requested})),role:id,issues,loans:rig||boss||tech?loans.filter(l=>!tech||(tech==='CAMP'?kindOf(l.item)==='CAMP':['MECH','ELEC'].includes(kindOf(l.item)))):[],lots:lots.filter(l=>!tech||(tech==='CAMP'?l.discipline==='CAMP':['MECH','ELEC'].includes(l.discipline))).map(({last,...l})=>l).reverse(),items:rig?items:[]},200,head);
 
   const b=await request.json(),move=m=>call('POST','WH%20Stock%20Move',{actor:rig?rig+'-STORE':id,...m});
   const done=ok=>reply({ok},200,head),qty=Number(b.qty);

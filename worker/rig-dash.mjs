@@ -1,0 +1,97 @@
+// Central boards: fleet (014), camp (016), admin (001, 002).
+const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
+const bad=m=>{const e=Error(m);e.user=true;throw e;};
+const enc=encodeURIComponent;
+const clean=(v,n=60)=>String(v??'').trim().slice(0,n);
+const SITES=['LAHIB',...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0'))];
+export async function dash(request,env,reply,id,head){
+ try{
+  const post=request.method==='POST',fleet=id==='014',camp=id==='016',admin=id==='001'||id==='002';
+  if((!fleet&&!camp&&!admin)||(post&&!fleet))return reply({error:'not_allowed'},403);
+  if(new URL(request.url).searchParams.get('dash')==='probe')return reply({role:id},200,head);
+  const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
+  const call=async(method,path,body)=>{
+   const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+   if(!r.ok)throw Error('erp '+r.status);
+   return (await r.json()).data;
+  };
+  const list=(type,fields,filters=[],extra='')=>call('GET',enc(type)+'?limit_page_length=0&fields='+enc(JSON.stringify(fields))+'&filters='+enc(JSON.stringify(filters))+extra);
+  const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
+  const item=c=>items.find(i=>i.item_code===c)||{};
+  const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['trip','r2r','pob','pr','price','count','cfg']]]);
+  const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
+  const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
+  const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
+  const lots=moves.filter(m=>String(m.to_location).endsWith('-SCRAP_TEMP')&&!String(m.ref_doc).startsWith('SCRAP:')).map(r=>{
+   const last=moves.filter(m=>m.ref_doc==='SCRAP:'+r.name).sort((a,b)=>String(a.creation).localeCompare(String(b.creation))).at(-1);
+   return {r,tag:last?String(last.reason).split('|')[0]:''};
+  });
+
+  if(fleet){
+   const orders=[];
+   for(const t of await transfers([['state','in',['Picked','In Transit','Received','Disputed']]])){
+    const code=(String(t.reason).match(/R2R-\d+/)||[])[0];
+    orders.push({ref:code||t.name,kind:code?'تحويل بين حفارتين':t.emergency?'شحنة طوارئ':'شحنة مواد',from:code?String(t.sent_by).split('-')[0]:'اللهيب',to:t.rig,cargo:t.lines.map(l=>label(l.item)+' × '+(l.qty_sent||l.qty_requested)),open:t.state==='Picked'||t.state==='In Transit'});
+   }
+   for(const r of of('r2r').filter(r=>r.status==='open'))orders.push({ref:r.code,kind:'تحويل بين حفارتين',from:r.from,to:r.to,cargo:[label(r.item)+' × '+r.qty],open:true});
+   for(const l of lots.filter(l=>l.tag==='send'))orders.push({ref:l.r.name,kind:'رابش راجع',from:l.r.to_location.split('-')[0],to:'اللهيب',cargo:[label(l.r.item)+' × '+l.r.qty],open:true});
+   for(const m of moves.filter(m=>String(m.reason).startsWith('ship|')))orders.push({ref:m.name,kind:'مرتجع ضمان للمورد',from:'اللهيب',to:'المورد',cargo:[label(m.item)+' × '+m.qty],open:true});
+   const trips=of('trip'),trip=ref=>trips.find(t=>t.code==='TRIP-'+ref);
+   if(!post){
+    // no balances or prices: cargo and route only
+    const rows=orders.map(o=>{const t=trip(o.ref)||{};return {...o,status:t.status||'waiting',truck:t.truck||'',driver:t.driver||'',signer:t.signer||'',sign:t.sign||''};}).filter(o=>o.open||o.status!=='delivered').filter(o=>o.open||trip(o.ref));
+    return reply({role:id,rows},200,head);
+   }
+   const b=await request.json(),o=orders.find(o=>o.ref===b.ref);if(b.action!=='fleet-update'||!o)bad('الأمر غير موجود');
+   const old=trip(o.ref),truck=clean(b.truck,30),driver=clean(b.driver),signer=clean(b.signer),sign=String(b.sign||''),order=['waiting','road','delivered'];
+   if(old?.status==='delivered')bad('تم التسليم والتوقيع من قبل');
+   if(!order.includes(b.status)||order.indexOf(b.status)<order.indexOf(old?.status||'waiting'))bad('لا ترجع الحالة للخلف');
+   if(!truck||!driver)bad('الشاحنة والسائق إلزاميان');
+   if(b.status==='delivered'&&(!signer||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sign)||sign.length>100000))bad('اسم المستلم وتوقيعه إلزاميان');
+   const data=JSON.stringify({status:b.status,truck,driver,...(b.status==='delivered'?{signer,sign}:{}),log:[...(old?.log||[]),new Date().toISOString().slice(0,19)+'Z '+b.status+' '+truck+' '+driver]});
+   if(old)await call('PUT','WH%20Doc/'+enc(old.code),{status:b.status,data});else await call('POST','WH%20Doc',{code:'TRIP-'+o.ref,kind:'trip',site:o.to.slice(0,20),status:b.status,data});
+   return reply({ok:'حفظت حالة النقل'},200,head);
+  }
+
+  // on hand per item and site, usable and reserved stock only
+  const stock={};
+  for(const m of moves)for(const [loc,st,q] of [[m.to_location,m.to_status,m.qty],[m.from_location,m.from_status,-m.qty]]){
+   if(!loc||(st!=='Unrestricted'&&st!=='Reserved'))continue;
+   const [site,kind]=loc.split('-');if(kind==='SCRAP'||kind==='SCRAP_TEMP'||(st==='Reserved'&&site!=='LAHIB'))continue;
+   const k=m.item+'|'+site;stock[k]=(stock[k]||0)+q;
+  }
+  const pob=s=>of('pob').filter(p=>p.site===s).sort((a,b)=>b.code.slice(-10).localeCompare(a.code.slice(-10)))[0];
+  if(camp){
+   const mine=items.filter(i=>i.discipline==='CAMP'||i.discipline==='PPE');
+   return reply({role:id,sites:SITES.map(s=>{const p=pob(s);return {site:s,pob:p?p.count+' ('+p.code.slice(-10)+')':'-',stock:mine.map(i=>[label(i.item_code),stock[i.item_code+'|'+s]||0]).filter(x=>x[1]).map(x=>x.join(' = '))};})},200,head);
+  }
+  const prices=Object.fromEntries(of('price').map(p=>[p.code.slice(2),p.price]));
+  const emg=(await transfers([['emergency','=',1]],60)).map(t=>{const g=[...String(t.audit_log||'').matchAll(/#EMG:(\S+)/g)].map(m=>m[1]),at=(g.find(x=>x.startsWith('open:'))||'').slice(5);
+   return {rig:t.rig,open:!g.includes('rej')&&!(g.includes('sup')&&g.includes('boss')),late:Date.now()-Date.parse(at)>864e5};}).filter(e=>e.open);
+  const disputed=await transfers([['state','=','Disputed']]);
+  const old=Date.now()-90*864e5,time=v=>Date.parse(String(v).replace(' ','T'));
+  let value=0,unpriced=0;
+  const sites=SITES.map(s=>{
+   let v=0,low=0,idle=0;
+   for(const i of items){
+    const c=i.item_code,n=stock[c+'|'+s];if(n===undefined)continue;
+    if(n>0){if(prices[c])v+=n*prices[c];else unpriced++;}
+    if(i.reorder_point>0&&n<=i.reorder_point)low++;
+    const mine=moves.filter(m=>m.item===c&&(String(m.to_location).startsWith(s+'-')||String(m.from_location).startsWith(s+'-')));
+    if(n>0&&mine.some(m=>time(m.creation)<old)&&!mine.some(m=>String(m.from_location).startsWith(s+'-')&&time(m.creation)>=old))idle++;
+   }
+   value+=v;const e=emg.filter(x=>x.rig===s);
+   return {site:s,value:Math.round(v),low,idle,emergencies:e.length,late:e.filter(x=>x.late).length,disputes:disputed.filter(t=>t.rig===s).length,destroy:lots.filter(l=>(l.tag==='C'||l.tag==='d1')&&l.r.to_location.startsWith(s+'-')).length};
+  });
+  const cfg=of('cfg')[0]||{},prs=of('pr');
+  const waiting=[
+   ...prs.filter(p=>p.status==='approval').map(p=>({text:'PR '+p.code+' | '+label(p.item)+' × '+p.qty+' | '+Math.round(p.value||0)+' د.ل | وافق '+(p.approvals.join('+')||'لا أحد'),link:'/buy'})),
+   ...prs.filter(p=>p.closeReq).map(p=>({text:'طلب إقفال PO '+p.code,link:'/buy'})),
+   ...of('count').filter(c=>c.status==='review').map(c=>({text:(c.big?'تسوية كبيرة (002 و001) ':'تسوية جرد ')+c.code+' | وافق '+((c.approvals||[]).join('+')||'لا أحد'),link:'/count'})),
+   ...lots.filter(l=>l.tag==='C'||l.tag==='d1').map(l=>({text:'إتلاف C | '+l.r.to_location.split('-')[0]+' | '+label(l.r.item)+' × '+l.r.qty+(l.tag==='d1'?' | ينتظر الموافقة الثانية':''),link:'/parts'})),
+   ...(cfg.pending?[{text:'تعديل سقف مقترح من '+cfg.pending.by,link:'/count'}]:[])];
+  const openPo=Math.round(prs.filter(p=>p.status==='ordered'&&p.po).reduce((n,p)=>n+(p.qty-p.received-(p.credited||0))*p.po.price,0));
+  return reply({role:id,sites,waiting,value:Math.round(value),openPo,unpriced},200,head);
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+}
