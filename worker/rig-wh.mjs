@@ -13,6 +13,7 @@ import {crew} from './rig-crew.mjs';
 import {mech} from './rig-mech.mjs';
 import {mechb} from './rig-mech-b.mjs';
 import {gate} from './rig-gate.mjs';
+import {elec} from './rig-elec.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -28,6 +29,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if(!code||await sign(code,(rs?c[1]+':':'')+actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
+ if(new URL(request.url).searchParams.has('elec'))return elec(request,env,reply,c[1],head);
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
  if(c[1][0]==='x')return new URL(request.url).searchParams.has('mech')?mech(request,env,reply,c[1],head):reply({error:'not_allowed'},403);
  if(new URL(request.url).searchParams.has('gate'))return gate(request,env,reply,c[1],head);
