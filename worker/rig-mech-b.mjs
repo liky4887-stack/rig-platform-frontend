@@ -37,6 +37,9 @@ export async function mechb(request,env,reply,id,head){
    const oil=role==='STORE'||role==='ELEC'?[]:of('mech-oil').map(o=>({...o,state:state(o)}));
    const mine=role==='MECH';
    const bom={};if(mine)for(const r of of('mech-req'))if(r.item&&r.eq)(bom[r.eq]??=new Set()).add(r.item);
+   if(mine){const seen=new Set(),ok={};
+    for(const r of (await list('WH Doc',['data'],[['kind','=','mech-bom']])).map(x=>JSON.parse(x.data)).sort((a,b)=>b.at.localeCompare(a.at))){const k=r.eq+'|'+r.item;if(seen.has(k))continue;seen.add(k);if(r.active)(ok[r.eq]??=new Set()).add(r.item);}
+    Object.assign(bom,ok);} // approved BOM replaces history-based suggestions
    return reply({role,who:rig?rig+'-'+role:id,rig,rigdowns:role==='STORE'||role==='SUP'?wos.filter(w=>w.rigdown).map(w=>w.rig+' | '+w.eq+': '+w.text):[],oil:oil.slice(0,60),
     reqs:mine||role==='STORE'?of('mech-req').slice(0,40).map(r=>({...r,text:label(r.item)+' × '+r.qty})):[],
     handovers:['MECH','SUP','VIEW'].includes(role)?of('mech-ho').slice(0,20):[],

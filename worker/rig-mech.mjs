@@ -26,6 +26,21 @@ export function pmDue(hrs,done,cfg){
  }
  return out;
 }
+// Latest entry per equipment+item wins; older entries stay as the audit trail.
+export function bomNow(rows){
+ const seen=new Set();
+ return [...rows].sort((a,b)=>b.at.localeCompare(a.at)).filter(r=>{const k=r.eq+'|'+r.item;return !seen.has(k)&&seen.add(k);});
+}
+// MTBF = meter hours run / failures (CM) after the first reading. MTTR = working time only; waiting is separate.
+export function assetStats(hrs,wos,now){
+ const h=[...hrs].sort((a,b)=>a.at.localeCompare(b.at));
+ const run=h.reduce((n,x,i)=>i&&x.value>h[i-1].value?n+x.value-h[i-1].value:n,0);
+ const cm=wos.filter(w=>w.type==='CM'&&w.events.at(-1).s!=='cancelled');
+ const fails=h.length?cm.filter(w=>w.at>=h[0].at).length:0,closed=cm.filter(w=>w.events.at(-1).s==='closed').map(w=>times(w.events,now));
+ const avg=k=>closed.length?Math.round(closed.reduce((n,t)=>n+t[k],0)/closed.length):null;
+ return {failures:cm.length,mtbf:run&&fails?Math.round(run/fails):null,mttr:avg('mttr'),waiting:avg('waiting')};
+}
+const needsRca=(x,rig,code,all)=>!!x.rigdown||(x.type==='CM'&&all.some(o=>o.code!==code&&o.rig===rig&&o.eq===x.eq&&o.type==='CM'&&o.events.at(-1).s!=='cancelled'&&o.at<x.at&&Date.parse(x.at)-Date.parse(o.at)<=90*864e5));
 export async function mech(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
@@ -46,12 +61,34 @@ export async function mech(request,env,reply,id,head){
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).filter(d=>{const s=d.disc||'MECH';
     if(base)return d.rig==='BASE'&&s===role;
     return true;}).sort((a,b)=>b.at.localeCompare(a.at));
-  const items=worker?(await call('GET','WH%20Item?limit_page_length=0&fields='+enc(JSON.stringify(['item_code','name_ar','name_en']))+'&filters='+enc(JSON.stringify([['discipline','=',role]])))):[];
+  const items=worker||id==='005'?(await call('GET','WH%20Item?limit_page_length=0&fields='+enc(JSON.stringify(['item_code','name_ar','name_en']))+'&filters='+enc(JSON.stringify([['discipline','=',worker?role:'MECH']])))):[];
   const of=k=>docs.filter(d=>d.kind===k),state=w=>w.events.at(-1).s,now=new Date().toISOString();
   const pmCfg=async()=>{const r=await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['data']))+'&filters='+enc(JSON.stringify([['kind','=','mech-pmc']])));
    return r.map(x=>JSON.parse(x.data)).sort((a,b)=>b.at.localeCompare(a.at))[0]||{intervals:[250,500,1000],warn:25};};
   const pmDone=()=>{const undone=new Set(of('mech-pmu').map(u=>u.ref));return of('mech-pmd').filter(p=>!undone.has(p.code));};
+  const boss=['001','002','005'].includes(id);
+  const rows=async(type,fields,f=[])=>call('GET',enc(type)+'?limit_page_length=0&fields='+enc(JSON.stringify(fields))+'&filters='+enc(JSON.stringify(f)));
+  const bomRows=async()=>(await rows('WH Doc',['data'],[['kind','=','mech-bom']])).map(d=>JSON.parse(d.data));
   if(!post){
+   const asset=clean(new URL(request.url).searchParams.get('asset'),40).toUpperCase();
+   if(asset){
+    if(role==='HES')return reply({error:'not_allowed'},403);
+    const wos=of('mech-wo').filter(w=>w.eq===asset),hrs=of('mech-hrs').filter(h=>h.eq===asset);
+    const oil=(await rows('WH Doc',['site','data'],[['kind','=','mech-oil'],...(rig?[['site','=',rig]]:[])])).map(d=>({...JSON.parse(d.data),rig:d.site})).filter(o=>o.eq===asset&&o.rig!=='BASE');
+    const moves=await rows('WH Stock Move',['name','item','qty','from_location','to_location','ref_doc','reason','reverses','creation']);
+    const names=await rows('WH Item',['item_code','name_ar','name_en']);
+    const label=c=>{const i=names.find(n=>n.item_code===c)||{};return c+' - '+(i.name_ar||i.name_en||'')};
+    const at=m=>String(String(m.from_location).startsWith('LAHIB-')?m.to_location:m.from_location).split('-')[0];
+    const parts=moves.filter(m=>(m.ref_doc==='ISSUE'||/^(طوارئ \||issueB\|)/.test(m.reason))&&!m.reverses&&String(m.reason).match(/EQ ([^|]+)/)?.[1].trim().toUpperCase()===asset&&(!rig||at(m)===rig))
+     .map(m=>({rig:at(m),text:label(m.item),qty:m.qty-moves.reduce((n,r)=>n+(r.reverses===m.name?r.qty:0),0),at:String(m.creation).slice(0,10)})).filter(p=>p.qty>0);
+    return reply({asset,stats:assetStats(hrs,wos,now),
+     hours:hrs.slice(0,10).map(h=>h.rig+' | '+h.at.slice(0,10)+' | '+h.value),
+     open:wos.filter(w=>!['closed','cancelled'].includes(state(w))).map(w=>w.rig+' | '+w.at.slice(0,10)+' | '+w.type+' | '+w.text),
+     closed:wos.filter(w=>state(w)==='closed').slice(0,20).map(w=>{const t=times(w.events,now);return w.rig+' | '+w.at.slice(0,10)+' | '+w.type+' | '+w.text+' | إصلاح '+t.mttr+' د | انتظار '+t.waiting+' د'+(boss&&w.rca?' | RCA: '+w.rca.cause+' ← '+w.rca.fix:'')}),
+     oil:oil.map(o=>o.rig+' | '+o.no+' | '+o.hours+' ساعة | '+({taken:'مأخوذة',sent:'مرسلة',lab:'في المختبر',normal:'طبيعية',warning:'تحذير',critical:'حرجة'}[o.events.at(-1).s]||'')),
+     parts:parts.slice(-30).map(p=>p.rig+' | '+p.at+' | '+p.text+' × '+p.qty),
+     bom:bomNow(await bomRows()).filter(r=>r.eq===asset).map(r=>label(r.item)+' × '+r.qty+(r.active?'':' | معطل'))},200,head);
+   }
    const photo=new URL(request.url).searchParams.get('photo');
    if(photo){
     if(role==='HES'||!of('mech-wo').some(w=>w.elec?.photo===photo))return reply({error:'not_allowed'},403);
@@ -64,16 +101,25 @@ export async function mech(request,env,reply,id,head){
     pmDone:id==='005'?pmDone().slice(0,10).map(p=>({code:p.code,text:p.rig+' | '+p.eq+' | PM '+p.interval+'h | '+p.value})):[]};
    let wos=of('mech-wo').map(w=>({...w,state:state(w),...times(w.events,now),
     permit:role==='VIEW'&&w.rig==='BASE'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.hazard&&!!w.loto&&!w.ptw,
+    needRca:needsRca(w,w.rig,w.code,of('mech-wo')),rca:boss?w.rca:undefined,
     waiveAsk:role==='VIEW'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.waive&&!w.waive.ok}));
    if(role==='HES')wos=wos.filter(w=>w.hazard&&!['closed','cancelled'].includes(w.state));
    const seen=new Set(),hours=role==='HES'?[]:of('mech-hrs').filter(h=>!seen.has(h.rig+h.eq)&&seen.add(h.rig+h.eq));
    return reply({role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
   }
   const b=await request.json();
-  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack'].includes(b.action))))return reply({error:'read_only_code'},403);
+  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack','mech-bom'].includes(b.action))))return reply({error:'read_only_code'},403);
   const ts=stamps(request),done=ok=>reply({ok},200,head),by=rig?rig+'-'+role:id,eq=clean(b.equipment,40).toUpperCase(),note=clean(b.note);
   const add=(kind,pre,data)=>call('POST','WH%20Doc',{code:pre+'-'+rig+'-'+Date.now(),kind,site:rig,status:'open',data:JSON.stringify({by,at:ts.recorded_at,...ts,...(base?{disc:role}:{}),...data})});
   const post1=(kind,pre,site,data)=>call('POST','WH%20Doc',{code:pre+'-'+site+'-'+Date.now(),kind,site,status:'open',data:JSON.stringify({by,at:now,...data})});
+  if(id==='005'&&b.action==='mech-bom'){
+   const qty=Number(b.qty),active=b.active!==false,old=bomNow(await bomRows()).find(r=>r.eq===eq&&r.item===b.item);
+   if(!eq||!items.some(i=>i.item_code===b.item))bad('رقم الأصل وصنف ميكانيكي إلزامي');
+   if(active&&!(qty>0&&qty<=1e6))bad('الكمية القياسية إلزامية');
+   if(!active&&!old?.active)bad('الصنف غير موجود في BOM هذا الأصل');
+   if(old&&!note)bad('سبب التعديل إلزامي');
+   await post1('mech-bom','BOM','ALL',{eq,item:b.item,qty:active?qty:old.qty,active,note});return done(active?'حفظ في BOM':'عطل الصنف في BOM');
+  }
   if(id==='005'&&b.action==='mech-pm-config'){
    const intervals=[...new Set(String(b.intervals??'').split(/[,،\s]+/).filter(Boolean).map(Number))].sort((a,c)=>a-c),warn=Number(b.warn);
    if(!intervals.length||intervals.length>6||!intervals.every(n=>Number.isInteger(n)&&n>0&&n<=1e5)||clean(b.warn)===''||!(warn>=0&&warn<intervals[0]))bad('الفترات أرقام صحيحة، والتنبيه المسبق أقل من أصغر فترة');
@@ -146,6 +192,11 @@ export async function mech(request,env,reply,id,head){
    event('waiting');x.ptw=null;x.loto=''; // new permit before resuming
   }else if(b.action==='mech-close'){
    if(s!=='working'||!note)bad('الإغلاق أثناء العمل فقط، مع وصف ما تم');
+   if(needsRca(x,w.rig,w.code,of('mech-wo'))){
+    const cause=clean(b.cause,300),fix=clean(b.fix,300);
+    if(!cause||!fix)bad('RCA إلزامي: السبب الجذري والإجراء التصحيحي (Rig-Down أو عطل متكرر خلال 90 يوم)');
+    x.rca={cause,fix,by,at:now};
+   }
    const replaced=x.events.some(e=>e.s==='waiting')||of('mech-req').some(r=>r.rig===w.rig&&r.eq===x.eq&&['issue','transfer'].includes(r.type)&&r.at>=x.at&&r.result?.ok!==false);
    if(!of('mech-dmg').some(d=>d.wo===w.code)&&!x.waive?.ok){
     if(b.replaced==='yes'){
