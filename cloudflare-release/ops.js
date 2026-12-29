@@ -12,4 +12,5 @@ const a=Object.assign(document.createElement('a'),{href:'/count',textContent:'ا
 a.style.cssText='display:inline-block;background:#26384B;color:#fff;border-radius:6px;padding:9px 12px;margin:4px';
 (document.querySelector('main')||document.body).prepend(a);
 if(['/wh','/desk'].includes(location.pathname.replace('.html',''))){const s=a.cloneNode();s.href='/stock';s.textContent='المخزون والتجميع';a.after(s)}
+if(['/wh','/desk','/approve','/parts'].includes(location.pathname.replace('.html',''))){const p=a.cloneNode();p.href='/buy';p.textContent='المشتريات والفحص';a.after(p)}
 })();

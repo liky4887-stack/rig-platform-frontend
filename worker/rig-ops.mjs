@@ -20,7 +20,7 @@ export async function guard(request,env,reply,id){
   if(url.searchParams.has('count'))return {request};
   const open=await openCounts(call);if(!open.length)return {request};
   const b=await request.clone().json();
-  if(b.action==='request'||b.action==='card'||b.action==='backorder'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
+  if(String(b.action).startsWith('pr-')||b.action==='request'||b.action==='card'||b.action==='backorder'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
   const rigs=[id[0]==='s'?'R'+id.slice(1):'LAHIB'];
   let items=b.item?[b.item]:[];
   const ref=b.move||b.lot;

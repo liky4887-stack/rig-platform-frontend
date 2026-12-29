@@ -3,7 +3,7 @@ const el=(t,p={})=>Object.assign(document.createElement(t),p);
 const items=()=>D.items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en)]);
 const FORMS={
  item:['+ صنف جديد',()=>[['name_ar','الاسم العربي'],['name_en','الاسم الإنجليزي'],['oem','رقم المصنع OEM'],['discipline','التخصص',['MECH','ELEC','CAMP','FLEET','PPE'].map(x=>[x,x])],['uom','الوحدة'],['reorder_point','حد إعادة الطلب']]],
- reverse:['عكس استلام',()=>[['move','الحركة',D.moves.filter(m=>!m.from_location&&!m.reverses&&!/^(SCRAP:|CC-)/.test(m.ref_doc)&&!String(m.to_location).endsWith('SCRAP_TEMP')&&!D.moves.some(r=>r.reverses===m.name)).map(m=>[m.name,m.item+' × '+m.qty+' → '+m.to_location])],['reason','سبب العكس']]]};
+ reverse:['عكس استلام',()=>[['move','الحركة',D.moves.filter(m=>!m.from_location&&!m.reverses&&!/^(SCRAP:|CC-|PR-)/.test(m.ref_doc)&&!String(m.to_location).endsWith('SCRAP_TEMP')&&!D.moves.some(r=>r.reverses===m.name)).map(m=>[m.name,m.item+' × '+m.qty+' → '+m.to_location])],['reason','سبب العكس']]]};
 const dlg=el('dialog');document.body.append(dlg);
 function open(action){
  const [title,fields]=FORMS[action],form=el('form'),inputs={},msg=el('p');form.append(el('h3',{textContent:title}));

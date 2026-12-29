@@ -26,14 +26,15 @@ export async function parts(request,env,reply,id,head){
   const reversed=n=>moves.reduce((s,m)=>s+(m.reverses===n?m.qty:0),0);
   const issues=moves.filter(m=>rig&&mine(m)&&m.ref_doc==='ISSUE').map(m=>({name:m.name,item:m.item,at:m.from_location,left:m.qty-reversed(m.name),text:label(m.item)+' | '+m.reason})).filter(m=>m.left>0);
   const loans=moves.filter(m=>m.ref_doc==='CUSTODY'&&!reversed(m.name)&&(!rig||mine(m))).map(m=>{const [,who,due,cal]=String(m.reason).split('|');return {name:m.name,item:m.item,qty:m.qty,at:m.from_location,text:label(m.item),who,due,cal};});
-  const lots=moves.filter(m=>String(m.to_location).endsWith('-SCRAP_TEMP')&&!String(m.ref_doc).startsWith('SCRAP:')).map(r=>{
+  const lots=moves.filter(m=>(String(m.to_location).endsWith('-SCRAP_TEMP')||(m.to_location==='LAHIB-SCRAP'&&String(m.reason).startsWith('GRN|')))&&!String(m.ref_doc).startsWith('SCRAP:')).map(r=>{
    const steps=moves.filter(m=>m.ref_doc==='SCRAP:'+r.name).sort((a,b)=>String(a.creation).localeCompare(String(b.creation)));
    const last=steps.at(-1),tag=last?String(last.reason).split('|')[0]:'';
    const stage={'':'temp',send:'transit',recv:'pending',fixed:'pending',undo:'pending',d1:'wait2',d2:'destroyed',issueB:'issued',ship:'shipped',repl:'closed',replin:'closed',credit:'closed'}[tag]||tag;
+   const grn=String(r.reason).startsWith('GRN|');
    const discipline=(items.find(i=>i.item_code===r.item)||{}).discipline,can=discipline==='PPE'?boss:!!tech&&tech===discipline;
    const history=steps.map(m=>String(m.creation).slice(0,16)+' '+m.actor+' '+m.reason);
    const d=moves.find(m=>m.ref_doc==='SCRAP:'+r.name&&String(m.reason).startsWith('d1|'));
-   return {name:r.name,item:r.item,qty:r.qty,rig:r.to_location.split('-')[0],text:label(r.item),why:r.reason,warranty:r.bin==='W?',stage,first:d&&d.actor,discipline,can,history,last};
+   return {name:r.name,item:r.item,qty:r.qty,rig:r.to_location.split('-')[0],text:label(r.item),why:r.reason,warranty:r.bin==='W?',stage:grn&&!tag?'W':stage,first:d&&d.actor,discipline,can:can&&!grn,history,last};
   }).filter(l=>!rig||l.rig===rig);
   const approved=[];
   if(id==='013')for(const o of await call('GET','WH%20Transfer?limit_page_length=30&filters='+encodeURIComponent(JSON.stringify([['state','=','Approved']])))){
@@ -76,6 +77,12 @@ export async function parts(request,env,reply,id,head){
   }
   const l=lots.find(x=>x.name===b.lot);if(!l)bad('القطعة غير موجودة');
   const step=(tag,from,fs,to,ts,bin)=>move({item:l.item,qty:l.qty,from_location:from,from_status:fs,...(to?{to_location:to,to_status:ts}:{}),bin:bin||'',ref_doc:'SCRAP:'+l.name,reason:tag+'|'+clean(b.note,80)});
+  const po=async kind=>{
+   const r=moves.find(m=>m.name===l.name);if(!String(r.reason).startsWith('GRN|')||!String(r.ref_doc).startsWith('PR-'))return;
+   const path='WH%20Doc/'+encodeURIComponent(r.ref_doc),doc=await call('GET',path),d=JSON.parse(doc.data);
+   d.defective-=l.qty;d[kind]=(d[kind]||0)+l.qty;
+   await call('PUT',path,{status:d.received+(d.credited||0)>=d.qty?'closed':'ordered',data:JSON.stringify(d),modified:doc.modified});
+  };
   const S='LAHIB-SCRAP',temp=l.rig+'-SCRAP_TEMP';
   if(b.action==='send'&&rig&&l.stage==='temp'){
    if(balance(l.item,temp,'Blocked')<l.qty)bad('الرصيد لا يطابق');
@@ -112,9 +119,9 @@ export async function parts(request,env,reply,id,head){
   if(b.action==='ship'&&id==='013'&&l.stage==='W'){need();await step('ship',S,'Warranty RTV',S,'In Transit','W');return done('سجل التسليم للمورد');}
   if(b.action==='repl'&&id==='013'&&l.stage==='shipped'){
    need();await step('replin',null,null,'LAHIB-'+kindOf(l.item),'Unrestricted');
-   await step('repl',S,'In Transit',null,null,'W');return done('استلم البديل وأغلق الملف');
+   await step('repl',S,'In Transit',null,null,'W');await po('received');return done('استلم البديل وأغلق الملف');
   }
-  if(b.action==='credit'&&id==='015'&&l.stage==='shipped'){need();await step('credit',S,'In Transit',null,null,'W');return done('أكد الإشعار وأغلق الملف');}
+  if(b.action==='credit'&&id==='015'&&l.stage==='shipped'){need();await step('credit',S,'In Transit',null,null,'W');await po('credited');return done('أكد الإشعار وأغلق الملف');}
   bad('الإجراء غير متاح لك أو تم من قبل');
  }catch(e){return e.user?reply({error:e.message},409):reply({error:'write_failed_check_log'},503);}
 }

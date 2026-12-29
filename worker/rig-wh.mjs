@@ -4,6 +4,7 @@ import {emergency} from './rig-emg.mjs';
 import {parts} from './rig-parts.mjs';
 import {guard,counts} from './rig-ops.mjs';
 import {stock} from './rig-stock.mjs';
+import {buy} from './rig-buy.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -20,6 +21,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(new URL(request.url).searchParams.has('buy'))return buy(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('stock'))return stock(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('count'))return counts(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('parts'))return parts(request,env,reply,c[1],head);
@@ -85,7 +87,7 @@ async function act(b,env){
   .reduce((n,m)=>n+(m.to_location===loc&&m.to_status==='Unrestricted'?m.qty:0)-(m.from_location===loc&&m.from_status==='Unrestricted'?m.qty:0),0);
  if(b.action==='reverse'){
   const name=encodeURIComponent(text(b.move)),m=await call('GET','WH%20Stock%20Move/'+name);
-  if(m.from_location||m.reverses||/^(SCRAP:|CC-)/.test(m.ref_doc)||String(m.to_location).endsWith('SCRAP_TEMP')||!text(b.reason))bad('العكس للاستلام فقط ومع سبب');
+  if(m.from_location||m.reverses||/^(SCRAP:|CC-|PR-)/.test(m.ref_doc)||String(m.to_location).endsWith('SCRAP_TEMP')||!text(b.reason))bad('العكس للاستلام فقط ومع سبب');
   if((await find('WH Stock Move',[['reverses','=',m.name]],['name'])).length)bad('معكوس من قبل');
   const items=(await find('WH Stock Move',[['item','=',m.item]],['qty','from_location','from_status','to_location','to_status']));
   const have=items.reduce((n,x)=>n+(x.to_location===m.to_location&&x.to_status===m.to_status?x.qty:0)-(x.from_location===m.to_location&&x.from_status===m.to_status?x.qty:0),0);
