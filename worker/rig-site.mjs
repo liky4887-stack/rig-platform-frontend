@@ -86,7 +86,7 @@ export async function site(request,env,reply,id,head){
   const when=v=>String(v||'').slice(0,16);
   const isIssue=m=>m.from_location&&!m.reverses&&(m.ref_doc==='ISSUE'||(String(m.reason).startsWith('طوارئ |')&&!m.to_location));
   const isReceipt=m=>!m.from_location&&m.to_location&&!m.reverses&&m.ref_doc&&!/^(SCRAP:|CC-|ISSUE|RETURN|CUSTODY)/.test(m.ref_doc)&&!String(m.reason).startsWith('GRN|');
-  const lots=moves.filter(m=>(String(m.to_location).endsWith('-SCRAP_TEMP')||(m.to_location==='LAHIB-SCRAP'&&String(m.reason).startsWith('GRN|')))&&!String(m.ref_doc).startsWith('SCRAP:')&&own(m.to_location)).map(r=>{
+  const lots=moves.filter(m=>(String(m.to_location).endsWith('-SCRAP_TEMP')||(m.to_location==='LAHIB-SCRAP'&&/^(GRN|DMG)\|/.test(m.reason)))&&!String(m.ref_doc).startsWith('SCRAP:')&&own(m.to_location)&&(!store||['CAMP','PPE'].includes(item(m.item).discipline))).map(r=>{
    const steps=moves.filter(m=>m.ref_doc==='SCRAP:'+r.name).sort((a,b)=>String(a.creation).localeCompare(String(b.creation)));
    const v=steps.filter(m=>['A','B','C','W','undo'].includes(String(m.reason).split('|')[0])).at(-1);
    const verdict=v?String(v.reason).split('|')[0]:String(r.reason).startsWith('GRN|')?'W':'';

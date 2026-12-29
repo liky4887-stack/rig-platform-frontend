@@ -1,4 +1,5 @@
 // Idempotency, count freeze, cycle count.
+import {stamps} from './rig-time.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
@@ -14,7 +15,7 @@ export async function guard(request,env,reply,id){
   if(!env.RIG_WH_WRITE_KEY)return {res:reply({error:'erp_key_missing'},503)};
   const call=erp(env,env.RIG_WH_WRITE_KEY),url=new URL(request.url),op=String(request.headers.get('X-Op-Id')||'');
   if(/^[\w-]{8,60}$/.test(op)){
-   try{await call('POST','WH%20Doc',{code:'OP-'+id+'-'+op,kind:'op'});}
+   try{await call('POST','WH%20Doc',{code:'OP-'+id+'-'+op,kind:'op',data:JSON.stringify(stamps(request))});}
    catch(e){if(e.status===409)return {res:reply({error:'هذه العملية وصلت من قبل. حدّث الصفحة وراجع السجل'},423)};throw e;}
   }
   if(url.searchParams.has('count'))return {request};

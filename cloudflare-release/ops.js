@@ -12,6 +12,7 @@ const a=Object.assign(document.createElement('a'),{href:'/count',textContent:'ا
 a.style.cssText='display:inline-block;background:#26384B;color:#fff;border-radius:6px;padding:9px 12px;margin:4px';
 (document.querySelector('main')||document.body).prepend(a);
 const here=location.pathname.replace('.html','');
+if(here==='/store')real('/api/rig-records/wh?mechb=1',{credentials:'same-origin',cache:'no-store'}).then(async r=>{if(!r.ok)return;for(const t of (await r.json()).rigdowns||[]){const x=document.createElement('p');x.textContent='🚨 '+t;x.style.cssText='background:#B91C1C;color:#fff;border-radius:6px;padding:10px;font-weight:bold';(document.querySelector('main')||document.body).prepend(x)}}).catch(()=>{});
 const link=(href,text)=>{const x=a.cloneNode();x.href=href;x.textContent=text;a.after(x)};
 if(['/wh','/store','/desk'].includes(here))link('/print','طباعة النماذج');
 if(['/desk','/store'].includes(here))real('/api/rig-records/wh?mechb=probe').then(r=>{if(r.ok)link('/mech','شغل الميكانيكا')}).catch(()=>{});

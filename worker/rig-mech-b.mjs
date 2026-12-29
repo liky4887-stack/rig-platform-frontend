@@ -1,4 +1,5 @@
 // Mechanic mech-b. Never writes stock moves; records are add-only.
+import {stamps} from './rig-time.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent,clean=(v,n=100)=>String(v??'').replace(/\|/g,' ').trim().slice(0,n);
@@ -20,7 +21,7 @@ export async function mechb(request,env,reply,id,head){
    list('WH Doc',['code','kind','site','status','data'],[['kind','in',['mech-oil','mech-req','mech-ho','mech-wo']],...(rig?[['site','=',rig]]:[])]),
    list('WH Item',['item_code','name_ar','name_en','discipline']),
    list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','ref_doc','reason','reverses'])]);
-  const docs=raw.map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).sort((a,b)=>b.at.localeCompare(a.at));
+  const docs=raw.filter(d=>d.site!=='BASE').map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).sort((a,b)=>b.at.localeCompare(a.at));
   const of=k=>docs.filter(d=>d.kind===k),now=new Date().toISOString(),at=rig+'-MECH';
   const label=c=>{const i=items.find(x=>x.item_code===c)||{};return c+' - '+(i.name_ar||i.name_en||'')};
   const mechItems=items.filter(i=>i.discipline==='MECH');
@@ -36,7 +37,7 @@ export async function mechb(request,env,reply,id,head){
    const oil=role==='STORE'||role==='ELEC'?[]:of('mech-oil').map(o=>({...o,state:state(o)}));
    const mine=role==='MECH';
    const bom={};if(mine)for(const r of of('mech-req'))if(r.item&&r.eq)(bom[r.eq]??=new Set()).add(r.item);
-   return reply({role,who:rig?rig+'-'+role:id,rig,oil:oil.slice(0,60),
+   return reply({role,who:rig?rig+'-'+role:id,rig,rigdowns:role==='STORE'||role==='SUP'?wos.filter(w=>w.rigdown).map(w=>w.rig+' | '+w.eq+': '+w.text):[],oil:oil.slice(0,60),
     reqs:mine||role==='STORE'?of('mech-req').slice(0,40).map(r=>({...r,text:label(r.item)+' × '+r.qty})):[],
     handovers:['MECH','SUP','VIEW'].includes(role)?of('mech-ho').slice(0,20):[],
     wos:role==='STORE'||role==='FLEET'?[]:wos.filter(w=>role!=='ELEC'||w.elec).map(w=>({code:w.code,rig:w.rig,eq:w.eq,text:w.text,critical:!!w.critical,elec:w.elec||null})),
@@ -46,7 +47,7 @@ export async function mechb(request,env,reply,id,head){
     issues:mine?moves.filter(m=>m.ref_doc==='ISSUE'&&m.from_location===at&&m.qty>back(m.name)).map(m=>[m.name,label(m.item)+' | '+m.reason]):[]},200,head);
   }
   const b=await request.json(),done=ok=>reply({ok},200,head),by=rig?rig+'-'+role:id,note=clean(b.note),eq=clean(b.equipment,40).toUpperCase(),qty=Number(b.qty);
-  const stamp={by,at:now,...(b.taken?{taken:clean(b.taken,30)}:{})};
+  const ts=stamps(request),stamp={by,at:ts.recorded_at,...ts,...(b.taken?{taken:clean(b.taken,30)}:{})};
   const add=(kind,pre,data,site=rig)=>call('POST','WH%20Doc',{code:pre+'-'+site+'-'+Date.now(),kind,site,status:'open',data:JSON.stringify({...stamp,...data})});
   const change=async(x,fn,status='open')=>{const d=await call('GET','WH%20Doc/'+enc(x.code)),v=JSON.parse(d.data);fn(v);await call('PUT','WH%20Doc/'+enc(x.code),{status,data:JSON.stringify(v),modified:d.modified});};
   const find=k=>of(k).find(x=>x.code===b.code)||bad('السجل غير متاح لك');

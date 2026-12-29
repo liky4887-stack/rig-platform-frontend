@@ -25,7 +25,7 @@ export async function crew(request,env,reply,id,head){
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
   const mayOrder=who==='MECH'||who==='ELEC'?i=>i.discipline===who:null;
-  const maySend=who==='MECH'||who==='ELEC'?i=>i.discipline===who:who==='CAMP'?i=>i.discipline==='CAMP'||i.discipline==='PPE':null;
+  const maySend=who==='CAMP'?i=>i.discipline==='CAMP'||i.discipline==='PPE':null;
   const entries=docs.filter(d=>d.kind==='crew').map(d=>({code:d.code,rig:d.site,status:d.status,...JSON.parse(d.data)})).filter(e=>office||lead||e.by===who||e.to.includes(who)).sort((a,b)=>b.at.localeCompare(a.at));
   const mayClose=e=>e.status==='open'&&(lead||(office?e.by===office||e.to.includes(office):e.by===who||e.to.includes(who)));
   if(!post){

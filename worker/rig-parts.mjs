@@ -2,6 +2,7 @@ import {trace} from './rig-trace.mjs';
 // Returns, tool custody, rig scrap, central scrap. Ledger moves only.
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const TECH={'005':'MECH','006':'ELEC','016':'CAMP'};
+const camp=d=>d==='CAMP'||d==='PPE'; // only these stay scrappable at rig level
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const clean=(v,n=60)=>String(v??'').replace(/[|\r\n]/g,' ').trim().slice(0,n);
 export async function parts(request,env,reply,id,head){
@@ -27,7 +28,7 @@ export async function parts(request,env,reply,id,head){
   const reversed=n=>moves.reduce((s,m)=>s+(m.reverses===n?m.qty:0),0);
   const issues=moves.filter(m=>rig&&mine(m)&&m.ref_doc==='ISSUE').map(m=>({name:m.name,item:m.item,at:m.from_location,left:m.qty-reversed(m.name),text:label(m.item)+' | '+m.reason})).filter(m=>m.left>0);
   const loans=moves.filter(m=>m.ref_doc==='CUSTODY'&&!reversed(m.name)&&(!rig||mine(m))).map(m=>{const [,who,due,cal]=String(m.reason).split('|');return {name:m.name,item:m.item,qty:m.qty,at:m.from_location,text:label(m.item),who,due,cal};});
-  const lots=moves.filter(m=>(String(m.to_location).endsWith('-SCRAP_TEMP')||(m.to_location==='LAHIB-SCRAP'&&String(m.reason).startsWith('GRN|')))&&!String(m.ref_doc).startsWith('SCRAP:')).map(r=>{
+  const lots=moves.filter(m=>(String(m.to_location).endsWith('-SCRAP_TEMP')||(m.to_location==='LAHIB-SCRAP'&&/^(GRN|DMG)\|/.test(m.reason)))&&!String(m.ref_doc).startsWith('SCRAP:')).map(r=>{
    const steps=moves.filter(m=>m.ref_doc==='SCRAP:'+r.name).sort((a,b)=>String(a.creation).localeCompare(String(b.creation)));
    const last=steps.at(-1),tag=last?String(last.reason).split('|')[0]:'';
    const stage={'':'temp',send:'transit',recv:'pending',fixed:'pending',undo:'pending',d1:'wait2',d2:'destroyed',issueB:'issued',ship:'shipped',repl:'closed',replin:'closed',credit:'closed'}[tag]||tag;
@@ -35,16 +36,26 @@ export async function parts(request,env,reply,id,head){
    const discipline=(items.find(i=>i.item_code===r.item)||{}).discipline,can=discipline==='PPE'?boss:!!tech&&tech===discipline;
    const history=steps.map(m=>String(m.creation).slice(0,16)+' '+m.actor+' '+m.reason);
    const d=moves.find(m=>m.ref_doc==='SCRAP:'+r.name&&String(m.reason).startsWith('d1|'));
-   return {name:r.name,item:r.item,qty:r.qty,rig:r.to_location.split('-')[0],text:label(r.item),why:r.reason,warranty:r.bin==='W?',stage:grn&&!tag?'W':stage,first:d&&d.actor,discipline,can:can&&!grn,history,last};
-  }).filter(l=>!rig||l.rig===rig);
+   return {name:r.name,item:r.item,qty:r.qty,rig:r.to_location.split('-')[0],text:label(r.item),why:r.reason,warranty:r.bin==='W?',stage:grn&&!tag?'W':!tag&&String(r.reason).startsWith('DMG|')?'pending':stage,first:d&&d.actor,discipline,can:can&&!grn,history,last};
+  }).filter(l=>!rig||(l.rig===rig&&camp(l.discipline)));
   const approved=[];
   if(id==='013')for(const o of await call('GET','WH%20Transfer?limit_page_length=30&filters='+encodeURIComponent(JSON.stringify([['state','=','Approved']])))){
    const t=await call('GET','WH%20Transfer/'+encodeURIComponent(o.name));if(t.lines.length===1)approved.push(t);
   }
-  if(!post)return reply({approved:approved.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,asked:t.lines[0].qty_requested})),role:id,issues,loans:rig||boss||tech?loans.filter(l=>!tech||(tech==='CAMP'?kindOf(l.item)==='CAMP':['MECH','ELEC'].includes(kindOf(l.item)))):[],lots:lots.filter(l=>!tech||(tech==='CAMP'?l.discipline==='CAMP':['MECH','ELEC'].includes(l.discipline))).map(({last,...l})=>l).reverse(),items:rig?items:[]},200,head);
+  const damaged=id==='013'&&!post?(await call('GET','WH%20Doc?limit_page_length=0&fields='+encodeURIComponent(JSON.stringify(['code','site','data']))+'&filters='+encodeURIComponent(JSON.stringify([['kind','=','mech-dmg'],['status','=','open']])))).map(d=>{const x=JSON.parse(d.data);return {code:d.code,text:d.site+' | '+label(x.item)+' × '+x.qty+' | EQ '+x.eq+' | '+x.wo}}):[];
+  if(!post)return reply({damaged,approved:approved.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,asked:t.lines[0].qty_requested})),role:id,issues,loans:rig||boss||tech?loans.filter(l=>!tech||(tech==='CAMP'?kindOf(l.item)==='CAMP':['MECH','ELEC'].includes(kindOf(l.item)))):[],lots:lots.filter(l=>!tech||(tech==='CAMP'?l.discipline==='CAMP':['MECH','ELEC'].includes(l.discipline))).map(({last,...l})=>l).reverse(),items:rig?items:[]},200,head);
 
   const b=await request.json(),move=m=>call('POST','WH%20Stock%20Move',{actor:rig?rig+'-STORE':id,...m});
   const done=ok=>reply({ok},200,head),qty=Number(b.qty);
+  if(b.action==='dmg-recv'){
+   if(id!=='013')bad('استلام التالف لـ 013 فقط');
+   const path='WH%20Doc/'+encodeURIComponent(clean(b.code)),d=await call('GET',path);
+   if(d.kind!=='mech-dmg'||d.status!=='open')bad('مستلمة من قبل أو غير موجودة');
+   const x=JSON.parse(d.data);
+   if(!moves.some(m=>m.ref_doc===d.code))await move({item:x.item,qty:x.qty,to_location:'LAHIB-SCRAP',to_status:'Quality Inspection',ref_doc:d.code,reason:('DMG|'+d.site+' | '+x.wo+' | EQ '+x.eq).slice(0,140)});
+   await call('PUT',path,{status:'closed',data:JSON.stringify({...x,received:{by:id,at:new Date().toISOString()}}),modified:d.modified});
+   return done('استلمت التالفة، بانتظار القرار الفني');
+  }
   if(b.action==='return'){
    const s=issues.find(x=>x.name===b.move);if(!s)bad('اختر إذن الصرف');
    if(!(qty>0&&qty<=s.left))bad('المتبقي من الإذن '+s.left);
@@ -66,11 +77,12 @@ export async function parts(request,env,reply,id,head){
    const l=rig&&loans.find(x=>x.name===b.move);if(!l)bad('العهدة غير موجودة');
    const broken=!!b.broken;
    await move({item:l.item,qty:l.qty,from_location:l.at,from_status:'Reserved',to_location:broken?rig+'-SCRAP_TEMP':l.at,to_status:broken?'Blocked':'Unrestricted',reverses:l.name,reason:broken?'عهدة تالفة | '+l.who:'إرجاع عهدة'});
-   return done(broken?'حولت للرابش المؤقت':'رجعت العهدة');
+   return done(broken?'سجلت تالفة، تشحن إلى اللهيب 013':'رجعت العهدة');
   }
   if(b.action==='scrap'){
    if(!rig)bad('لأمين مخزن الحفارة فقط');
    const c=clean(b.item),why=clean(b.reason,100),kind=kindOf(c),at=rig+'-'+kind,stock=b.source==='stock';
+   if(kind!=='CAMP')bad('لا رابش لهذا التخصص في الحفارة. القطعة التالفة تسلم إلى اللهيب 013');
    if(!why||!(qty>0&&qty<=1e6))bad('الكمية والسبب إلزاميان');
    if(stock&&qty>balance(c,at,'Unrestricted'))bad('المتاح '+balance(c,at,'Unrestricted'));
    await move({item:c,qty,...(stock?{from_location:at,from_status:'Unrestricted'}:{}),to_location:rig+'-SCRAP_TEMP',to_status:'Blocked',bin:b.warranty?'W?':'',reason:why});
@@ -85,11 +97,12 @@ export async function parts(request,env,reply,id,head){
    await call('PUT',path,{status:d.forced||d.received+(d.credited||0)>=d.qty?'closed':'ordered',data:JSON.stringify(d),modified:doc.modified});
   };
   const S='LAHIB-SCRAP',temp=l.rig+'-SCRAP_TEMP';
-  if(b.action==='send'&&rig&&l.stage==='temp'){
+  if(b.action==='send'&&rig&&l.stage==='temp'&&camp(l.discipline)){
    if(balance(l.item,temp,'Blocked')<l.qty)bad('الرصيد لا يطابق');
    await step('send',temp,'Blocked',S,'In Transit');return done('سلمت لـ 014');
   }
   if(b.action==='recv'&&id==='013'&&l.stage==='transit'){await step('recv',S,'In Transit',S,'Quality Inspection');return done('استلمت باللهيب');}
+  if(b.action==='recv'&&id==='013'&&l.stage==='temp'&&!camp(l.discipline)){await step('recv',temp,'Blocked',S,'Quality Inspection');return done('استلمت باللهيب');}
   const note=clean(b.note,80),need=()=>{if(!note)bad('الملاحظة / المرجع إلزامي')};
   if(b.action==='verdict'&&l.can&&l.stage==='pending'){
    const v=b.verdict;if(!['A','B','C','W'].includes(v))bad('قرار غير معروف');

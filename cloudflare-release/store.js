@@ -23,7 +23,7 @@ function draw(){const q=$('q').value.trim().toLowerCase(),hit=s=>!q||s.toLowerCa
  if(!$('in').children.length)$('in').textContent='لا توجد شحنات';
  const m=new Map(),add=(loc,item,st,n)=>{const k=loc+'|'+item;if(!m.has(k))m.set(k,{loc,item,s:{}});const s=m.get(k).s;s[st]=(s[st]||0)+n};
  for(const v of D.moves){if(v.from_location)add(v.from_location,v.item,v.from_status,-v.qty);if(v.to_location)add(v.to_location,v.item,v.to_status,v.qty)}
- const rows=[['الموقع','الصنف','OEM',...AR],...[...m.values()].map(r=>[r.loc,name(r.item),(D.items.find(x=>x.item_code===r.item)||{}).oem||'',...ST.map(s=>r.s[s]||0)]).filter(r=>hit(r.join(' ')))];
+ const rows=[['الموقع','الصنف','OEM',...AR],...[...m.values()].map(r=>[r.loc,name(r.item),(D.items.find(x=>x.item_code===r.item)||{}).oem||'',...ST.map(s=>r.s[s]||0)]).filter(r=>hit(r.join(' '))&&!(r[0].endsWith('SCRAP_TEMP')&&/^(MECH|ELEC)-/.test(r[1])))];
  $('tbl').replaceChildren();rows.forEach((r,i)=>{const tr=$('tbl').insertRow();for(const c of r){const e=el(i?'td':'th');e.textContent=c;tr.append(e)}})}
 $('q').oninput=()=>D&&draw();
 $('out').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};

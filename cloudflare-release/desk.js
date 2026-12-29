@@ -17,6 +17,7 @@ $('b').replaceChildren(...(data.cols.length?[tr(data.cols.map(c=>L[c]||c),'th'),
 const go=(x,d)=>el('button',x,()=>{page=Math.min(last,Math.max(0,page+d));draw()});
 $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.length} سجل `,go('التالي',1))}
 $('q').oninput=()=>{page=0;draw()};load();
+fetch('/api/rig-records/wh?mech=probe',{credentials:'same-origin'}).then(r=>{if(r.ok&&(r.headers.get('X-Wh-Role')||'')[0]==='x')location.replace('/mech')}).catch(()=>{});
 $('o').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};
 
 fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w==='013')location.replace('/wh');if(r.ok&&w[0]==='s')location.replace('/store')}).catch(()=>{});

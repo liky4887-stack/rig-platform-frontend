@@ -2,7 +2,8 @@
 const real=window.fetch.bind(window),KEY='rigQueue';
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return []}};
 const write=q=>localStorage.setItem(KEY,JSON.stringify(q));
-const role=()=>real('/api/rig-records/wh?'+(location.pathname.startsWith('/mech')?'mechb=1':'parts=1'),{credentials:'same-origin',cache:'no-store',headers:{'X-Live':'1'}}).then(r=>r.ok?r.json():null).then(j=>j&&(j.who||j.role)).catch(()=>null);
+const ask=q=>real('/api/rig-records/wh?'+q,{credentials:'same-origin',cache:'no-store',headers:{'X-Live':'1'}}).then(r=>r.ok?r.json():null).then(j=>j&&(j.who||j.role)).catch(()=>null);
+const role=async()=>location.pathname.startsWith('/mech')?(await ask('mechb=1'))||ask('mech=1'):ask('parts=1');
 const queueable=(u,b)=>u.includes('?mech=1')?['mech-hours','mech-check'].includes(b.action):u.includes('?mechb=1')?b.action==='mech-oil':u.includes('?parts=1')?['return','scrap'].includes(b.action):u.includes('?count=1')?b.action==='submit':!u.includes('?')&&(b.action==='issue'||(!b.action&&!!b.transfer&&!!b.lines));
 const reply=t=>new Response(JSON.stringify({ok:t}),{status:200,headers:{'Content-Type':'application/json'}});
 window.fetch=async(u,o)=>{
@@ -23,7 +24,7 @@ async function run(){
  const me=await role();if(!me)return;localStorage.setItem('rigRole',me);
  let sent=0;
  for(const x of read().filter(x=>!x.conflict&&x.role===me)){
-  let r,j={};try{r=await real(x.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Op-Id':x.id},body:x.body,signal:AbortSignal.timeout(20000)});j=await r.json()}catch{break}
+  let r,j={};try{r=await real(x.url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Op-Id':x.id,'X-Recorded-At':new Date(x.at).toISOString()},body:x.body,signal:AbortSignal.timeout(20000)});j=await r.json()}catch{break}
   if(r.ok){write(read().filter(y=>y.id!==x.id));sent++}
   else if(r.status===409||r.status===423){write(read().map(y=>y.id===x.id?{...y,conflict:j.error||String(r.status)}:y))}
   else break;

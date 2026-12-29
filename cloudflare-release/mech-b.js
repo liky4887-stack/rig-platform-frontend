@@ -1,7 +1,7 @@
 (async()=>{
 const el=(t,p={})=>Object.assign(document.createElement(t),p),url='/api/rig-records/wh?mechb=1',main=document.querySelector('main');
 const box=el('section');main.after(box);
-let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw 0;d=await r.json()}catch{box.textContent='تعذر تحميل بقية الشاشة';return}
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw r.status;d=await r.json()}catch(e){if(e!==403)box.textContent='تعذر تحميل بقية الشاشة';return}
 const out=el('p');box.style.padding='0 12px';box.append(out);
 const css='display:block;width:100%;padding:8px;margin:4px 0';
 const put=(p,n)=>{n.style.cssText=css;p.append(n);return n},field=(p,h,t)=>put(p,el('input',{placeholder:h,type:t||'text'}));

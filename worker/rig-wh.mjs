@@ -22,13 +22,14 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  const write=request.method==='POST';
  if(!write&&request.method!=='GET')return reply({error:'method_not_allowed'},405);
  if(write&&request.headers.get('Origin')!==new URL(request.url).origin)return reply({error:'origin_not_allowed'},403);
- const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|005|006|013|014|015|016|s0[1-9]|s1[0-2]|b0[1-9][mectnhd]|b1[0-2][mectnhd])\.([0-9a-f]{64})/);
+ const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|005|006|013|014|015|016|s0[1-9]|s1[0-2]|b0[1-9][mectnhd]|b1[0-2][mectnhd]|x[me])\.([0-9a-f]{64})/);
  if(!actor)return reply({error:'sign_in_required'},401);
- const rs=c&&(c[1][0]==='s'||c[1][0]==='b'),code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
+ const rs=c&&(c[1][0]==='s'||c[1][0]==='b'||c[1][0]==='x'),code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
  if(!code||await sign(code,(rs?c[1]+':':'')+actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(c[1][0]==='x')return new URL(request.url).searchParams.has('mech')?mech(request,env,reply,c[1],head):reply({error:'not_allowed'},403);
  if(new URL(request.url).searchParams.has('gate'))return gate(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('dash'))return dash(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('mechb'))return mechb(request,env,reply,c[1],head);
@@ -106,7 +107,7 @@ async function act(b,env){
   .reduce((n,m)=>n+(m.to_location===loc&&m.to_status==='Unrestricted'?m.qty:0)-(m.from_location===loc&&m.from_status==='Unrestricted'?m.qty:0),0);
  if(b.action==='reverse'){
   const name=encodeURIComponent(text(b.move)),m=await call('GET','WH%20Stock%20Move/'+name);
-  if(m.from_location||m.reverses||/^(SCRAP:|CC-|PR-)/.test(m.ref_doc)||String(m.to_location).endsWith('SCRAP_TEMP')||!text(b.reason))bad('العكس للاستلام فقط ومع سبب');
+  if(m.from_location||m.reverses||/^(SCRAP:|CC-|PR-|DMG-)/.test(m.ref_doc)||String(m.to_location).endsWith('SCRAP_TEMP')||!text(b.reason))bad('العكس للاستلام فقط ومع سبب');
   if((await find('WH Stock Move',[['reverses','=',m.name]],['name'])).length)bad('معكوس من قبل');
   const items=(await find('WH Stock Move',[['item','=',m.item]],['qty','from_location','from_status','to_location','to_status']));
   const have=items.reduce((n,x)=>n+(x.to_location===m.to_location&&x.to_status===m.to_status?x.qty:0)-(x.from_location===m.to_location&&x.from_status===m.to_status?x.qty:0),0);

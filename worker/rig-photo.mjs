@@ -15,7 +15,8 @@ export async function photo(request,env,reply,id,head){
   const refs=async()=>{
    const t=await list('WH Transfer',['name','rig','state'],[['state','in',['In Transit','Received','Disputed','Closed']],...(rig?[['rig','=',rig]]:[])],'&order_by=creation%20desc');
    const m=await list('WH Stock Move',['name','item','qty','to_location','bin','reason','ref_doc'],[['to_location','in',[...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0')+'-SCRAP_TEMP'),'LAHIB-SCRAP']]]);
-   const lots=m.filter(x=>!String(x.ref_doc).startsWith('SCRAP:')&&(x.to_location.endsWith('SCRAP_TEMP')||String(x.reason).startsWith('GRN|'))&&(!rig||x.to_location.startsWith(rig+'-')));
+   const keep=rig?new Set((await list('WH Item',['item_code'],[['discipline','in',['CAMP','PPE']]])).map(i=>i.item_code)):null;
+   const lots=m.filter(x=>(!keep||keep.has(x.item))&&!String(x.ref_doc).startsWith('SCRAP:')&&(x.to_location.endsWith('SCRAP_TEMP')||/^(GRN|DMG)\|/.test(x.reason))&&(!rig||x.to_location.startsWith(rig+'-')));
    return [...t.slice(0,60).map(x=>({ref:x.name,label:'شحنة '+x.name+' | '+x.rig+' | '+x.state})),...lots.slice(-60).reverse().map(x=>({ref:x.name,label:(x.bin==='W?'||x.to_location==='LAHIB-SCRAP'?'ضمان':'رابش')+' | '+x.item+' × '+x.qty+' | '+x.to_location}))];
   };
   const allowed=await refs();
