@@ -10,6 +10,7 @@ import {site} from './rig-site.mjs';
 import {photo} from './rig-photo.mjs';
 import {dash} from './rig-dash.mjs';
 import {crew} from './rig-crew.mjs';
+import {gate} from './rig-gate.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -26,8 +27,9 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(new URL(request.url).searchParams.has('gate'))return gate(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('dash'))return dash(request,env,reply,c[1],head);
- if(c[1]==='014')return reply({error:'not_allowed'},403);
+ if(c[1]==='014'&&!new URL(request.url).searchParams.has('buy'))return reply({error:'not_allowed'},403);
  if(new URL(request.url).searchParams.has('photo'))return photo(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('crew'))return crew(request,env,reply,c[1],head);
  if(['site','alerts','print'].some(k=>new URL(request.url).searchParams.has(k)))return site(request,env,reply,c[1],head);

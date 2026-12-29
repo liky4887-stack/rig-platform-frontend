@@ -1,10 +1,11 @@
+import {trace} from './rig-trace.mjs';
 // Receiving, reservation and pick list, backorder, material card.
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
 const clean=(v,n=60)=>String(v??'').trim().slice(0,n);
 const safe=v=>clean(v,40).replace(/[^A-Za-z0-9_-]/g,'_');
-export async function stock(request,env,reply,id,head){
+export async function stock(request,env,reply,id,head,trusted){
  try{
   const post=request.method==='POST';
   if(id!=='013'&&id!=='001'&&id!=='002')return reply({error:'not_allowed'},403);
@@ -43,20 +44,28 @@ export async function stock(request,env,reply,id,head){
   }
   const b=await request.json(),done=ok=>reply({ok},200,head),qty=Number(b.qty);
   const move=m=>call('POST','WH%20Stock%20Move',{actor:'013',...m});
+  if(b.action==='receive'&&!trusted){
+   if(!clean(b.why))bad('الاستلام بدون PO يحتاج سبباً وموافقة 002 أو 001. استلام أوامر الشراء من /buy');
+   item(clean(b.item));if(!(qty>0)||!(Number(b.price)>0)||!clean(b.ref))bad('الصنف والكمية والسعر والمستند إلزامية');
+   const code='NOPO-'+Date.now();
+   await call('POST','WH%20Doc',{code,kind:'nopo',status:'pending',data:JSON.stringify({body:b,why:clean(b.why,100),at:new Date().toISOString().slice(0,16)+'Z'})});
+   return done(code+' ينتظر موافقة 002 أو 001');
+  }
   if(b.action==='receive'){
    const i=item(clean(b.item)),c=i.item_code,cost=Number(b.price),batch=clean(b.batch,40),exp=clean(b.exp,10);
    if(!(qty>0&&qty<=1e6)||!clean(b.ref)||!(cost>0))bad('الكمية والمستند وسعر الوحدة إلزامية');
+   if(['PPE','FLEET'].includes(i.discipline))b.qi=true;
    if(i.has_batch&&(!batch||!/^\d{4}-\d\d-\d\d$/.test(exp)))bad('رقم الدفعة وتاريخ الصلاحية إلزاميان');
    const sn=String(b.serials||'').split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
    if(i.has_serial&&(sn.length!==qty||new Set(sn.map(safe)).size!==qty||sn.some(s=>docs.some(d=>d.code==='S-'+c+'-'+safe(s)))))bad('أدخل '+qty+' أرقام تسلسلية جديدة ومختلفة');
    const onHand=Math.max(0,moves.reduce((n,m)=>m.item!==c?n:n+(m.to_location?m.qty:0)-(m.from_location?m.qty:0),0)),old=price(c);
    const avg=old===null?cost:Math.round((old*onHand+cost*qty)/(onHand+qty)*1000)/1000;
-   await move({item:c,qty,to_location:'LAHIB-'+kindOf(c),to_status:b.qi?'Quality Inspection':'Unrestricted',ref_doc:clean(b.ref),bin:clean(b.bin,40)||i.bin||''});
+   const got=await move({reason:i.has_batch?'RB|'+batch:'',item:c,qty,to_location:'LAHIB-'+kindOf(c),to_status:b.qi?'Quality Inspection':'Unrestricted',ref_doc:clean(b.ref),bin:clean(b.bin,40)||i.bin||''});
    const data=JSON.stringify({price:avg});
    if(old===null)await call('POST','WH%20Doc',{code:'P-'+c,kind:'price',site:c,data});else await call('PUT','WH%20Doc/'+enc('P-'+c),{data});
    if(i.has_batch){const code='B-'+c+'-'+safe(batch),have=docs.find(d=>d.code===code),total=qty+(have?JSON.parse(have.data).qty:0),bd=JSON.stringify({batch,exp:have?JSON.parse(have.data).exp:exp,qty:total});
     if(have)await call('PUT','WH%20Doc/'+enc(code),{data:bd});else await call('POST','WH%20Doc',{code,kind:'batch',site:c,data:bd});}
-   if(i.has_serial)for(const s of sn)await call('POST','WH%20Doc',{code:'S-'+c+'-'+safe(s),kind:'serial',site:c,status:'in',data:JSON.stringify({serial:s})});
+   if(i.has_serial)for(const s of sn)await call('POST','WH%20Doc',{code:'S-'+c+'-'+safe(s),kind:'serial',site:c,status:b.qi?'qi':'in',data:JSON.stringify({serial:s,loc:'LAHIB',...(b.qi?{qi:got.name}:{})})});
    return done('تم الاستلام | متوسط السعر '+avg);
   }
   if(b.action==='card'){
@@ -81,13 +90,12 @@ export async function stock(request,env,reply,id,head){
    return done('ألغي الحجز');
   }
   if(b.action==='ship'&&t.state==='Picked'){
-   let used=[];
-   if(item(c).has_serial){used=Array.isArray(b.serials)?[...new Set(b.serials)]:[];const have=serials(c);if(used.length!==l.qty_sent||used.some(s=>!have.includes(s)))bad('اختر '+l.qty_sent+' أرقام تسلسلية');}
    if(bal(c,at,'Reserved')<l.qty_sent)bad('الرصيد المحجوز لا يطابق');
-   const lot=[...fefo(c,l.qty_sent).map(x=>'دفعة '+x.batch+' × '+x.take),...used.map(s=>'SN '+s)].join('، ');
+   const tr=await trace(call,{code:c,site:'LAHIB',kind:kindOf(c),qty:l.qty_sent,b});
+   const lot=tr.tag;
    await put('In Transit',{note:lot.slice(0,140)});
    await move({item:c,qty:l.qty_sent,from_location:at,from_status:'Reserved',to_location:t.rig+'-'+kindOf(c),to_status:'In Transit',ref_doc:t.name,reason:lot.slice(0,140)});
-   for(const s of used)await call('PUT','WH%20Doc/'+enc('S-'+c+'-'+safe(s)),{status:'out',site:c});
+   await tr.apply(t.rig);
    return done('خرج للنقل');
   }
   if(b.action==='backorder'&&['Backorder','From Rig','Purchase'].includes(l.remainder)&&!['Approved','Picked'].includes(t.state)){

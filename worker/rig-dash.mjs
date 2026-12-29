@@ -19,7 +19,7 @@ export async function dash(request,env,reply,id,head){
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
-  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['crew','trip','r2r','pob','pr','price','count','cfg']]]);
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg']]]);
   const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
   const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
@@ -91,8 +91,11 @@ export async function dash(request,env,reply,id,head){
    ...prs.filter(p=>p.closeReq).map(p=>({text:'طلب إقفال PO '+p.code,link:'/buy'})),
    ...of('count').filter(c=>c.status==='review').map(c=>({text:(c.big?'تسوية كبيرة (002 و001) ':'تسوية جرد ')+c.code+' | وافق '+((c.approvals||[]).join('+')||'لا أحد'),link:'/count'})),
    ...lots.filter(l=>l.tag==='C'||l.tag==='d1').map(l=>({text:'إتلاف C | '+l.r.to_location.split('-')[0]+' | '+label(l.r.item)+' × '+l.r.qty+(l.tag==='d1'?' | ينتظر الموافقة الثانية':''),link:'/parts'})),
+   ...of('nopo').filter(x=>x.status==='pending').map(x=>({text:'استلام بدون PO '+x.code+' | '+x.why,link:'/gate'})),
+   ...of('conflict').filter(x=>x.status==='open').map(x=>({text:'تعارض مزامنة من '+x.from+' | '+x.error,link:'/gate'})),
    ...(cfg.pending?[{text:'تعديل سقف مقترح من '+cfg.pending.by,link:'/count'}]:[])];
   const openPo=Math.round(prs.filter(p=>p.status==='ordered'&&p.po).reduce((n,p)=>n+(p.qty-p.received-(p.credited||0))*p.po.price,0));
+  waiting.push({text:'استثناءات الصلاحية والاستلام',link:'/gate'});
   return reply({role:id,sites,waiting,value:Math.round(value),openPo,unpriced},200,head);
  }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
 }

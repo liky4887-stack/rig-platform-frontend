@@ -1,3 +1,4 @@
+import {trace} from './rig-trace.mjs';
 // Rig-to-Rig via 014. Each storeman sees only his own side.
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
@@ -47,9 +48,11 @@ export async function r2r(request,env,reply,id,head){
   if(b.action==='handover'&&rig===r.from&&d.status==='open'){
    if(b.item!==r.item)bad('الصنف لا يطابق');
    const kind=kindOf(r.item),at=rig+'-'+kind,have=bal(await balances(),r.item,at);if(r.qty>have)bad('المتاح '+have+' فقط');
+   const tr=await trace(call,{code:r.item,site:rig,kind,qty:r.qty,b});
    await save('sent',{sent:new Date().toISOString().slice(0,19)+'Z'});
    const t=await call('POST','WH%20Transfer',{rig:r.to,state:'Picked',requested_by:'013',sent_by:rig+'-STORE',reason:'Rig-to-Rig عبر 014 | '+r.code,lines:[{item:r.item,qty_requested:r.qty,qty_sent:r.qty}]});
-   await call('POST','WH%20Stock%20Move',{item:r.item,qty:r.qty,from_location:at,from_status:'Unrestricted',to_location:r.to+'-'+kind,to_status:'In Transit',ref_doc:t.name,actor:rig+'-STORE'});
+   await call('POST','WH%20Stock%20Move',{item:r.item,qty:r.qty,from_location:at,from_status:'Unrestricted',to_location:r.to+'-'+kind,to_status:'In Transit',ref_doc:t.name,actor:rig+'-STORE',reason:tr.tag.slice(0,140)});
+   await tr.apply(r.to);
    await call('PUT','WH%20Transfer/'+enc(t.name),{state:'In Transit'});
    return done('سلمت إلى 014');
   }

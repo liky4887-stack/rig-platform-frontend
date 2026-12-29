@@ -4,7 +4,7 @@ const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok){
 const d=await r.json(),out=el('p');main.append(out);
 const card=(text,box=main)=>{const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';a.append(el('div',{textContent:text}));box.append(a);return a};
 const go=(href,text,box=main)=>{const a=el('a',{href,textContent:text});a.style.cssText='display:inline-block;background:#26384B;color:#fff;border-radius:6px;padding:9px 12px;margin:4px';box.append(a)};
-if(d.role==='014'){
+if(d.role==='014'){go('/buy','فحص QI لأصناف FLEET');
  const AR={waiting:'بانتظار التحميل',road:'في الطريق',delivered:'تم التسليم'};
  if(!d.rows.length)card('لا توجد أوامر نقل');
  for(const o of d.rows){const a=card(o.kind+' | '+o.from+' ← '+o.to+' | '+o.ref+' | '+AR[o.status]);for(const c of o.cargo)a.append(el('div',{textContent:c}));

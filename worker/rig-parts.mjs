@@ -1,3 +1,4 @@
+import {trace} from './rig-trace.mjs';
 // Returns, tool custody, rig scrap, central scrap. Ledger moves only.
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const TECH={'005':'MECH','006':'ELEC','016':'CAMP'};
@@ -112,8 +113,10 @@ export async function parts(request,env,reply,id,head){
    const x=t.lines[0],kind=kindOf(l.item),path='WH%20Transfer/'+encodeURIComponent(t.name);
    if(!eq)bad('رقم المعدة إلزامي');
    if(l.qty>x.qty_requested)bad('كمية القطعة أكبر من المطلوب');
+   const tr=await trace(call,{code:l.item,site:'LAHIB',kind,qty:l.qty,b,used:true});
    await call('PUT',path,{state:'Picked',sent_by:'013',equipment_id:eq,modified:t.modified,lines:[{...x,qty_sent:l.qty,remainder:l.qty<x.qty_requested?'Backorder':''}]});
-   await move({item:l.item,qty:l.qty,from_location:S,from_status:'Unrestricted',to_location:t.rig+'-'+kind,to_status:'In Transit',bin:'B',ref_doc:'SCRAP:'+l.name,reason:'issueB|'+t.name+' | EQ '+eq});
+   await move({item:l.item,qty:l.qty,from_location:S,from_status:'Unrestricted',to_location:t.rig+'-'+kind,to_status:'In Transit',bin:'B',ref_doc:'SCRAP:'+l.name,reason:('issueB|'+t.name+' | '+tr.tag+'EQ '+eq).slice(0,140)});
+   await tr.apply(t.rig);
    await call('PUT',path,{state:'In Transit'});return done('خرج للنقل على '+t.rig);
   }
   if(b.action==='ship'&&id==='013'&&l.stage==='W'){need();await step('ship',S,'Warranty RTV',S,'In Transit','W');return done('سجل التسليم للمورد');}

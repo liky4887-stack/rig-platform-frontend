@@ -1,3 +1,4 @@
+import {trace} from './rig-trace.mjs';
 // Rig-Down emergency: issue now, approve within 24h.
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const SUP={MECH:'005',ELEC:'006',CAMP:'016',PPE:'016'};
@@ -47,8 +48,10 @@ export async function emergency(request,env,reply,id,head){
    const kind=i.discipline==='PPE'?'CAMP':i.discipline,at=(rigStore?rig:'LAHIB')+'-'+kind,have=await balance(item,at);
    const note=[b.frozen?'حركة طارئة أثناء الجرد':'',count!==have?'فرق عد: فعلي '+count+' / النظام '+have:''].filter(Boolean).join(' - ');
    const by=rigStore?rig+'-STORE':'013';
+   const tr=await trace(call,{code:item,site:rigStore?rig:'LAHIB',kind,qty,b,emergency:true});
    const t=await call('POST','WH%20Transfer',{rig,emergency:1,state:rigStore?'Received':'Picked',requested_by:by,sent_by:by,equipment_id:eq,reason:(why+(note?' | '+note:'')).slice(0,140),audit_log:stamp({},'طوارئ Rig-Down',note,'open:'+new Date().toISOString()),lines:[{item,qty_requested:qty,qty_sent:qty,...(rigStore?{qty_received:qty}:{})}]});
-   await call('POST','WH%20Stock%20Move',{item,qty,from_location:at,from_status:'Unrestricted',...(rigStore?{}:{to_location:rig+'-'+kind,to_status:'In Transit'}),ref_doc:t.name,actor:by,reason:('طوارئ | EQ '+eq+(note?' | '+note:'')).slice(0,140)});
+   await call('POST','WH%20Stock%20Move',{item,qty,from_location:at,from_status:'Unrestricted',...(rigStore?{}:{to_location:rig+'-'+kind,to_status:'In Transit'}),ref_doc:t.name,actor:by,reason:('طوارئ | '+tr.tag+'EQ '+eq+(note?' | '+note:'')).slice(0,140)});
+   await tr.apply(rigStore?'used':rig);
    if(!rigStore)await call('PUT',path(t.name),{state:'In Transit'});
    return reply({ok:'تم الصرف الطارئ: '+t.name},200,head);
   }

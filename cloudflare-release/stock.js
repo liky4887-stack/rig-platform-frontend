@@ -10,9 +10,9 @@ const button=(box,text,body)=>{if(!w)return;const b=el('button',{textContent:tex
 const tab=title=>{const h=el('details'),s=el('summary',{textContent:title});s.style.cssText='font-weight:bold;padding:10px 0';h.append(s);main.append(h);return h};
 const card=(box,text)=>{const a=el('article',{});a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:6px 0';a.append(el('div',{textContent:text}));box.append(a);return a};
 const all=d.cards.map(c=>[c.item_code,c.item_code+' - '+(c.name_ar||c.name_en)]);
-if(w){const t=tab('استلام'),i={item:field(t,'الصنف',select(all))};
+if(w){const t=tab('استلام استثنائي بدون PO (موافقة 002/001) | أوامر الشراء من /buy'),i={item:field(t,'الصنف',select(all))};
  for(const [k,label,type] of [['qty','الكمية','number'],['price','سعر الوحدة','number'],['ref','رقم PO / المستند'],['bin','Bin'],['batch','رقم الدفعة'],['exp','تاريخ الصلاحية','date'],['serials','الأرقام التسلسلية (بفاصلة)'],['qi','قيد الفحص','checkbox']])i[k]=field(t,label,el('input',{type:type||'text'}));
- button(t,'استلام',()=>({action:'receive',...Object.fromEntries(Object.entries(i).map(([k,n])=>[k,n.type==='checkbox'?n.checked:n.value]))}))}
+ i.why=field(t,'سبب الاستلام بدون PO (إلزامي)',el('input'));button(t,'طلب استلام استثنائي',()=>({action:'receive',...Object.fromEntries(Object.entries(i).map(([k,n])=>[k,n.type==='checkbox'?n.checked:n.value]))}))}
 const ap=tab('طلبات معتمدة للحجز');
 for(const x of d.rows.filter(x=>x.state==='Approved')){const a=card(ap,x.rig+' | '+x.label+' | مطلوب '+x.asked+(x.pob!==null?' | POB '+x.pob:''));const q=el('input',{type:'number',value:x.asked});a.append(q);button(a,'حجز',()=>({action:'reserve',transfer:x.name,qty:q.value}))}
 const pl=tab('قائمة التجميع (حسب Bin)');

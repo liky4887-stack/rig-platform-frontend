@@ -28,7 +28,7 @@ async function run(){
   else if(r.status===409||r.status===423){write(read().map(y=>y.id===x.id?{...y,conflict:j.error||String(r.status)}:y))}
   else break;
  }
- paint();if(sent)location.reload();
+ paint();if(sent){leaving=true;location.reload()}
 }
 async function sync(){
  if(busy||!navigator.onLine)return;busy=true;
@@ -38,13 +38,24 @@ const bar=document.createElement('div');bar.style.cssText='position:sticky;top:0
 const review=document.createElement('details');review.style.cssText='border:2px solid #B45309;border-radius:8px;padding:8px;margin:6px';
 function paint(){
  const q=read(),wait=q.filter(x=>!x.conflict).length,bad=q.filter(x=>x.conflict&&!x.seen);
- bar.style.background=navigator.onLine?'#166534':'#B45309';
+ bar.style.background=wait?'#EA580C':navigator.onLine?'#166534':'#B45309';bar.style.fontSize=wait?'18px':'14px';tools.hidden=!q.length;
  bar.textContent=(navigator.onLine?'متصل':'بدون إنترنت')+(wait?' - '+wait+' عملية محفوظة محلياً':'')+(bad.length?' - '+bad.length+' للمراجعة':'');
  review.hidden=!bad.length;
  const s=document.createElement('summary');s.textContent='قائمة التعارضات: '+bad.length;review.replaceChildren(s);
- for(const x of bad){const d=document.createElement('div'),btn=document.createElement('button');d.textContent=new Date(x.at).toLocaleString('ar-LY')+' | '+x.conflict+' | '+x.body;btn.textContent='تمت المراجعة';btn.onclick=()=>{write(read().map(y=>y.id===x.id?{...y,seen:true}:y));paint()};d.append(' ',btn);review.append(d)}
+ for(const x of bad){const d=document.createElement('div'),btn=document.createElement('button');d.textContent=new Date(x.at).toLocaleString('ar-LY')+' | '+x.conflict+' | '+x.body;btn.textContent='تمت المراجعة';btn.onclick=()=>{write(read().map(y=>y.id===x.id?{...y,seen:true}:y));paint()};const up=document.createElement('button');up.textContent=x.raised?'رفع للإدارة ✓':'رفع التعارض للإدارة';up.disabled=!!x.raised;up.onclick=async()=>{up.disabled=true;try{const r=await real('/api/rig-records/wh?gate=1',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'gate-conflict',opId:x.id,error:x.conflict,body:x.body,at:new Date(x.at).toISOString()})});if(!r.ok)throw 0;write(read().map(y=>y.id===x.id?{...y,raised:true}:y));paint()}catch{up.disabled=false;up.textContent='فشل الرفع، أعد المحاولة'}};d.append(' ',btn,' ',up);review.append(d)}
 }
-document.body.prepend(bar,review);paint();
+const tools=document.createElement('div');tools.style.cssText='padding:4px 12px';
+const save=document.createElement('button'),load=document.createElement('input');
+save.textContent='تنزيل نسخة احتياطية JSON';load.type='file';load.accept='application/json';
+save.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(read(),null,1)],{type:'application/json'}));a.download='rig-queue-'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.json';a.click()};
+load.onchange=async()=>{try{const rows=JSON.parse(await load.files[0].text()),q=read(),have=new Set(q.map(x=>x.id));
+ const add=rows.filter(x=>x&&typeof x.id==='string'&&typeof x.body==='string'&&typeof x.role==='string'&&String(x.url).startsWith('/api/rig-records/wh')&&!have.has(x.id));
+ if(confirm('استيراد '+add.length+' عملية؟')){write([...q,...add].sort((a,b)=>a.at-b.at));paint();sync()}}catch{alert('ملف غير صالح')}load.value=''};
+const restore=document.createElement('details'),title=document.createElement('summary');title.textContent='استيراد نسخة';restore.append(title,load);
+tools.append(save);
+let leaving=false;
+addEventListener('beforeunload',e=>{if(!leaving&&read().some(x=>!x.conflict)){e.preventDefault();e.returnValue=''}});
+document.body.prepend(bar,tools,restore,review);paint();
 addEventListener('online',()=>{paint();sync()});addEventListener('offline',paint);
 setInterval(sync,30000);sync();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/offline-sw.js',{scope:location.pathname.startsWith('/count')?'/count':'/store'}).then(()=>navigator.serviceWorker.ready).then(async()=>{if(!navigator.serviceWorker.controller&&!sessionStorage.getItem('swReload')){sessionStorage.setItem('swReload','1');location.reload()}});
