@@ -6,6 +6,12 @@ const enc=encodeURIComponent;
 const clean=(v,n=100)=>String(v??'').trim().slice(0,n);
 const CHECKS={oil:'مستوى الزيت',leak:'التسريبات',heat:'الحرارة والصوت'};
 const day=t=>new Date(Date.parse(t)+72e5).toISOString().slice(0,10); // Libya UTC+2
+// mech-c5: periodic lists
+const PERIODIC={
+ daily:['المحركات ووحدات القدرة','مضخات الطين: Charge Pressure','مضخات الطين: Liners & Pistons','مضخات الطين: PRV','Drawworks: الفرامل','Drawworks: السلاسل','Drawworks: Drilling Line','الهيدروليك','النيوماتيك'],
+ weekly:['Top Drive / Rotary Table','حرارة المحامل','الضواغط','مجففات الهواء','Shale Shakers','Desander','Desilter','الحد الأدنى لقطع الغيار الحرجة'],
+ monthly:['هيكل Derrick / Mast','نقاط التثبيت','معدات المناولة']};
+const off=s=>['rejected','lifted'].includes(s);
 export function times(events,now){
  let work=0,wait=0;
  events.forEach((e,i)=>{const d=Date.parse(events[i+1]?.at||now)-Date.parse(e.at);if(e.s==='working')work+=d;if(e.s==='waiting')wait+=d;});
@@ -44,25 +50,33 @@ const needsRca=(x,rig,code,all)=>!!x.rigdown||(x.type==='CM'&&all.some(o=>o.code
 export async function mech(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
-  const base=id[0]==='x',mine=id[0]==='b'&&'mh'.includes(id[3]);
-  const role=base?(id[1]==='m'?'MECH':'ELEC'):mine?(id[3]==='m'?'MECH':'HES'):['001','002','005','006'].includes(id)?'VIEW':null;
+  const base=id[0]==='x',mine=id[0]==='b'&&'mh'.includes(id[3]),lead=id[0]==='b'&&'tn'.includes(id[3]);
+  const role=base?(id[1]==='m'?'MECH':'ELEC'):mine?(id[3]==='m'?'MECH':'HES'):lead?'LEAD':['001','002','005','006'].includes(id)?'VIEW':null;
   const worker=role==='MECH'||role==='ELEC';
   if(!role)return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('mech')==='probe')return reply({ok:true},200,head);
-  const rig=base?'BASE':mine?'R'+id.slice(1,3):null,key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
+  const rig=base?'BASE':mine||lead?'R'+id.slice(1,3):null,key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
   if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
    const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
    if(!r.ok)throw Error('erp '+r.status);
    return (await r.json()).data;
   };
-  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack']],...(rig?[['site','=',rig]]:[])];
+  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack','mech-test','mech-job']],...(rig?[['site','=',rig]]:[])];
   const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['code','kind','site','status','data']))+'&filters='+enc(JSON.stringify(filters))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).filter(d=>{const s=d.disc||'MECH';
     if(base)return d.rig==='BASE'&&s===role;
     return true;}).sort((a,b)=>b.at.localeCompare(a.at));
   const items=worker||id==='005'?(await call('GET','WH%20Item?limit_page_length=0&fields='+enc(JSON.stringify(['item_code','name_ar','name_en']))+'&filters='+enc(JSON.stringify([['discipline','=',worker?role:'MECH']])))):[];
   const of=k=>docs.filter(d=>d.kind===k),state=w=>w.events.at(-1).s,now=new Date().toISOString();
+  const jobs=of('mech-job').map(j=>({code:j.code,rig:j.rig,eq:j.eq,type:j.type,text:j.text,state:state(j),priority:j.priority||''}));
+  const change=async(code,fn)=>{const d=await call('GET','WH%20Doc/'+enc(code)),x=JSON.parse(d.data);fn(x);await call('PUT','WH%20Doc/'+enc(code),{status:off(state(x))?'closed':'open',data:JSON.stringify(x),modified:d.modified});};
+  if(lead){
+   if(!post)return reply({role,rig,jobs},200,head);
+   const b=await request.json(),j=jobs.find(j=>j.code===b.code);
+   if(b.action!=='mech-job-pri'||!j||j.state!=='open'||!['عالية','متوسطة','منخفضة'].includes(b.priority))return reply({error:'اختر الأولوية لطلب مفتوح'},409);
+   await change(j.code,x=>{x.priority=b.priority;x.events.push({s:'prioritized',at:now,by:id,priority:b.priority});});return reply({ok:'حددت الأولوية'},200,head);
+  }
   const pmCfg=async()=>{const r=await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['data']))+'&filters='+enc(JSON.stringify([['kind','=','mech-pmc']])));
    return r.map(x=>JSON.parse(x.data)).sort((a,b)=>b.at.localeCompare(a.at))[0]||{intervals:[250,500,1000],warn:25};};
   const pmDone=()=>{const undone=new Set(of('mech-pmu').map(u=>u.ref));return of('mech-pmd').filter(p=>!undone.has(p.code));};
@@ -96,7 +110,7 @@ export async function mech(request,env,reply,id,head){
    }
    const cfg=role==='HES'?null:await pmCfg(),acked=new Set(of('mech-ack').map(a=>a.ref));
    const alerts={
-    checks:id==='005'?of('mech-chk').filter(c=>Object.values(c.result).includes('bad')&&!acked.has(c.code)).map(c=>({code:c.code,text:c.rig+' | '+c.eq+' | '+Object.entries(c.result).filter(([,v])=>v==='bad').map(([k])=>CHECKS[k]).join('، ')+' | '+c.note})):[],
+    checks:id==='005'?of('mech-chk').filter(c=>Object.values(c.result).includes('bad')&&!acked.has(c.code)).map(c=>({code:c.code,text:c.rig+' | '+c.eq+' | '+Object.entries(c.result).filter(([,v])=>v==='bad').map(([k])=>CHECKS[k]||k).join('، ')+' | '+c.note})):[],
     pm:cfg&&(worker||id==='005')?pmDue(of('mech-hrs'),pmDone(),cfg):[],
     pmDone:id==='005'?pmDone().slice(0,10).map(p=>({code:p.code,text:p.rig+' | '+p.eq+' | PM '+p.interval+'h | '+p.value})):[]};
    let wos=of('mech-wo').map(w=>({...w,state:state(w),...times(w.events,now),
@@ -105,10 +119,15 @@ export async function mech(request,env,reply,id,head){
     waiveAsk:role==='VIEW'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.waive&&!w.waive.ok}));
    if(role==='HES')wos=wos.filter(w=>w.hazard&&!['closed','cancelled'].includes(w.state));
    const seen=new Set(),hours=role==='HES'?[]:of('mech-hrs').filter(h=>!seen.has(h.rig+h.eq)&&seen.add(h.rig+h.eq));
-   return reply({role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
+   const today=day(now),latest=new Set(),tests=of('mech-test').filter(t=>{const k=t.rig+t.type+t.eq;return !latest.has(k)&&latest.add(k);});
+   if(role!=='HES'){
+    alerts.tests=worker||id==='005'?tests.filter(t=>t.result==='fail'||Date.parse(t.next)-Date.parse(today)<=14*864e5).map(t=>t.rig+' | '+t.type+' '+t.eq+' | '+(t.result==='fail'?'راسب':'الاستحقاق '+t.next)):[];
+    alerts.due=role==='MECH'&&!base?Object.entries({daily:1,weekly:7,monthly:30}).filter(([p,n])=>!of('mech-chk').some(c=>c.period===p&&Date.parse(today)-Date.parse(day(c.at))<n*864e5)).map(([p])=>p):[];
+   }
+   return reply({jobs:role==='HES'?[]:jobs,tests:role==='HES'?[]:tests.slice(0,30),periodic:PERIODIC,role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
   }
   const b=await request.json();
-  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack','mech-bom'].includes(b.action))))return reply({error:'read_only_code'},403);
+  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack','mech-bom','mech-cancel-ok','mech-job-ok','mech-job-lift'].includes(b.action))))return reply({error:'read_only_code'},403);
   const ts=stamps(request),done=ok=>reply({ok},200,head),by=rig?rig+'-'+role:id,eq=clean(b.equipment,40).toUpperCase(),note=clean(b.note);
   const add=(kind,pre,data)=>call('POST','WH%20Doc',{code:pre+'-'+rig+'-'+Date.now(),kind,site:rig,status:'open',data:JSON.stringify({by,at:ts.recorded_at,...ts,...(base?{disc:role}:{}),...data})});
   const post1=(kind,pre,site,data)=>call('POST','WH%20Doc',{code:pre+'-'+site+'-'+Date.now(),kind,site,status:'open',data:JSON.stringify({by,at:now,...data})});
@@ -133,6 +152,31 @@ export async function mech(request,env,reply,id,head){
    const c=of('mech-chk').find(c=>c.code===b.code);
    if(!c||of('mech-ack').some(a=>a.ref===c.code))bad('التنبيه غير موجود أو مؤكد');
    await post1('mech-ack','ACK',c.rig,{ref:c.code});return done('تم الاطلاع');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-pcheck'){
+   const list=Object.hasOwn(PERIODIC,b.period)?PERIODIC[b.period]:bad('اختر الدورة'),result={};
+   for(const k of list){const v=b.result?.[k];if(!['ok','bad','na'].includes(v))bad('أكمل كل البنود');if(v!=='na')result[k]=v;}
+   if(!eq||!Object.keys(result).length)bad('المعدة وبند واحد على الأقل إلزامي');
+   if(Object.values(result).includes('bad')&&!note)bad('اكتب ملاحظة للبند غير السليم');
+   await add('mech-chk','CHK',{eq,period:b.period,result,note});return done('سجل الفحص الدوري');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-test'){
+   const iso=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&!isNaN(Date.parse(v))&&new Date(v).toISOString().startsWith(v),pressure=Number(b.pressure);
+   if(!['PRV','BOP'].includes(b.type)||!eq||!iso(b.date)||!iso(b.next)||b.date>day(now)||b.next<=b.date||!(pressure>0)||!['pass','fail'].includes(b.result))bad('أكمل الحقول. التاريخ بصيغة 2026-12-30 والقادم بعده');
+   const old=of('mech-test').find(t=>t.type===b.type&&t.eq===eq);
+   if(old&&(b.result==='fail'||old.result==='fail'||b.date<old.date)&&!note)bad('اكتب ملاحظة (رسوب أو تصحيح)');
+   await add('mech-test','TST',{type:b.type,eq,date:b.date,pressure,result:b.result,next:b.next,note,...(old?{supersedes:old.code}:{})});return done('سجل الاختبار');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-job'){
+   if(!['stop','paper'].includes(b.type)||!eq||!note)bad('النوع والمعدة والسبب إلزامية');
+   await add('mech-job','JOB',{type:b.type,eq,text:note,events:[{s:'open',at:now,by}]});return done(b.type==='stop'?'سجل Stop Job. أوقف العمل الآن':'سجل Paper Job');
+  }
+  if(id==='005'&&['mech-job-ok','mech-job-lift'].includes(b.action)){
+   const j=jobs.find(j=>j.code===b.code),lift=b.action==='mech-job-lift';
+   if(!j||j.state!==(lift?'approved':'prioritized'))bad(lift?'غير معتمد':'ينتظر أولوية TP/NTP');
+   const next=lift?'lifted':b.pass?'approved':'rejected';
+   if(next!=='approved'&&!note)bad('السبب إلزامي');
+   await change(j.code,x=>x.events.push({s:next,at:now,by:id,note}));return done('حفظ');
   }
   if(worker&&b.action==='mech-pm-done'){
    const last=of('mech-hrs').find(h=>h.eq===eq),n=Number(b.interval),value=clean(b.value)===''?last?.value:Number(b.value);
@@ -173,6 +217,9 @@ export async function mech(request,env,reply,id,head){
    if(!x.waive||x.waive.ok)bad('لا يوجد استثناء معلق');
    if(b.pass){x.waive.ok={by:id,at:now};event(s,{waive:'approved'});}
    else{if(!note)bad('سبب الرفض إلزامي');delete x.waive;event(s,{waive:'rejected'});}
+  }else if(role==='VIEW'&&b.action==='mech-cancel-ok'){
+   if(id!=='005'||!x.cancelAsk||x.events.some(e=>e.s==='working'))bad('لا يوجد طلب إلغاء معلق');
+   if(b.pass)event('cancelled',{cancel:'approved'});else{if(!note)bad('سبب الرفض إلزامي');delete x.cancelAsk;event(s,{cancel:'rejected'});}
   }else if(role==='HES'||role==='VIEW'){
    if(role==='VIEW'&&!(x.disc&&w.rig==='BASE'&&id===(x.disc==='ELEC'?'006':'005')))bad('ليس من صلاحيتك');
    const ptwNo=clean(b.ptw,40);
@@ -186,7 +233,8 @@ export async function mech(request,env,reply,id,head){
   }else if(b.action==='mech-start'){
    if(s==='working')bad('العمل جار');
    if(x.hazard&&!x.ptw)bad('ممنوع البدء قبل تأكيد HES للتصريح والعزل');
-   event('working');
+   if(of('mech-job').some(j=>j.rig===w.rig&&j.eq===x.eq&&j.type==='stop'&&!off(state(j))))bad('يوجد Stop Job على هذه المعدة. ينتظر 005');
+   delete x.cancelAsk;event('working');
   }else if(b.action==='mech-wait'){
    if(s!=='working'||!note)bad('الإيقاف أثناء العمل فقط، مع ذكر القطعة');
    event('waiting');x.ptw=null;x.loto=''; // new permit before resuming
@@ -219,7 +267,13 @@ export async function mech(request,env,reply,id,head){
    x.waive={reason:note,by,at:now};event(s,{waive:'requested'});
   }else if(b.action==='mech-cancel'){
    if(x.events.some(e=>e.s==='working')||!note)bad('الإلغاء قبل بدء العمل فقط، مع السبب');
-   event('cancelled');
+   if(!x.rigdown)event('cancelled');
+   else{
+    if(note.length<10)bad('اكتب سبباً واضحاً لإلغاء Rig-Down');
+    const cause=clean(b.cause,300),fix=clean(b.fix,300);
+    if(cause&&fix){x.rca={cause,fix,by,at:now};event('cancelled');}
+    else{if(x.cancelAsk)bad('طلب الإلغاء ينتظر 005');x.cancelAsk={reason:note,by,at:now};event(s,{cancel:'requested'});}
+   }
   }else bad('الإجراء غير متاح');
   await call('PUT','WH%20Doc/'+enc(w.code),{status:['closed','cancelled'].includes(state(x))?'closed':'open',data:JSON.stringify(x),modified:d.modified});
   return done('حفظ');

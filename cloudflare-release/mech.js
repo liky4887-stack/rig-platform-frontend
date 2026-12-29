@@ -1,6 +1,8 @@
 (async()=>{
 const el=(t,p={})=>Object.assign(document.createElement(t),p),url='/api/rig-records/wh?mech=1',main=document.querySelector('main');
 let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw r.status;d=await r.json()}catch(e){if(e!==403)main.textContent=e===401||e===403?'لا توجد صلاحية أو انتهت الجلسة':'تعذر الاتصال بالنظام. حدث الصفحة';return}
+const PRI=['عالية','متوسطة','منخفضة'],JS={open:'ينتظر الأولوية',prioritized:'ينتظر 005',approved:'معتمد',rejected:'مرفوض',lifted:'مرفوع'};
+const jobText=j=>j.rig+' | '+(j.type==='stop'?'Stop Job':'Paper Job')+' | '+j.eq+' | '+j.text+' | '+JS[j.state]+(j.priority?' | أولوية '+j.priority:'');
 const out=el('p');out.style.fontWeight='bold';main.append(el('b',{textContent:(d.rig||'كل الحفارات')+' | '+d.role}),out);
 const css='display:block;width:100%;padding:8px;margin:4px 0';
 const add=(box,node)=>{node.style.cssText=css;box.append(node);return node};
@@ -11,6 +13,7 @@ const tab=t=>{const h=el('details');h.append(el('summary',{textContent:t}));main
 const button=(box,text,body)=>{const b=el('button',{textContent:text,onclick:async()=>{if(!confirm(text+'؟'))return;b.disabled=true;
  try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body())}),j=await r.json();out.textContent=r.ok?j.ok:j.error;window.scrollTo(0,0);if(r.ok)setTimeout(()=>location.reload(),1000);else b.disabled=false}
  catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}}});b.style.cssText='padding:9px 12px;margin:4px';box.append(b)};
+if(d.role==='LEAD'){if(!d.jobs.length)card('لا توجد طلبات');for(const j of d.jobs){const a=card(jobText(j));if(j.state==='open'){const p=select(a,PRI.map(x=>[x,x]));button(a,'تحديد الأولوية',()=>({action:'mech-job-pri',code:j.code,priority:p.value}))}}return}
 const worker=d.role==='MECH'||d.role==='ELEC';
 const openRefs=x=>['005','006'].includes(x.id)?x.wos.filter(w=>w.elec&&!w.elec.ack&&!['closed','cancelled'].includes(w.state)):[];
 const count=x=>(x.alerts?x.alerts.checks.length+x.alerts.pm.length:0)+openRefs(x).length;
@@ -19,6 +22,20 @@ for(const c of d.alerts?.checks||[])button(red('⚠️ فحص مرفوض: '+c.te
 for(const t of d.alerts?.pm||[])red('🔧 '+t);
 for(const w of openRefs(d))red('⚡ إحالة كهرباء: '+w.rig+' | '+w.eq+' | '+w.elec.note+(w.elec.photo?' | 📷 الصورة داخل أمر الشغل':''));
 if(d.id==='005'||d.id==='006')setInterval(async()=>{try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(r.ok&&count(await r.json())>count(d))out.textContent='تنبيه جديد. حدّث الصفحة'}catch{}},60000);
+for(const t of d.alerts?.tests||[])red('🧪 '+t);
+const PN={daily:'يومي',weekly:'أسبوعي',monthly:'شهري'};
+for(const p of d.alerts?.due||[])red('📋 الفحص ال'+PN[p]+' مستحق');
+if(d.role==='MECH'&&d.rig!=='BASE'){
+ for(const [p,list] of Object.entries(d.periodic)){const t=tab('فحص '+PN[p]),e=field(t,'المعدة / المجموعة'),picks=list.map(k=>[k,select(t,[['',k+': اختر'],['ok',k+': سليم'],['bad',k+': غير سليم'],['na',k+': لا ينطبق']])]),n=field(t,'ملاحظة');
+  button(t,'تسجيل الفحص ال'+PN[p],()=>({action:'mech-pcheck',period:p,equipment:e.value,note:n.value,result:Object.fromEntries(picks.map(([k,s])=>[k,s.value]))}))}
+ let t=tab('معايرة PRV / اختبار BOP');const ty=select(t,[['PRV','PRV'],['BOP','BOP']]),e=field(t,'المعدة'),dt=field(t,'تاريخ الاختبار','date'),pr=field(t,'الضغط psi','number'),rs=select(t,[['','النتيجة'],['pass','ناجح'],['fail','راسب']]),nx=field(t,'الاستحقاق القادم','date'),nt=field(t,'ملاحظة');
+ button(t,'تسجيل الاختبار',()=>({action:'mech-test',type:ty.value,equipment:e.value,date:dt.value,pressure:pr.value,result:rs.value,next:nx.value,note:nt.value}));
+ t=tab('Stop Job / Paper Job');const jt=select(t,[['stop','Stop Job: إيقاف عمل'],['paper','Paper Job']]),je=field(t,'المعدة'),jn=field(t,'السبب');
+ button(t,'إرسال',()=>({action:'mech-job',type:jt.value,equipment:je.value,note:jn.value}));
+}
+if(d.tests?.length){const t=tab('سجل PRV / BOP');for(const x of d.tests)card(x.rig+' | '+x.type+' '+x.eq+' | '+x.date+' | '+x.pressure+' psi | '+(x.result==='pass'?'ناجح':'راسب')+' | القادم '+x.next,t)}
+if(d.jobs?.length){const t=tab('طلبات Stop / Paper ('+d.jobs.length+')');for(const j of d.jobs){const a=card(jobText(j),t);if(d.id!=='005'||!['prioritized','approved'].includes(j.state))continue;const n=field(a,'السبب (للرفض أو الرفع)'),go=(label,action,pass)=>button(a,label,()=>({action,code:j.code,pass,note:n.value}));
+ if(j.state==='prioritized'){go('اعتماد','mech-job-ok',true);go('رفض','mech-job-ok',false)}else go('رفع / إنهاء','mech-job-lift')}}
 if(d.role!=='HES'){
  const t=tab('سجل الأصل'),e=field(t,'رقم الأصل (Equipment ID)'),box=el('div');box.style.whiteSpace='pre-line';
  const show=el('button',{textContent:'عرض السجل',onclick:async()=>{if(!e.value.trim())return;box.textContent='جارٍ التحميل…';
@@ -57,7 +74,7 @@ if(worker){
 const rows=(title,list)=>{if(!list.length)return;const t=tab(title+' ('+list.length+')');for(const x of list)card(x,t)};
 const late=x=>x.synced_at&&Date.parse(x.synced_at)-Date.parse(x.recorded_at)>6e4?' | زومن '+new Date(x.synced_at).toLocaleString('ar-LY'):'';
 rows('آخر قراءات الساعات',d.hours.map(h=>h.rig+' | '+h.eq+' | '+h.value+' | '+h.at.slice(0,10)+(h.note?' | '+h.note:'')+late(h)));
-rows('فحوصات اليوم',d.today.map(c=>c.rig+' | '+c.eq+' | '+Object.entries(c.result).map(([k,v])=>d.checks[k]+': '+(v==='ok'?'سليم':'غير سليم')).join('، ')+(c.note?' | '+c.note:'')+late(c)));
+rows('فحوصات اليوم',d.today.map(c=>c.rig+' | '+c.eq+' | '+Object.entries(c.result).map(([k,v])=>(d.checks[k]||k)+': '+(v==='ok'?'سليم':'غير سليم')).join('، ')+(c.note?' | '+c.note:'')+late(c)));
 const NAME={open:'مفتوح',working:'قيد العمل',waiting:'بانتظار قطعة',closed:'مغلق',cancelled:'ملغى'};
 main.append(el('h3',{textContent:'أوامر الشغل'}));if(!d.wos.length)card('لا توجد أوامر');
 for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' | '+NAME[w.state]+' | إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د'+(w.hazard?' | '+(w.ptw?'PTW '+w.ptw.no:w.loto?'بانتظار HES':'يلزم تصريح'):'')+(w.loto?' | العزل: '+w.loto:'')+(w.waive?' | استثناء التالفة: '+w.waive.reason+(w.waive.ok?' (معتمد)':' (بانتظار '+(d.rig==='BASE'&&w.disc==='ELEC'?'006':'005')+')'):''));
@@ -71,6 +88,7 @@ for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' 
   button(a,'إحالة للكهرباء',()=>({action:'mech-refer',code:w.code,note:why.value,img}));
  }
  if(d.role==='VIEW'){
+  if(d.id==='005'&&w.cancelAsk){card('طلب إلغاء Rig-Down: '+w.cancelAsk.reason,a);const p=field(a,'سبب رفض الإلغاء');for(const [l,pass] of [['اعتماد الإلغاء',true],['رفض الإلغاء',false]])button(a,l,()=>({action:'mech-cancel-ok',code:w.code,pass,note:p.value}))}
   if(w.permit){const p=field(a,'رقم التصريح PTW');button(a,'تأكيد PTW والعزل',()=>({action:'mech-permit',code:w.code,ptw:p.value}))}
   if(w.waiveAsk){const p=field(a,'سبب الرفض (عند الرفض)');button(a,'اعتماد الاستثناء',()=>({action:'dmg-approve',code:w.code,pass:true}));button(a,'رفض الاستثناء',()=>({action:'dmg-approve',code:w.code,pass:false,note:p.value}))}
   continue}
@@ -80,5 +98,5 @@ for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' 
   const rc=w.needRca?field(a,'RCA: السبب الجذري (إلزامي)'):null,rf=w.needRca?field(a,'RCA: الإجراء التصحيحي (إلزامي)'):null;
   button(a,'إغلاق',()=>({action:'mech-close',code:w.code,note:n.value,replaced:rep.value,item:it.value,qty:q.value,cause:rc?.value,fix:rf?.value}));
   if(!w.waive)act('طلب استثناء من '+(d.role==='ELEC'?'006':'005')+' (السبب في الملاحظة)','dmg-waive')}
- else{if(w.hazard&&!w.ptw)act('طلب تصريح من HES','mech-loto');else act(w.state==='waiting'?'استئناف العمل':'بدء العمل','mech-start');if(w.state==='open')act('إلغاء','mech-cancel')}}
+ else{if(w.hazard&&!w.ptw)act('طلب تصريح من HES','mech-loto');else act(w.state==='waiting'?'استئناف العمل':'بدء العمل','mech-start');if(w.state==='open'){if(!w.rigdown)act('إلغاء','mech-cancel');else{const c=field(a,'RCA: السبب (اختياري)'),f=field(a,'RCA: الإجراء (اختياري)');button(a,'إلغاء Rig-Down (السبب في الملاحظة)',()=>({action:'mech-cancel',code:w.code,note:n.value,cause:c.value,fix:f.value}))}}}}
 })();
