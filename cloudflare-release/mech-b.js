@@ -28,7 +28,7 @@ if(mine){
  t=tab('تسليم الوردية');const from=field(t,'اسم المسلم'),hn=field(t,'ملاحظات وسلامة');button(t,'تسليم الوردية',()=>({action:'ho-new',name:from.value,note:hn.value}));
 }
 if(d.wos.length){const t=tab('الحرج والكهرباء ('+d.wos.length+')');for(const w of d.wos){const x=w.elec,a=card(t,w.rig+' | '+w.eq+' | '+w.text+(w.critical?' | حرج':'')+(x?'\nللكهرباء: '+x.at.slice(0,16)+' '+x.note+(x.ack?' | استلمت':' | لم تستلم'):''));
- if(mine){const n=field(a,'السبب');if(!w.critical)button(a,'عطل حرج',()=>({action:'wo-critical',code:w.code,note:n.value}));if(!x)button(a,'إشراك كهرباء',()=>({action:'wo-elec',code:w.code,note:n.value}))}
+ if(mine){const n=field(a,'السبب');if(!w.critical)button(a,'عطل حرج',()=>({action:'wo-critical',code:w.code,note:n.value}))}
  if(d.role==='ELEC'&&x&&!x.ack){const n=field(a,'ملاحظة');button(a,'تأكيد الاستلام',()=>({action:'elec-ack',code:w.code,note:n.value}))}}}
 if(d.oil.length){const t=tab('عينات الزيت ('+d.oil.length+')');for(const o of d.oil){const text='عينة '+o.no+' | '+o.rig+' | '+o.eq+'\n'+o.oil+' | '+o.hours+' ساعة | '+AR[o.state]+'\n'+o.events.map(e=>e.at.slice(0,16)+' '+e.by+' '+AR[e.s]+' '+e.note).join('\n'),a=card(t,text);print(a,text);
  const step=(label,next,n)=>button(a,label,()=>({action:'oil-step',code:o.code,next,note:n?n.value:''}));

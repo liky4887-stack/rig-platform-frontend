@@ -11,6 +11,21 @@ export function times(events,now){
  events.forEach((e,i)=>{const d=Date.parse(events[i+1]?.at||now)-Date.parse(e.at);if(e.s==='working')work+=d;if(e.s==='waiting')wait+=d;});
  return {mttr:Math.round(work/6e4),waiting:Math.round(wait/6e4)};
 }
+// PM due list per equipment. A lower reading (meter change) starts a new segment.
+export function pmDue(hrs,done,cfg){
+ const groups={},out=[];
+ for(const h of [...hrs].sort((a,b)=>a.at.localeCompare(b.at)))(groups[h.rig+'|'+h.eq]??=[]).push(h);
+ for(const list of Object.values(groups)){
+  let start=0;list.forEach((h,i)=>{if(i&&h.value<list[i-1].value)start=i;});
+  const seg=list.slice(start),first=seg[0],last=seg.at(-1);
+  for(const n of cfg.intervals){
+   const marks=done.filter(p=>p.rig===last.rig&&p.eq===last.eq&&p.interval>=n&&p.at>=first.at&&p.value<=last.value).map(p=>p.value);
+   const left=(marks.length?Math.max(...marks):Math.floor(first.value/n)*n)+n-last.value;
+   if(left<=cfg.warn)out.push(last.rig+' | '+last.eq+' | PM '+n+'h | '+(left<0?'متجاوز بـ '+(-left):left===0?'مستحق الآن':'باقي '+left)+' ساعة');
+  }
+ }
+ return out;
+}
 export async function mech(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
@@ -26,25 +41,59 @@ export async function mech(request,env,reply,id,head){
    if(!r.ok)throw Error('erp '+r.status);
    return (await r.json()).data;
   };
-  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg']],...(rig?[['site','=',rig]]:[])];
+  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack']],...(rig?[['site','=',rig]]:[])];
   const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['code','kind','site','status','data']))+'&filters='+enc(JSON.stringify(filters))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).filter(d=>{const s=d.disc||'MECH';
     if(base)return d.rig==='BASE'&&s===role;
     return true;}).sort((a,b)=>b.at.localeCompare(a.at));
   const items=worker?(await call('GET','WH%20Item?limit_page_length=0&fields='+enc(JSON.stringify(['item_code','name_ar','name_en']))+'&filters='+enc(JSON.stringify([['discipline','=',role]])))):[];
   const of=k=>docs.filter(d=>d.kind===k),state=w=>w.events.at(-1).s,now=new Date().toISOString();
+  const pmCfg=async()=>{const r=await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['data']))+'&filters='+enc(JSON.stringify([['kind','=','mech-pmc']])));
+   return r.map(x=>JSON.parse(x.data)).sort((a,b)=>b.at.localeCompare(a.at))[0]||{intervals:[250,500,1000],warn:25};};
+  const pmDone=()=>{const undone=new Set(of('mech-pmu').map(u=>u.ref));return of('mech-pmd').filter(p=>!undone.has(p.code));};
   if(!post){
+   const photo=new URL(request.url).searchParams.get('photo');
+   if(photo){
+    if(role==='HES'||!of('mech-wo').some(w=>w.elec?.photo===photo))return reply({error:'not_allowed'},403);
+    return reply({img:JSON.parse((await call('GET','WH%20Doc/'+enc(photo))).data).img},200,head);
+   }
+   const cfg=role==='HES'?null:await pmCfg(),acked=new Set(of('mech-ack').map(a=>a.ref));
+   const alerts={
+    checks:id==='005'?of('mech-chk').filter(c=>Object.values(c.result).includes('bad')&&!acked.has(c.code)).map(c=>({code:c.code,text:c.rig+' | '+c.eq+' | '+Object.entries(c.result).filter(([,v])=>v==='bad').map(([k])=>CHECKS[k]).join('، ')+' | '+c.note})):[],
+    pm:cfg&&(worker||id==='005')?pmDue(of('mech-hrs'),pmDone(),cfg):[],
+    pmDone:id==='005'?pmDone().slice(0,10).map(p=>({code:p.code,text:p.rig+' | '+p.eq+' | PM '+p.interval+'h | '+p.value})):[]};
    let wos=of('mech-wo').map(w=>({...w,state:state(w),...times(w.events,now),
     permit:role==='VIEW'&&w.rig==='BASE'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.hazard&&!!w.loto&&!w.ptw,
     waiveAsk:role==='VIEW'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.waive&&!w.waive.ok}));
    if(role==='HES')wos=wos.filter(w=>w.hazard&&!['closed','cancelled'].includes(w.state));
    const seen=new Set(),hours=role==='HES'?[]:of('mech-hrs').filter(h=>!seen.has(h.rig+h.eq)&&seen.add(h.rig+h.eq));
-   return reply({role,rig,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
+   return reply({role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
   }
   const b=await request.json();
-  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))))return reply({error:'read_only_code'},403);
+  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack'].includes(b.action))))return reply({error:'read_only_code'},403);
   const ts=stamps(request),done=ok=>reply({ok},200,head),by=rig?rig+'-'+role:id,eq=clean(b.equipment,40).toUpperCase(),note=clean(b.note);
   const add=(kind,pre,data)=>call('POST','WH%20Doc',{code:pre+'-'+rig+'-'+Date.now(),kind,site:rig,status:'open',data:JSON.stringify({by,at:ts.recorded_at,...ts,...(base?{disc:role}:{}),...data})});
+  const post1=(kind,pre,site,data)=>call('POST','WH%20Doc',{code:pre+'-'+site+'-'+Date.now(),kind,site,status:'open',data:JSON.stringify({by,at:now,...data})});
+  if(id==='005'&&b.action==='mech-pm-config'){
+   const intervals=[...new Set(String(b.intervals??'').split(/[,،\s]+/).filter(Boolean).map(Number))].sort((a,c)=>a-c),warn=Number(b.warn);
+   if(!intervals.length||intervals.length>6||!intervals.every(n=>Number.isInteger(n)&&n>0&&n<=1e5)||clean(b.warn)===''||!(warn>=0&&warn<intervals[0]))bad('الفترات أرقام صحيحة، والتنبيه المسبق أقل من أصغر فترة');
+   await post1('mech-pmc','PMC','ALL',{intervals,warn});return done('حفظت فترات PM');
+  }
+  if(id==='005'&&b.action==='mech-pm-undo'){
+   const p=pmDone().find(p=>p.code===b.code);if(!p||!note)bad('اختر القيد واكتب السبب');
+   await post1('mech-pmu','PMU',p.rig,{ref:p.code,note,...(p.disc?{disc:p.disc}:{})});return done('سجل القيد العكسي');
+  }
+  if(id==='005'&&b.action==='mech-chk-ack'){
+   const c=of('mech-chk').find(c=>c.code===b.code);
+   if(!c||of('mech-ack').some(a=>a.ref===c.code))bad('التنبيه غير موجود أو مؤكد');
+   await post1('mech-ack','ACK',c.rig,{ref:c.code});return done('تم الاطلاع');
+  }
+  if(worker&&b.action==='mech-pm-done'){
+   const last=of('mech-hrs').find(h=>h.eq===eq),n=Number(b.interval),value=clean(b.value)===''?last?.value:Number(b.value);
+   if(!last)bad('سجل قراءة العداد أولاً');
+   if(!(await pmCfg()).intervals.includes(n)||!(value>=0&&value<=last.value))bad('اختر الفترة. القراءة لا تتجاوز آخر عداد');
+   await add('mech-pmd','PMD',{eq,interval:n,value,note});return done('سجلت الصيانة الوقائية');
+  }
   if(worker&&b.action==='mech-hours'){
    const value=Number(b.value);
    if(!eq||clean(b.value)===''||!(value>=0&&value<=1e7))bad('المعدة وقراءة العداد إلزامية');
@@ -106,6 +155,13 @@ export async function mech(request,env,reply,id,head){
     }else if(replaced||b.replaced!=='no')bad('سجل تسليم القطعة التالفة إلى اللهيب 013، أو اطلب استثناء يعتمده مشرف التخصص (005 ميكانيكا، 006 كهرباء)');
    }
    event('closed');
+  }else if(b.action==='mech-refer'){
+   const img=String(b.img||'');
+   if(role!=='MECH'||base||x.elec||!note)bad('السبب إلزامي والأمر غير محال من قبل');
+   if(img&&(!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(img)||img.length>220000))bad('الصورة غير صالحة أو كبيرة');
+   const photo=img?'MPH-'+rig+'-'+Date.now():'';
+   if(photo)await call('POST','WH%20Doc',{code:photo,kind:'mech-photo',site:rig,status:'open',data:JSON.stringify({by,at:now,wo:w.code,img})});
+   x.elec={by,at:now,note,...(photo?{photo}:{})};event(s,{note:'إحالة كهرباء: '+note});
   }else if(b.action==='dmg-waive'){
    if(!['working','waiting'].includes(s)||!note)bad('اكتب سبب الاستثناء أثناء تنفيذ الأمر');
    if(x.waive)bad('يوجد استثناء مسجل');

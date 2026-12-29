@@ -12,6 +12,22 @@ const button=(box,text,body)=>{const b=el('button',{textContent:text,onclick:asy
  try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body())}),j=await r.json();out.textContent=r.ok?j.ok:j.error;window.scrollTo(0,0);if(r.ok)setTimeout(()=>location.reload(),1000);else b.disabled=false}
  catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}}});b.style.cssText='padding:9px 12px;margin:4px';box.append(b)};
 const worker=d.role==='MECH'||d.role==='ELEC';
+const openRefs=x=>['005','006'].includes(x.id)?x.wos.filter(w=>w.elec&&!w.elec.ack&&!['closed','cancelled'].includes(w.state)):[];
+const count=x=>(x.alerts?x.alerts.checks.length+x.alerts.pm.length:0)+openRefs(x).length;
+const red=text=>{const a=card(text);a.style.cssText+=';border:2px solid #B91C1C;color:#B91C1C;font-weight:bold';return a};
+for(const c of d.alerts?.checks||[])button(red('⚠️ فحص مرفوض: '+c.text),'اطلعت',()=>({action:'mech-chk-ack',code:c.code}));
+for(const t of d.alerts?.pm||[])red('🔧 '+t);
+for(const w of openRefs(d))red('⚡ إحالة كهرباء: '+w.rig+' | '+w.eq+' | '+w.elec.note+(w.elec.photo?' | 📷 الصورة داخل أمر الشغل':''));
+if(d.id==='005'||d.id==='006')setInterval(async()=>{try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(r.ok&&count(await r.json())>count(d))out.textContent='تنبيه جديد. حدّث الصفحة'}catch{}},60000);
+if(worker){
+ const t=tab('تسجيل PM منفذة'),e=field(t,'المعدة'),n=select(t,d.cfg.intervals.map(x=>[x,'PM '+x+'h'])),v=field(t,'قراءة العداد (فارغ = آخر قراءة)','number');
+ button(t,'تسجيل PM',()=>({action:'mech-pm-done',equipment:e.value,interval:n.value,value:v.value}));
+}
+if(d.id==='005'){
+ const t=tab('إعداد فترات PM'),i=field(t,'الفترات بالساعات'),m=field(t,'تنبيه قبل (ساعة)','number');i.value=d.cfg.intervals.join(',');m.value=d.cfg.warn;
+ button(t,'حفظ الفترات',()=>({action:'mech-pm-config',intervals:i.value,warn:m.value}));
+ for(const p of d.alerts.pmDone){const a=card(p.text,t),why=field(a,'سبب الإلغاء');button(a,'قيد عكسي',()=>({action:'mech-pm-undo',code:p.code,note:why.value}))}
+}
 if(d.role==='MECH'&&d.rig!=='BASE'){
  const t=tab('🚨 Rig-Down / طوارئ');t.style.cssText='border:2px solid #B91C1C;border-radius:8px;padding:10px;margin:8px 0;color:#B91C1C;font-weight:bold';
  const eq=field(t,'المعدة المتوقفة'),why=field(t,'وصف التوقف');
@@ -32,7 +48,14 @@ rows('فحوصات اليوم',d.today.map(c=>c.rig+' | '+c.eq+' | '+Object.entr
 const NAME={open:'مفتوح',working:'قيد العمل',waiting:'بانتظار قطعة',closed:'مغلق',cancelled:'ملغى'};
 main.append(el('h3',{textContent:'أوامر الشغل'}));if(!d.wos.length)card('لا توجد أوامر');
 for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' | '+NAME[w.state]+' | إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د'+(w.hazard?' | '+(w.ptw?'PTW '+w.ptw.no:w.loto?'بانتظار HES':'يلزم تصريح'):'')+(w.loto?' | العزل: '+w.loto:'')+(w.waive?' | استثناء التالفة: '+w.waive.reason+(w.waive.ok?' (معتمد)':' (بانتظار '+(d.rig==='BASE'&&w.disc==='ELEC'?'006':'005')+')'):''));
+ if(w.elec){card('⚡ للكهرباء: '+w.elec.note+(w.elec.ack?' | استلمت':' | لم تستلم'),a);
+  if(w.elec.photo){const s=el('button',{textContent:'📷 عرض الصورة',onclick:async()=>{s.disabled=true;try{const r=await fetch(url+'&photo='+encodeURIComponent(w.elec.photo),{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw 0;const i=el('img',{src:(await r.json()).img});i.style.cssText='max-width:100%';s.replaceWith(i)}catch{s.disabled=false;out.textContent='تعذر تحميل الصورة'}}});a.append(s)}}
  if(['closed','cancelled'].includes(w.state))continue;
+ if(d.role==='MECH'&&d.rig!=='BASE'&&!w.elec){
+  const why=field(a,'سبب الإحالة للكهرباء'),file=add(a,el('input',{type:'file',accept:'image/*'}));let img='';
+  file.onchange=async()=>{img='';try{const bm=await createImageBitmap(file.files[0]);for(const [max,q] of [[1024,.6],[800,.55],[640,.5],[480,.45]]){const k=Math.min(1,max/Math.max(bm.width,bm.height)),c=el('canvas',{width:Math.round(bm.width*k),height:Math.round(bm.height*k)});c.getContext('2d').drawImage(bm,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',q);if(u.length<=200000){img=u;break}}}catch{}if(!img){file.value='';out.textContent='تعذر تجهيز الصورة'}};
+  button(a,'إحالة للكهرباء',()=>({action:'mech-refer',code:w.code,note:why.value,img}));
+ }
  if(d.role==='VIEW'){
   if(w.permit){const p=field(a,'رقم التصريح PTW');button(a,'تأكيد PTW والعزل',()=>({action:'mech-permit',code:w.code,ptw:p.value}))}
   if(w.waiveAsk){const p=field(a,'سبب الرفض (عند الرفض)');button(a,'اعتماد الاستثناء',()=>({action:'dmg-approve',code:w.code,pass:true}));button(a,'رفض الاستثناء',()=>({action:'dmg-approve',code:w.code,pass:false,note:p.value}))}
