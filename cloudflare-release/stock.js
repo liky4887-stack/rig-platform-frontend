@@ -14,9 +14,9 @@ if(w){const t=tab('استلام'),i={item:field(t,'الصنف',select(all))};
  for(const [k,label,type] of [['qty','الكمية','number'],['price','سعر الوحدة','number'],['ref','رقم PO / المستند'],['bin','Bin'],['batch','رقم الدفعة'],['exp','تاريخ الصلاحية','date'],['serials','الأرقام التسلسلية (بفاصلة)'],['qi','قيد الفحص','checkbox']])i[k]=field(t,label,el('input',{type:type||'text'}));
  button(t,'استلام',()=>({action:'receive',...Object.fromEntries(Object.entries(i).map(([k,n])=>[k,n.type==='checkbox'?n.checked:n.value]))}))}
 const ap=tab('طلبات معتمدة للحجز');
-for(const x of d.rows.filter(x=>x.state==='Approved')){const a=card(ap,x.rig+' | '+x.label+' | مطلوب '+x.asked);const q=el('input',{type:'number',value:x.asked});a.append(q);button(a,'حجز',()=>({action:'reserve',transfer:x.name,qty:q.value}))}
+for(const x of d.rows.filter(x=>x.state==='Approved')){const a=card(ap,x.rig+' | '+x.label+' | مطلوب '+x.asked+(x.pob!==null?' | POB '+x.pob:''));const q=el('input',{type:'number',value:x.asked});a.append(q);button(a,'حجز',()=>({action:'reserve',transfer:x.name,qty:q.value}))}
 const pl=tab('قائمة التجميع (حسب Bin)');
-for(const x of d.rows.filter(x=>x.state==='Picked').sort((a,b)=>a.bin.localeCompare(b.bin))){const a=card(pl,'Bin '+x.bin+' | '+x.label+' × '+x.sent+' | '+x.rig);
+for(const x of d.rows.filter(x=>x.state==='Picked').sort((a,b)=>a.bin.localeCompare(b.bin))){const a=card(pl,'Bin '+x.bin+' | '+x.label+' × '+x.sent+' | '+x.rig+(x.pob!==null?' | POB '+x.pob:''));
  for(const p of x.pick)a.append(el('div',{textContent:'FEFO: دفعة '+p.batch+' | '+p.exp+' | خذ '+p.take+(p.exp<new Date().toISOString().slice(0,10)?' (منتهية!)':'')}));
  let s;if(x.serials){s=select(x.serials.map(v=>[v,v]));s.multiple=true;a.append(s)}
  button(a,'شحن',()=>({action:'ship',transfer:x.name,serials:s?[...s.selectedOptions].map(o=>o.value):[]}));button(a,'إلغاء الحجز',()=>({action:'unreserve',transfer:x.name}))}

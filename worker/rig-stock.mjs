@@ -19,7 +19,7 @@ export async function stock(request,env,reply,id,head){
   const [items,moves,docs,heads]=await Promise.all([
    list('WH Item',['name','item_code','name_ar','name_en','oem','discipline','uom','bin','safety_stock','reorder_point','max_stock','criticality','has_serial','has_batch']),
    list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','ref_doc','reverses']),
-   list('WH Doc',['code','kind','site','status','data'],[['kind','in',['price','batch','serial']]]),
+   list('WH Doc',['code','kind','site','status','data'],[['kind','in',['price','batch','serial','pob']]]),
    list('WH Transfer',['name'],[['state','in',['Approved','Picked','In Transit','Received','Disputed','Closed']]])]);
   const transfers=await Promise.all(heads.slice(-80).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const item=c=>items.find(i=>i.item_code===c)||bad('صنف غير معروف');
@@ -33,7 +33,8 @@ export async function stock(request,env,reply,id,head){
   const serials=c=>docs.filter(d=>d.kind==='serial'&&d.site===c&&d.status==='in').map(d=>JSON.parse(d.data).serial);
   if(!post){
    const rows=transfers.filter(t=>t.lines.length===1).map(t=>{const l=t.lines[0],i=items.find(x=>x.item_code===l.item)||{};
-    return {name:t.name,rig:t.rig,state:t.state,item:l.item,label:l.item+' - '+(i.name_ar||i.name_en||''),bin:i.bin||'-',asked:l.qty_requested,sent:l.qty_sent,rest:l.qty_requested-l.qty_sent,remainder:l.remainder,note:l.note,
+    const pob=(i.discipline==='CAMP'||i.discipline==='PPE')?docs.filter(d=>d.kind==='pob'&&d.site===t.rig).sort((a,b)=>b.code.localeCompare(a.code))[0]:null;
+    return {pob:pob?JSON.parse(pob.data).count:null,name:t.name,rig:t.rig,state:t.state,item:l.item,label:l.item+' - '+(i.name_ar||i.name_en||''),bin:i.bin||'-',asked:l.qty_requested,sent:l.qty_sent,rest:l.qty_requested-l.qty_sent,remainder:l.remainder,note:l.note,
      pick:t.state==='Picked'?fefo(l.item,l.qty_sent):[],serials:t.state==='Picked'&&i.has_serial?serials(l.item):null};});
    const cards=items.map(i=>{const at='LAHIB-'+(i.discipline==='PPE'?'CAMP':i.discipline);
     const rigs=[];for(let n=1;n<13;n++){const r='R'+String(n).padStart(2,'0'),q=bal(i.item_code,r+'-'+at.slice(6),'Unrestricted');if(q>0)rigs.push({rig:r,qty:q});}

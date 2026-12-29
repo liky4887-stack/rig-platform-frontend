@@ -6,6 +6,7 @@ import {guard,counts} from './rig-ops.mjs';
 import {stock} from './rig-stock.mjs';
 import {buy} from './rig-buy.mjs';
 import {r2r} from './rig-r2r.mjs';
+import {site} from './rig-site.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -15,13 +16,15 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  const write=request.method==='POST';
  if(!write&&request.method!=='GET')return reply({error:'method_not_allowed'},405);
  if(write&&request.headers.get('Origin')!==new URL(request.url).origin)return reply({error:'origin_not_allowed'},403);
- const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|005|006|013|015|016|s0[1-9]|s1[0-2]|b0[1-9][mectn]|b1[0-2][mectn])\.([0-9a-f]{64})/);
+ const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|005|006|013|015|016|s0[1-9]|s1[0-2]|b0[1-9][mectnh]|b1[0-2][mectnh])\.([0-9a-f]{64})/);
  if(!actor)return reply({error:'sign_in_required'},401);
  const rs=c&&(c[1][0]==='s'||c[1][0]==='b'),code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
  if(!code||await sign(code,(rs?c[1]+':':'')+actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(['site','alerts','print'].some(k=>new URL(request.url).searchParams.has(k)))return site(request,env,reply,c[1],head);
+ if(c[1][0]==='b'&&c[1][3]==='h')return reply({error:'not_allowed'},403);
  if(c[1][0]==='b')return substitute(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('r2r'))return r2r(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('buy'))return buy(request,env,reply,c[1],head);
@@ -220,7 +223,7 @@ async function approve(request,env,reply,id,head){
  if(!post){
   const open=await call('GET','WH%20Transfer?fields=%5B%22name%22%5D&limit_page_length=30&filters='+encodeURIComponent(JSON.stringify([['state','=','Requested']])));
   const requests=[];
-  for(const o of open){const t=await doc(o.name);if(await mine(t))requests.push({name:t.name,rig:t.rig,by:t.requested_by,reason:t.reason});}
+  for(const o of open){const t=await doc(o.name);if(await mine(t)){const p=id==='016'?await call('GET','WH%20Doc?order_by=creation%20desc&limit_page_length=1&fields=%5B%22data%22%5D&filters='+encodeURIComponent(JSON.stringify([['kind','=','pob'],['site','=',t.rig]]))):[];requests.push({name:t.name,rig:t.rig,by:t.requested_by,reason:t.reason+(p.length?' | POB الحالي '+JSON.parse(p[0].data).count:'')});}}
   return reply({requests},200,head);
  }
  const b=await request.json(),t=await doc(String(b.transfer||''));
