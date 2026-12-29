@@ -7,6 +7,7 @@ import {stock} from './rig-stock.mjs';
 import {buy} from './rig-buy.mjs';
 import {r2r} from './rig-r2r.mjs';
 import {site} from './rig-site.mjs';
+import {photo} from './rig-photo.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -23,6 +24,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(new URL(request.url).searchParams.has('photo'))return photo(request,env,reply,c[1],head);
  if(['site','alerts','print'].some(k=>new URL(request.url).searchParams.has(k)))return site(request,env,reply,c[1],head);
  if(c[1][0]==='b'&&c[1][3]==='h')return reply({error:'not_allowed'},403);
  if(c[1][0]==='b')return substitute(request,env,reply,c[1],head);
