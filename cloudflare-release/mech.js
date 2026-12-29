@@ -31,7 +31,7 @@ rows('آخر قراءات الساعات',d.hours.map(h=>h.rig+' | '+h.eq+' | '+
 rows('فحوصات اليوم',d.today.map(c=>c.rig+' | '+c.eq+' | '+Object.entries(c.result).map(([k,v])=>d.checks[k]+': '+(v==='ok'?'سليم':'غير سليم')).join('، ')+(c.note?' | '+c.note:'')+late(c)));
 const NAME={open:'مفتوح',working:'قيد العمل',waiting:'بانتظار قطعة',closed:'مغلق',cancelled:'ملغى'};
 main.append(el('h3',{textContent:'أوامر الشغل'}));if(!d.wos.length)card('لا توجد أوامر');
-for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' | '+NAME[w.state]+' | إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د'+(w.hazard?' | '+(w.ptw?'PTW '+w.ptw.no:w.loto?'بانتظار HES':'يلزم تصريح'):'')+(w.loto?' | العزل: '+w.loto:'')+(w.waive?' | استثناء التالفة: '+w.waive.reason+(w.waive.ok?' (معتمد)':' (بانتظار 005)'):''));
+for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' | '+NAME[w.state]+' | إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د'+(w.hazard?' | '+(w.ptw?'PTW '+w.ptw.no:w.loto?'بانتظار HES':'يلزم تصريح'):'')+(w.loto?' | العزل: '+w.loto:'')+(w.waive?' | استثناء التالفة: '+w.waive.reason+(w.waive.ok?' (معتمد)':' (بانتظار '+(d.rig==='BASE'&&w.disc==='ELEC'?'006':'005')+')'):''));
  if(['closed','cancelled'].includes(w.state))continue;
  if(d.role==='VIEW'){
   if(w.permit){const p=field(a,'رقم التصريح PTW');button(a,'تأكيد PTW والعزل',()=>({action:'mech-permit',code:w.code,ptw:p.value}))}
@@ -41,6 +41,6 @@ for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' 
  if(d.role==='HES'){if(w.loto&&!w.ptw)act('تأكيد PTW والعزل','mech-permit');else n.remove();continue}
  if(w.state==='working'){act('إيقاف مؤقت: بانتظار قطعة','mech-wait');const rep=select(a,[['','هل استبدلت قطعة؟'],['no','لا'],['yes','نعم: أسلم التالفة إلى 013']]),it=select(a,[['','القطعة التالفة'],...d.items]),q=field(a,'الكمية','number');
   button(a,'إغلاق',()=>({action:'mech-close',code:w.code,note:n.value,replaced:rep.value,item:it.value,qty:q.value}));
-  if(!w.waive)act('طلب استثناء من 005 (السبب في الملاحظة)','dmg-waive')}
+  if(!w.waive)act('طلب استثناء من '+(d.role==='ELEC'?'006':'005')+' (السبب في الملاحظة)','dmg-waive')}
  else{if(w.hazard&&!w.ptw)act('طلب تصريح من HES','mech-loto');else act(w.state==='waiting'?'استئناف العمل':'بدء العمل','mech-start');if(w.state==='open')act('إلغاء','mech-cancel')}}
 })();

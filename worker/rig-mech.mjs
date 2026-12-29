@@ -30,21 +30,19 @@ export async function mech(request,env,reply,id,head){
   const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['code','kind','site','status','data']))+'&filters='+enc(JSON.stringify(filters))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).filter(d=>{const s=d.disc||'MECH';
     if(base)return d.rig==='BASE'&&s===role;
-    if(id==='006')return d.rig==='BASE'&&s==='ELEC';
-    if(id==='005')return d.rig!=='BASE'||s==='MECH'||!!(d.waive&&!d.waive.ok);
     return true;}).sort((a,b)=>b.at.localeCompare(a.at));
   const items=worker?(await call('GET','WH%20Item?limit_page_length=0&fields='+enc(JSON.stringify(['item_code','name_ar','name_en']))+'&filters='+enc(JSON.stringify([['discipline','=',role]])))):[];
   const of=k=>docs.filter(d=>d.kind===k),state=w=>w.events.at(-1).s,now=new Date().toISOString();
   if(!post){
    let wos=of('mech-wo').map(w=>({...w,state:state(w),...times(w.events,now),
     permit:role==='VIEW'&&w.rig==='BASE'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.hazard&&!!w.loto&&!w.ptw,
-    waiveAsk:id==='005'&&!!w.waive&&!w.waive.ok}));
+    waiveAsk:role==='VIEW'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.waive&&!w.waive.ok}));
    if(role==='HES')wos=wos.filter(w=>w.hazard&&!['closed','cancelled'].includes(w.state));
    const seen=new Set(),hours=role==='HES'?[]:of('mech-hrs').filter(h=>!seen.has(h.rig+h.eq)&&seen.add(h.rig+h.eq));
    return reply({role,rig,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
   }
   const b=await request.json();
-  if(role==='VIEW'&&!((b.action==='dmg-approve'&&id==='005')||(b.action==='mech-permit'&&(id==='005'||id==='006'))))return reply({error:'read_only_code'},403);
+  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))))return reply({error:'read_only_code'},403);
   const ts=stamps(request),done=ok=>reply({ok},200,head),by=rig?rig+'-'+role:id,eq=clean(b.equipment,40).toUpperCase(),note=clean(b.note);
   const add=(kind,pre,data)=>call('POST','WH%20Doc',{code:pre+'-'+rig+'-'+Date.now(),kind,site:rig,status:'open',data:JSON.stringify({by,at:ts.recorded_at,...ts,...(base?{disc:role}:{}),...data})});
   if(worker&&b.action==='mech-hours'){
@@ -76,6 +74,7 @@ export async function mech(request,env,reply,id,head){
   if(['closed','cancelled'].includes(s))bad('أمر الشغل منتهي');
   const event=(next,extra={})=>x.events.push({s:next,at:now,by,note,...extra});
   if(role==='VIEW'&&b.action==='dmg-approve'){
+   if(id!==((x.disc||'MECH')==='ELEC'?'006':'005'))bad('ليس من تخصصك');
    if(!x.waive||x.waive.ok)bad('لا يوجد استثناء معلق');
    if(b.pass){x.waive.ok={by:id,at:now};event(s,{waive:'approved'});}
    else{if(!note)bad('سبب الرفض إلزامي');delete x.waive;event(s,{waive:'rejected'});}
@@ -104,7 +103,7 @@ export async function mech(request,env,reply,id,head){
      const qty=Number(b.qty);
      if(!items.some(i=>i.item_code===b.item)||!(qty>0&&qty<=1e6))bad('اختر القطعة التالفة وكميتها');
      await add('mech-dmg','DMG',{wo:w.code,eq:x.eq,item:b.item,qty,note});
-    }else if(replaced||b.replaced!=='no')bad('سجل تسليم القطعة التالفة إلى اللهيب 013، أو اطلب استثناء يعتمده 005');
+    }else if(replaced||b.replaced!=='no')bad('سجل تسليم القطعة التالفة إلى اللهيب 013، أو اطلب استثناء يعتمده مشرف التخصص (005 ميكانيكا، 006 كهرباء)');
    }
    event('closed');
   }else if(b.action==='dmg-waive'){

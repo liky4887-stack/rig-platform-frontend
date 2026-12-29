@@ -15,7 +15,7 @@ const here=location.pathname.replace('.html','');
 if(here==='/store')real('/api/rig-records/wh?mechb=1',{credentials:'same-origin',cache:'no-store'}).then(async r=>{if(!r.ok)return;for(const t of (await r.json()).rigdowns||[]){const x=document.createElement('p');x.textContent='🚨 '+t;x.style.cssText='background:#B91C1C;color:#fff;border-radius:6px;padding:10px;font-weight:bold';(document.querySelector('main')||document.body).prepend(x)}}).catch(()=>{});
 const link=(href,text)=>{const x=a.cloneNode();x.href=href;x.textContent=text;a.after(x)};
 if(['/wh','/store','/desk'].includes(here))link('/print','طباعة النماذج');
-if(['/desk','/store'].includes(here))real('/api/rig-records/wh?mechb=probe').then(r=>{if(r.ok)link('/mech','شغل الميكانيكا')}).catch(()=>{});
+if(['/desk','/store'].includes(here))real('/api/rig-records/wh?mechb=probe').then(r=>r.ok?r:real('/api/rig-records/wh?mech=probe')).then(r=>{if(r.ok)link('/mech','شغل الميكانيكا')}).catch(()=>{});
 if(here==='/desk')real('/api/rig-records/wh?crew=probe').then(r=>{if(r.ok)link('/crew','شاشة الطاقم')}).catch(()=>{});
 if(here==='/desk')real('/api/rig-records/wh?dash=probe').then(r=>{if(r.ok)link('/dash','لوحتي')}).catch(()=>{});
 if(['/desk','/approve','/store'].includes(here))real('/api/rig-records/wh?site=1').then(r=>{if(r.ok)link('/site','POB ومهمات السلامة')}).catch(()=>{});
