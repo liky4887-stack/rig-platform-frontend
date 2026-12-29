@@ -11,6 +11,7 @@ import {photo} from './rig-photo.mjs';
 import {dash} from './rig-dash.mjs';
 import {crew} from './rig-crew.mjs';
 import {mech} from './rig-mech.mjs';
+import {mechb} from './rig-mech-b.mjs';
 import {gate} from './rig-gate.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
@@ -30,6 +31,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
  if(new URL(request.url).searchParams.has('gate'))return gate(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('dash'))return dash(request,env,reply,c[1],head);
+ if(new URL(request.url).searchParams.has('mechb'))return mechb(request,env,reply,c[1],head);
  if(c[1]==='014'&&!new URL(request.url).searchParams.has('buy'))return reply({error:'not_allowed'},403);
  if(new URL(request.url).searchParams.has('photo'))return photo(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('mech'))return mech(request,env,reply,c[1],head);

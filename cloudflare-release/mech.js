@@ -1,6 +1,6 @@
 (async()=>{
 const el=(t,p={})=>Object.assign(document.createElement(t),p),url='/api/rig-records/wh?mech=1',main=document.querySelector('main');
-let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw r.status;d=await r.json()}catch(e){main.textContent=e===401||e===403?'لا توجد صلاحية أو انتهت الجلسة':'تعذر الاتصال بالنظام. حدث الصفحة';return}
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw r.status;d=await r.json()}catch(e){if(e!==403)main.textContent=e===401||e===403?'لا توجد صلاحية أو انتهت الجلسة':'تعذر الاتصال بالنظام. حدث الصفحة';return}
 const out=el('p');out.style.fontWeight='bold';main.append(el('b',{textContent:(d.rig||'كل الحفارات')+' | '+d.role}),out);
 const css='display:block;width:100%;padding:8px;margin:4px 0';
 const add=(box,node)=>{node.style.cssText=css;box.append(node);return node};

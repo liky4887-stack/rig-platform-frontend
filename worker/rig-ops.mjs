@@ -20,7 +20,7 @@ export async function guard(request,env,reply,id){
   if(url.searchParams.has('count'))return {request};
   const open=await openCounts(call);if(!open.length)return {request};
   const b=await request.clone().json();
-  if(String(b.action).startsWith('pr-')||String(b.action).startsWith('site-')||String(b.action).startsWith('fleet-')||String(b.action).startsWith('crew-')||String(b.action).startsWith('gate-')||b.action==='request'||b.action==='card'||b.action==='backorder'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
+  if(String(b.action).startsWith('pr-')||String(b.action).startsWith('site-')||String(b.action).startsWith('fleet-')||String(b.action).startsWith('crew-')||/^(mech|oil|wo|req|ho|elec)-/.test(b.action)||String(b.action).startsWith('gate-')||b.action==='request'||b.action==='card'||b.action==='backorder'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
   const rigs=[id[0]==='s'||id[0]==='b'?'R'+id.slice(1,3):'LAHIB'];
   let items=b.item?[b.item]:[];
   const ref=b.move||b.lot;

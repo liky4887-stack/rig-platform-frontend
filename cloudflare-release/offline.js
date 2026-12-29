@@ -2,8 +2,8 @@
 const real=window.fetch.bind(window),KEY='rigQueue';
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return []}};
 const write=q=>localStorage.setItem(KEY,JSON.stringify(q));
-const role=()=>real('/api/rig-records/wh?parts=1',{credentials:'same-origin',cache:'no-store',headers:{'X-Live':'1'}}).then(r=>r.ok?r.json():null).then(j=>j&&j.role).catch(()=>null);
-const queueable=(u,b)=>u.includes('?parts=1')?['return','scrap'].includes(b.action):u.includes('?count=1')?b.action==='submit':!u.includes('?')&&(b.action==='issue'||(!b.action&&!!b.transfer&&!!b.lines));
+const role=()=>real('/api/rig-records/wh?'+(location.pathname.startsWith('/mech')?'mechb=1':'parts=1'),{credentials:'same-origin',cache:'no-store',headers:{'X-Live':'1'}}).then(r=>r.ok?r.json():null).then(j=>j&&(j.who||j.role)).catch(()=>null);
+const queueable=(u,b)=>u.includes('?mech=1')?['mech-hours','mech-check'].includes(b.action):u.includes('?mechb=1')?b.action==='mech-oil':u.includes('?parts=1')?['return','scrap'].includes(b.action):u.includes('?count=1')?b.action==='submit':!u.includes('?')&&(b.action==='issue'||(!b.action&&!!b.transfer&&!!b.lines));
 const reply=t=>new Response(JSON.stringify({ok:t}),{status:200,headers:{'Content-Type':'application/json'}});
 window.fetch=async(u,o)=>{
  if(String(u).includes('/logout'))try{await caches.delete('rig-offline')}catch{}
@@ -58,5 +58,5 @@ addEventListener('beforeunload',e=>{if(!leaving&&read().some(x=>!x.conflict)){e.
 document.body.prepend(bar,tools,restore,review);paint();
 addEventListener('online',()=>{paint();sync()});addEventListener('offline',paint);
 setInterval(sync,30000);sync();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/offline-sw.js',{scope:location.pathname.startsWith('/count')?'/count':'/store'}).then(()=>navigator.serviceWorker.ready).then(async()=>{if(!navigator.serviceWorker.controller&&!sessionStorage.getItem('swReload')){sessionStorage.setItem('swReload','1');location.reload()}});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/offline-sw.js',{scope:location.pathname.startsWith('/count')?'/count':location.pathname.startsWith('/mech')?'/mech':'/store'}).then(()=>navigator.serviceWorker.ready).then(async()=>{if(!navigator.serviceWorker.controller&&!sessionStorage.getItem('swReload')){sessionStorage.setItem('swReload','1');location.reload()}});
 })();
