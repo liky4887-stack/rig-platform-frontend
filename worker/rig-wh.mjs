@@ -5,6 +5,7 @@ import {parts} from './rig-parts.mjs';
 import {guard,counts} from './rig-ops.mjs';
 import {stock} from './rig-stock.mjs';
 import {buy} from './rig-buy.mjs';
+import {r2r} from './rig-r2r.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -14,13 +15,15 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  const write=request.method==='POST';
  if(!write&&request.method!=='GET')return reply({error:'method_not_allowed'},405);
  if(write&&request.headers.get('Origin')!==new URL(request.url).origin)return reply({error:'origin_not_allowed'},403);
- const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|005|006|013|015|016|s0[1-9]|s1[0-2])\.([0-9a-f]{64})/);
+ const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|005|006|013|015|016|s0[1-9]|s1[0-2]|b0[1-9][mectn]|b1[0-2][mectn])\.([0-9a-f]{64})/);
  if(!actor)return reply({error:'sign_in_required'},401);
- const rs=c&&c[1][0]==='s',code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
+ const rs=c&&(c[1][0]==='s'||c[1][0]==='b'),code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
  if(!code||await sign(code,(rs?c[1]+':':'')+actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(write){const g=await guard(request,env,reply,c[1]);if(g.res)return g.res;request=g.request;}
+ if(c[1][0]==='b')return substitute(request,env,reply,c[1],head);
+ if(new URL(request.url).searchParams.has('r2r'))return r2r(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('buy'))return buy(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('stock'))return stock(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('count'))return counts(request,env,reply,c[1],head);
@@ -127,7 +130,7 @@ async function act(b,env){
  bad('عملية غير معروفة');
 }
 
-async function store(request,env,reply,rig,head){
+async function store(request,env,reply,rig,head,who=rig+'-STORE',absent=''){
  const post=request.method==='POST';
  if(new URL(request.url).searchParams.has('probe'))return reply({ok:true},200,head);
  const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
@@ -170,10 +173,10 @@ async function store(request,env,reply,rig,head){
  if(issue&&!reason)bad('اكتب سبب النقص أو التلف');
  const places=[];
  for(const d of todo){const i=await call('GET','WH%20Item/'+encodeURIComponent(d.item));places.push(rig+'-'+(i.discipline==='PPE'?'CAMP':i.discipline));}
- await call('PUT','WH%20Transfer/'+encodeURIComponent(t.name),{state:issue?'Disputed':'Received',received_by:rig+'-STORE',reason:[t.reason,reason].filter(Boolean).join(' | ').slice(0,140),lines,modified:t.modified});
+ await call('PUT','WH%20Transfer/'+encodeURIComponent(t.name),{state:issue?'Disputed':'Received',received_by:who,...(absent?{audit_log:(new Date().toISOString().slice(0,19)+'Z | '+who+' | استلام بالنيابة: '+absent+'\n'+(t.audit_log||'')).slice(0,3000)}:{}),reason:[t.reason,reason].filter(Boolean).join(' | ').slice(0,140),lines,modified:t.modified});
  for(let n=0;n<todo.length;n++){const d=todo[n],at=places[n];
   for(const [qty,status] of [[d.good,'Unrestricted'],[d.damaged,'Dispute']])
-   if(qty>0)await call('POST','WH%20Stock%20Move',{item:d.item,qty,from_location:at,from_status:'In Transit',to_location:at,to_status:status,ref_doc:t.name,actor:rig+'-STORE',reason});
+   if(qty>0)await call('POST','WH%20Stock%20Move',{item:d.item,qty,from_location:at,from_status:'In Transit',to_location:at,to_status:status,ref_doc:t.name,actor:who,reason});
  }
  return reply({ok:issue?'تم الاستلام وفتحت تذكرة فرق':'تم الاستلام'},200,head);
 }
@@ -278,6 +281,7 @@ async function tickets(request,env,reply,id,head){
  if(!boss)bad('القرار لـ 001 أو 002 فقط');
  if(!DECIDE[b.decision])bad('قرار غير معروف');
  if(!note)bad('السبب إلزامي');
+ if(b.decision==='return'&&String(t.reason).startsWith('Rig-to-Rig'))bad('شحنة بين حفارتين: لا ترجع للهيب من هنا');
  const todo=[];
  for(const l of lines){
   let transit=l.transit,dispute=l.dispute;
@@ -302,4 +306,26 @@ async function tickets(request,env,reply,id,head){
  for(const m of todo)await call('POST','WH%20Stock%20Move',{actor:id,ref_doc:t.name,...m});
  if(left<=0)await call('PUT',path,{state:'Closed'});
  return reply({ok:left<=0?'تم القرار وأغلقت التذكرة':'تم القرار، وباقي كمية معلقة'},200,head);
+}
+
+async function substitute(request,env,reply,id,head){
+ if(!new URL(request.url).searchParams.has('sub'))return reply({error:'not_allowed'},403);
+ const post=request.method==='POST',key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
+ if(!key)return reply({error:'erp_key_missing'},503);
+ const rig='R'+id.slice(1,3),kind={m:'MECH',e:'ELEC',c:'CAMP',t:'TP',n:'NTP'}[id[3]],who=rig+'-'+kind;
+ const get=async path=>{const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{redirect:'manual',headers:{Authorization:'token '+key,Accept:'application/json'}});if(!r.ok)throw Error('erp '+r.status);return (await r.json()).data;};
+ const mine=async t=>{const lines=[];for(const l of t.lines){const i=await get('WH%20Item/'+encodeURIComponent(l.item)),d=i.discipline==='PPE'?'CAMP':i.discipline;
+  if(kind!=='TP'&&kind!=='NTP'&&d!==kind)return null;lines.push({line:l.name,label:l.item+' - '+(i.name_ar||i.name_en||''),sent:l.qty_sent});}return lines;};
+ try{
+  if(!post){
+   const open=await get('WH%20Transfer?limit_page_length=30&filters='+encodeURIComponent(JSON.stringify([['rig','=',rig],['state','=','In Transit']])));
+   const rows=[];for(const o of open){const t=await get('WH%20Transfer/'+encodeURIComponent(o.name)),lines=await mine(t);if(lines)rows.push({name:t.name,lines});}
+   return reply({who,rows},200,head);
+  }
+  const b=await request.json(),t=await get('WH%20Transfer/'+encodeURIComponent(String(b.transfer||''))),absent=String(b.absent||'').trim().slice(0,100);
+  if(t.rig!==rig||t.state!=='In Transit'||!await mine(t))bad('الشحنة غير متاحة لك');
+  if(!absent)bad('اكتب سبب غياب أمين المخزن');
+  const body=JSON.stringify({transfer:t.name,reason:b.reason,lines:b.lines});
+  return await store(new Request(request.url,{method:'POST',body}),env,reply,rig,head,who,absent);
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:'erp_unavailable'},503);}
 }

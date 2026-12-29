@@ -21,7 +21,7 @@ export async function guard(request,env,reply,id){
   const open=await openCounts(call);if(!open.length)return {request};
   const b=await request.clone().json();
   if(String(b.action).startsWith('pr-')||b.action==='request'||b.action==='card'||b.action==='backorder'||b.action==='approve'||b.action==='reject'||b.action==='tech'||(!b.action&&'ok' in b))return {request};
-  const rigs=[id[0]==='s'?'R'+id.slice(1):'LAHIB'];
+  const rigs=[id[0]==='s'||id[0]==='b'?'R'+id.slice(1,3):'LAHIB'];
   let items=b.item?[b.item]:[];
   const ref=b.move||b.lot;
   if(ref)items.push((await call('GET','WH%20Stock%20Move/'+enc(ref))).item);
@@ -41,7 +41,7 @@ export async function counts(request,env,reply,id,head){
   const call=erp(env,key),site=rig||'LAHIB';
   const sites=boss?[]:(rig?['MECH','ELEC','CAMP']:['MECH','ELEC','CAMP','FLEET']).map(k=>site+'-'+k);
   const items=await call('GET',q('WH Item',['item_code','name_ar','name_en','discipline']));
-  const cfg=async()=>{try{return JSON.parse((await call('GET','WH%20Doc/CFG')).data);}catch(e){if(e.status===404)return {qty:2,pct:5,fresh:true};throw e;}};
+  const cfg=async()=>{let d;try{d=JSON.parse((await call('GET','WH%20Doc/CFG')).data);}catch(e){if(e.status!==404)throw e;d={qty:2,pct:5,fresh:true};}return {...d,value:d.value||2500,pr:d.pr||10000};};
   if(!post){
    const rows=(await openCounts(call)).filter(c=>boss||c.site.startsWith(site+'-')).map(c=>({code:c.code,site:c.site,status:c.status,...c.data}));
    return reply({role:id,sites,items,rows,cfg:await cfg()},200,head);
@@ -49,9 +49,9 @@ export async function counts(request,env,reply,id,head){
   const b=await request.json(),done=ok=>reply({ok},200,head);
   if(b.action==='config'){
    if(!boss)bad('لـ 001 و002 فقط');
-   const v={qty:Number(b.qty),pct:Number(b.pct),value:Number(b.value)||0};if(!(v.qty>=0&&v.pct>=0)||b.qty===''||b.pct==='')bad('قيم غير صحيحة');
-   const old=await cfg(),p=old.pending,ok=p&&p.by!==id&&p.qty===v.qty&&p.pct===v.pct&&p.value===v.value;
-   const data=JSON.stringify(ok?{...v,by:p.by+'+'+id}:{qty:old.qty,pct:old.pct,value:old.value,pending:{...v,by:id}});
+   const v={qty:Number(b.qty),pct:Number(b.pct),value:Number(b.value),pr:Number(b.pr)};if(!(v.value>0&&v.pr>0))bad('السقفان إلزاميان');if(!(v.qty>=0&&v.pct>=0)||b.qty===''||b.pct==='')bad('قيم غير صحيحة');
+   const old=await cfg(),p=old.pending,ok=p&&p.by!==id&&p.qty===v.qty&&p.pct===v.pct&&p.value===v.value&&p.pr===v.pr;
+   const data=JSON.stringify(ok?{...v,by:p.by+'+'+id}:{qty:old.qty,pct:old.pct,value:old.value,pr:old.pr,pending:{...v,by:id}});
    if(old.fresh)await call('POST','WH%20Doc',{code:'CFG',kind:'cfg',data});else await call('PUT','WH%20Doc/CFG',{data});
    return done(ok?'اعتمد الحد الجديد':'اقتراح مسجل، يلزم الكود الآخر بنفس القيم');
   }

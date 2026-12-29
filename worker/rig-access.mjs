@@ -18,6 +18,8 @@ export async function roleCookie(env,code,token,age){
   if(!secret(env,'001')||!String(env.RIG_CREW_HASHES||'').split(',').includes(await crewHash(code)))return null;
   const n=String(env.RIG_STORE_HASHES||'').split(',').indexOf(await crewHash(code))+1;
   if(n){const s='s'+String(n).padStart(2,'0');return `__Host-rig_role=${s}.${await sign(secret(env,'001'),s+':'+token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;}
+  const k=String(env.RIG_SUB_HASHES||'').split(',').indexOf(await crewHash(code));
+  if(k>=0){const u='b'+String(Math.floor(k/5)+1).padStart(2,'0')+'mectn'[k%5];return `__Host-rig_role=${u}.${await sign(secret(env,'001'),u+':'+token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;}
   return `__Host-rig_role=crew.${await sign(secret(env,'001'),'crew:'+token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
  }
  return `__Host-rig_role=${id}.${await sign(code,token)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
@@ -25,8 +27,8 @@ export async function roleCookie(env,code,token,age){
 export async function guard(request,env,reply,next){
  const actor=actorCookie(request),m=new URL(request.url).pathname.match(/\/slots\/(\d+)(\/panels\/(p\d\d))?$/);
  if(!secret(env,'001')||!actor||!m)return next();
- const c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(0\d\d|crew|s\d\d)\.([0-9a-f]{64})/);
- if(c&&(c[1]==='crew'||c[1][0]==='s'))return await sign(secret(env,'001'),c[1]+':'+actor.split('=')[1])===c[2]?next():reply({error:'relogin'},403);
+ const c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(0\d\d|crew|s\d\d|b\d\d[mectn])\.([0-9a-f]{64})/);
+ if(c&&(c[1]==='crew'||c[1][0]==='s'||c[1][0]==='b'))return await sign(secret(env,'001'),c[1]+':'+actor.split('=')[1])===c[2]?next():reply({error:'relogin'},403);
  if(!c||!VIEW[c[1]]||!secret(env,c[1])||await sign(secret(env,c[1]),actor.split('=')[1])!==c[2])return reply({error:'relogin'},403);
  const [,id]=c,points=VIEW[id].split(' ');
  if(m[3])return points.includes(m[3])?next():reply({error:'not_found'},404);

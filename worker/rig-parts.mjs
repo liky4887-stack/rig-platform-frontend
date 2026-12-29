@@ -81,7 +81,7 @@ export async function parts(request,env,reply,id,head){
    const r=moves.find(m=>m.name===l.name);if(!String(r.reason).startsWith('GRN|')||!String(r.ref_doc).startsWith('PR-'))return;
    const path='WH%20Doc/'+encodeURIComponent(r.ref_doc),doc=await call('GET',path),d=JSON.parse(doc.data);
    d.defective-=l.qty;d[kind]=(d[kind]||0)+l.qty;
-   await call('PUT',path,{status:d.received+(d.credited||0)>=d.qty?'closed':'ordered',data:JSON.stringify(d),modified:doc.modified});
+   await call('PUT',path,{status:d.forced||d.received+(d.credited||0)>=d.qty?'closed':'ordered',data:JSON.stringify(d),modified:doc.modified});
   };
   const S='LAHIB-SCRAP',temp=l.rig+'-SCRAP_TEMP';
   if(b.action==='send'&&rig&&l.stage==='temp'){

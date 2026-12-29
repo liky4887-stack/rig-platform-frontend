@@ -17,6 +17,6 @@ for(const c of d.rows){const a=el('article');a.style.cssText='border:1px solid #
  for(const l of c.lines||[])a.append(el('div',{textContent:name(l.item)+' | دفتري '+l.book+' | فعلي '+l.actual+' | الفرق '+l.diff}));
  if(boss&&c.status==='review')button('اعتماد التسوية',()=>({action:'approve',code:c.code}),a);
  button('إلغاء المحضر',()=>({action:'cancel',code:c.code}),a);main.append(a)}
-if(boss){main.append(el('h3',{textContent:'حد الفرق الكبير: أكثر من '+d.cfg.qty+' وحدة أو '+d.cfg.pct+'% | السقف المالي: '+(d.cfg.value||'غير محدد')+(d.cfg.pending?' | مقترح من '+d.cfg.pending.by+': '+d.cfg.pending.qty+' / '+d.cfg.pending.pct+'% / '+d.cfg.pending.value:'')}));
- const q=el('input',{type:'number',min:0,placeholder:'وحدات'}),p=el('input',{type:'number',min:0,placeholder:'نسبة %'});const v=el('input',{type:'number',min:0,placeholder:'سقف القيمة'});main.append(q,p,v);button('حفظ الحد',()=>({action:'config',qty:q.value,pct:p.value,value:v.value}),main)}
+if(boss){main.append(el('h3',{textContent:'حد الفرق الكبير: أكثر من '+d.cfg.qty+' وحدة أو '+d.cfg.pct+'% | سقف الجرد: '+d.cfg.value+' د.ل | سقف PR: '+d.cfg.pr+' د.ل'+(d.cfg.pending?' | مقترح من '+d.cfg.pending.by+': '+d.cfg.pending.qty+' / '+d.cfg.pending.pct+'% / '+d.cfg.pending.value+' / '+d.cfg.pending.pr:'')}));
+ const q=el('input',{type:'number',min:0,placeholder:'وحدات'}),p=el('input',{type:'number',min:0,placeholder:'نسبة %'});const v=el('input',{type:'number',min:0,placeholder:'سقف الجرد د.ل',value:d.cfg.value});const pr=el('input',{type:'number',min:0,placeholder:'سقف PR د.ل',value:d.cfg.pr});q.value=d.cfg.qty;p.value=d.cfg.pct;main.append(q,p,v,pr);button('حفظ الحد',()=>({action:'config',qty:q.value,pct:p.value,value:v.value,pr:pr.value}),main)}
 })();

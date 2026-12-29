@@ -17,6 +17,9 @@ if(wh){const f=card('طلب شراء جديد (PR)'),s=el('select');s.append(...
 const AR={approval:'ينتظر 002 و001',open:'عند 015',ordered:'أمر شراء مفتوح',closed:'مغلق',cancelled:'ملغى'};
 for(const p of d.rows){const a=card(p.code+' | '+p.label+' × '+p.qty+' | '+AR[p.status]+' | '+p.note+(p.exceptional?' | استثنائي':'')+' | القيمة '+(p.value||'غير معروفة')+(p.approvals.length?' | وافق '+p.approvals:''));
  if(p.po)a.append(el('div',{textContent:'المورد '+p.po.supplier+' | السعر '+p.po.price+' | التسليم '+p.po.date+' | سليم '+p.received+' | معيب معلق '+p.defective+(p.credited?' | إشعار دائن '+p.credited:'')}));
+ if(p.forced)a.append(el('div',{textContent:'مقفل: '+p.forced}));
+ if(p.status==='ordered'&&p.closeReq){a.append(el('div',{textContent:'طلب إقفال: '+p.closeReq.reason}));if(boss){button(a,'موافقة على الإقفال',()=>({action:'pr-close-ok',code:p.code,pass:true}));button(a,'رفض الإقفال',()=>({action:'pr-close-ok',code:p.code,pass:false}))}}
+ if(role==='015'&&p.status==='ordered'&&!p.closeReq){const n=input(a,'سبب الإقفال');button(a,'طلب إقفال المتبقي',()=>({action:'pr-close',code:p.code,note:n.value}))}
  if(boss&&p.status==='approval')button(a,'اعتماد',()=>({action:'pr-approve',code:p.code}));
  if((boss||wh)&&['approval','open'].includes(p.status)){const n=input(a,'سبب الإلغاء');button(a,'إلغاء',()=>({action:'pr-cancel',code:p.code,note:n.value}))}
  if(role==='015'&&p.status==='open'){const i={supplier:input(a,'المورد'),price:input(a,'سعر الوحدة','number'),date:input(a,'تاريخ التسليم','date')};button(a,'إصدار PO',()=>({action:'pr-po',code:p.code,...vals(i)}))}

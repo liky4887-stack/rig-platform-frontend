@@ -24,7 +24,7 @@ export async function buy(request,env,reply,id,head){
   const label=c=>{const i=items.find(x=>x.item_code===c)||{};return c+' - '+(i.name_ar||i.name_en||'')};
   const kindOf=c=>item(c).discipline==='PPE'?'CAMP':item(c).discipline;
   const doc=code=>docs.find(d=>d.code===code),json=d=>d?JSON.parse(d.data):{};
-  const price=c=>json(doc('P-'+c)).price||0,ceiling=json(doc('CFG')).value||0;
+  const price=c=>json(doc('P-'+c)).price||0,ceiling=json(doc('CFG')).pr||10000;
   // no ceiling or no price means both approvals
   const over=v=>!ceiling||!v||v>ceiling;
   const prs=docs.filter(d=>d.kind==='pr').map(d=>({code:d.code,status:d.status,...json(d)}));
@@ -71,6 +71,15 @@ export async function buy(request,env,reply,id,head){
    const need=over(x.p.value)&&x.p.approvals.length<2;
    await save(x,need?'approval':'ordered','PO '+supplier+' @ '+unit);return done(need?'تجاوز السقف: ينتظر 002 و001':'صدر أمر الشراء');
   }
+  if(b.action==='pr-close'&&pur){
+   const x=await load(b.code);if(x.d.status!=='ordered'||x.p.closeReq)bad('لا يمكن طلب الإقفال');
+   if(!note)bad('السبب إلزامي');x.p.closeReq={by:id,reason:note};await save(x,'ordered','طلب إقفال: '+note);return done('ينتظر 002 أو 001');
+  }
+  if(b.action==='pr-close-ok'&&boss){
+   const x=await load(b.code);if(x.d.status!=='ordered'||!x.p.closeReq)bad('لا يوجد طلب إقفال');
+   const why=x.p.closeReq.reason;delete x.p.closeReq;if(b.pass)x.p.forced=why;
+   await save(x,b.pass?'closed':'ordered',(b.pass?'وافق على الإقفال: ':'رفض الإقفال: ')+why);return done(b.pass?'أقفل أمر الشراء':'رفض الإقفال');
+  }
   if(b.action==='pr-grn'&&wh){
    const x=await load(b.code);if(x.d.status!=='ordered')bad('أمر الشراء غير مفتوح');
    const good=Number(b.good)||0,defect=Number(b.defect)||0,rest=x.p.qty-x.p.received-(x.p.credited||0)-x.p.defective;
@@ -95,7 +104,7 @@ export async function buy(request,env,reply,id,head){
    const isPr=String(m.ref_doc).startsWith('PR-'),x=isPr?await load(m.ref_doc):null;
    await move({...at,to_location:'LAHIB-SCRAP',to_status:'Warranty RTV',bin:'W',ref_doc:isPr?m.ref_doc:'QI:'+m.name,reverses:m.name,reason:('GRN|'+note).slice(0,140)});
    if(isPr){
-    x.p.received-=m.qty;x.p.defective+=m.qty;await save(x,'ordered','رفض فحص: '+note);
+    x.p.received-=m.qty;x.p.defective+=m.qty;await save(x,x.p.forced?'closed':'ordered','رفض فحص: '+note);
    }
    return done('رفض وحول إلى W');
   }
@@ -107,7 +116,7 @@ export async function buy(request,env,reply,id,head){
    if(have<m.qty)bad('الرصيد لا يكفي للعكس');
    const x=await load(m.ref_doc);
    await move({item:m.item,qty:m.qty,from_location:m.to_location,from_status:m.to_status,reverses:m.name,ref_doc:m.ref_doc,reason:note});
-   x.p.received-=m.qty;await save(x,'ordered','عكس استلام: '+note);return done('تم القيد العكسي');
+   x.p.received-=m.qty;await save(x,x.p.forced?'closed':'ordered','عكس استلام: '+note);return done('تم القيد العكسي');
   }
   bad('الإجراء غير متاح');
  }catch(e){return e.user?reply({error:e.message},409):reply({error:'write_failed_check_log'},503);}
