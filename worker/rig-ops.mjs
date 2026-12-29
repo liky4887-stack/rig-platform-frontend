@@ -10,13 +10,29 @@ function erp(env,key){return async(method,path,body)=>{
 };}
 const q=(type,fields,filters=[])=>enc(type)+'?limit_page_length=0&fields='+enc(JSON.stringify(fields))+'&filters='+enc(JSON.stringify(filters));
 const openCounts=async call=>(await call('GET',q('WH Doc',['code','site','status','data'],[['kind','=','count'],['status','in',['open','review']]]))).map(d=>({...d,data:JSON.parse(d.data)}));
+// A failed mechanic write releases its operation id for resend. Stock actions are never released.
+const RETRY=/^(mech-(?!part)|ho-|oil-step)/;
+export async function opFailed(env,request,id){
+ try{
+  const op=String(request.headers.get('X-Op-Id')||'');if(!/^[\w-]{8,60}$/.test(op))return;
+  const call=erp(env,env.RIG_WH_WRITE_KEY),path='WH%20Doc/'+enc('OP-'+id+'-'+op),d=await call('GET',path);
+  await call('PUT',path,{data:JSON.stringify({...JSON.parse(d.data),failed:true}),modified:d.modified});
+ }catch{} // ERP unreachable: the id stays claimed
+}
 export async function guard(request,env,reply,id){
+ let claimed=false;
  try{
   if(!env.RIG_WH_WRITE_KEY)return {res:reply({error:'erp_key_missing'},503)};
   const call=erp(env,env.RIG_WH_WRITE_KEY),url=new URL(request.url),op=String(request.headers.get('X-Op-Id')||'');
   if(/^[\w-]{8,60}$/.test(op)){
-   try{await call('POST','WH%20Doc',{code:'OP-'+id+'-'+op,kind:'op',data:JSON.stringify(stamps(request))});}
-   catch(e){if(e.status===409)return {res:reply({error:'هذه العملية وصلت من قبل. حدّث الصفحة وراجع السجل'},423)};throw e;}
+   try{await call('POST','WH%20Doc',{code:'OP-'+id+'-'+op,kind:'op',data:JSON.stringify(stamps(request))});claimed=true;}
+   catch(e){
+    if(e.status!==409)throw e;
+    const action=String((await request.clone().json().catch(()=>({}))).action),path='WH%20Doc/'+enc('OP-'+id+'-'+op);
+    const d=RETRY.test(action)?await call('GET',path):null,x=d&&JSON.parse(d.data||'{}');
+    if(!x?.failed)return {res:reply({error:'هذه العملية وصلت من قبل. حدّث الصفحة وراجع السجل'},423)};
+    await call('PUT',path,{data:JSON.stringify({...x,failed:false}),modified:d.modified});claimed=true;
+   }
   }
   if(url.searchParams.has('count'))return {request};
   const open=await openCounts(call);if(!open.length)return {request};
@@ -32,7 +48,7 @@ export async function guard(request,env,reply,id){
   if(!hit)return {request};
   if(url.searchParams.has('emg')&&b.action==='issue')return {request:new Request(request,{body:JSON.stringify({...b,frozen:true})})};
   return {res:reply({error:'مجمد للجرد '+hit.code+' (الطوارئ فقط)'},409)};
- }catch{return {res:reply({error:'write_failed_check_log'},503)};}
+ }catch{if(claimed)await opFailed(env,request,id);return {res:reply({error:'write_failed_check_log'},503)};}
 }
 export async function counts(request,env,reply,id,head){
  try{

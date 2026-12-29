@@ -1,5 +1,6 @@
 // Mechanic mech-b. Never writes stock moves; records are add-only.
 import {stamps} from './rig-time.mjs';
+import {opFailed} from './rig-ops.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent,clean=(v,n=100)=>String(v??'').replace(/\|/g,' ').trim().slice(0,n);
@@ -127,5 +128,5 @@ export async function mechb(request,env,reply,id,head){
    await change(h,v=>v.ack={name,at:now,note},'closed');return done('تم الاستلام');
   }
   bad('الإجراء غير متاح');
- }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+ }catch(e){if(post&&!e.user)await opFailed(env,request,id);return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
 }

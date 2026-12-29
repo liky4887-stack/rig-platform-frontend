@@ -1,5 +1,6 @@
 // Mechanic depth (mech-a, mech-c1). Own rig or own BASE discipline only, add-only.
 import {stamps} from './rig-time.mjs';
+import {opFailed} from './rig-ops.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
@@ -62,7 +63,7 @@ export async function mech(request,env,reply,id,head){
    if(!r.ok)throw Error('erp '+r.status);
    return (await r.json()).data;
   };
-  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack','mech-test','mech-job','mech-ho','mech-hoa']],...(rig?[['site','=',rig]]:[])];
+  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack','mech-test','mech-job','mech-ho','mech-hoa','mech-dl','mech-pp','mech-gr','mech-rev']],...(rig?[['site','=',rig]]:[])];
   const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['code','kind','site','status','data']))+'&filters='+enc(JSON.stringify(filters))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).filter(d=>{const s=d.disc||'MECH';
     if(base)return d.rig==='BASE'&&s===role;
@@ -124,11 +125,25 @@ export async function mech(request,env,reply,id,head){
     alerts.tests=worker||id==='005'?tests.filter(t=>t.result==='fail'||Date.parse(t.next)-Date.parse(today)<=14*864e5).map(t=>t.rig+' | '+t.type+' '+t.eq+' | '+(t.result==='fail'?'راسب':'الاستحقاق '+t.next)):[];
     alerts.due=role==='MECH'&&!base?Object.entries({daily:1,weekly:7,monthly:30}).filter(([p,n])=>!of('mech-chk').some(c=>c.period===p&&Date.parse(today)-Date.parse(day(c.at))<n*864e5)).map(([p])=>p):[];
    }
-   return reply({sheets:role==='HES'?[]:of('mech-chk').filter(c=>c.period).slice(0,12),
+   const fl={dl:[],pumps:[],grease:[],log:[]};
+   if(worker||role==='VIEW'){
+    const rev=new Set(of('mech-rev').map(r=>r.ref)),live=k=>of(k).filter(d=>!rev.has(d.code));
+    const first=(list,key)=>{const s=new Set();return list.filter(d=>!s.has(key(d))&&s.add(key(d)));};
+    for(const r of new Set(live('mech-dl').map(d=>d.rig))){
+     const l=live('mech-dl').filter(d=>d.rig===r),cut=l.find(d=>d.t==='cut'),limit=l.find(d=>d.t==='limit')?.value??null;
+     const total=Math.round(l.filter(d=>d.t==='tm'&&(!cut||d.at>cut.at)).reduce((n,d)=>n+d.value,0));
+     fl.dl.push({rig:r,total,limit,warn:!!limit&&total>=limit*0.8,cut:cut?day(cut.at):null});
+    }
+    fl.pumps=first(live('mech-pp'),d=>[d.rig,d.eq,d.part,d.pos].join('|')).map(p=>{const cur=of('mech-hrs').find(h=>h.rig===p.rig&&h.eq===p.eq)?.value,life=cur>=p.hours?cur-p.hours:null;return {rig:p.rig,eq:p.eq,part:p.part,pos:p.pos,life,limit:p.limit,prev:p.prevLife,warn:!!p.limit&&life!==null&&life>=p.limit*0.9};});
+    const key=d=>[d.rig,d.eq,d.point].join('|'),gr=live('mech-gr');
+    fl.grease=first(gr.filter(d=>d.t==='point'),key).map(p=>{const last=gr.find(d=>d.t==='done'&&key(d)===key(p)),due=day(new Date(Date.parse(last?.at||p.at)+(last?p.every*864e5:0)).toISOString());return {code:p.code,rig:p.rig,eq:p.eq,point:p.point,every:p.every,lube:p.lube,last:last?day(last.at):null,due,warn:due<=day(now)};});
+    fl.log=[...live('mech-dl'),...live('mech-pp'),...gr].sort((a,c)=>c.at.localeCompare(a.at)).slice(0,20).map(d=>({code:d.code,text:d.rig+' | '+day(d.at)+' | '+(d.kind==='mech-dl'?'سلك الحفر '+({tm:'Ton-Miles ',cut:'Slip-and-Cut ',limit:'الحد '}[d.t])+d.value:d.kind==='mech-pp'?d.eq+' '+d.part+' '+d.pos+' عند '+d.hours+' ساعة':d.eq+' '+d.point+(d.t==='done'?' تم التشحيم':' نقطة كل '+d.every+' يوم'))}));
+   }
+   return reply({fl,sheets:role==='HES'?[]:of('mech-chk').filter(c=>c.period).slice(0,12),
     handovers:['MECH','VIEW'].includes(role)?of('mech-ho').filter(h=>h.ack).slice(0,10).map(h=>({...h,addenda:of('mech-hoa').filter(a=>a.ref===h.code).reverse()})):[],jobs:role==='HES'?[]:jobs,tests:role==='HES'?[]:tests.slice(0,30),periodic:PERIODIC,role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
   }
   const b=await request.json();
-  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack','mech-bom','mech-cancel-ok','mech-job-ok','mech-job-lift'].includes(b.action))))return reply({error:'read_only_code'},403);
+  if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack','mech-bom','mech-cancel-ok','mech-job-ok','mech-job-lift','mech-dl-limit'].includes(b.action))))return reply({error:'read_only_code'},403);
   const ts=stamps(request),done=ok=>reply({ok},200,head),by=rig?rig+'-'+role:id,eq=clean(b.equipment,40).toUpperCase(),note=clean(b.note);
   const add=(kind,pre,data)=>call('POST','WH%20Doc',{code:pre+'-'+rig+'-'+Date.now(),kind,site:rig,status:'open',data:JSON.stringify({by,at:ts.recorded_at,...ts,...(base?{disc:role}:{}),...data})});
   const post1=(kind,pre,site,data)=>call('POST','WH%20Doc',{code:pre+'-'+site+'-'+Date.now(),kind,site,status:'open',data:JSON.stringify({by,at:now,...data})});
@@ -153,6 +168,37 @@ export async function mech(request,env,reply,id,head){
    const c=of('mech-chk').find(c=>c.code===b.code);
    if(!c||of('mech-ack').some(a=>a.ref===c.code))bad('التنبيه غير موجود أو مؤكد');
    await post1('mech-ack','ACK',c.rig,{ref:c.code});return done('تم الاطلاع');
+  }
+  if(id==='005'&&b.action==='mech-dl-limit'){
+   const r=clean(b.rig,3).toUpperCase(),value=Number(b.value);
+   if(!/^R(0[1-9]|1[0-2])$/.test(r)||!(value>0&&value<=1e6))bad('الحفارة والحد إلزامي');
+   await post1('mech-dl','DL',r,{t:'limit',value});return done('حفظ الحد');
+  }
+  if(role==='MECH'&&!base&&['mech-dl-tm','mech-dl-cut'].includes(b.action)){
+   const value=Number(b.value),t=b.action==='mech-dl-tm'?'tm':'cut';
+   if(!(value>0&&value<=1e5)||(t==='cut'&&!note))bad(t==='tm'?'قيمة Ton-Miles إلزامية':'طول القص والملاحظة إلزاميان');
+   await add('mech-dl','DL',{t,value,note});return done('سجل');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-pp'){
+   const pos=Number(b.pos),hours=Number(b.hours),limit=clean(b.limit)===''?null:Number(b.limit);
+   if(!eq||!['Liner','Piston','Valve','Seat'].includes(b.part)||!(Number.isInteger(pos)&&pos>=1&&pos<=12)||clean(b.hours)===''||!(hours>=0)||(limit!==null&&!(limit>0)))bad('المضخة والقطعة والموضع (1-12) وساعات التركيب إلزامية');
+   const old=of('mech-pp').find(p=>p.eq===eq&&p.part===b.part&&p.pos===pos&&!of('mech-rev').some(r=>r.ref===p.code));
+   if(old&&hours<old.hours&&!note)bad('الساعات أقل من التركيب السابق. اكتب السبب');
+   await add('mech-pp','PP',{eq,part:b.part,pos,hours,limit,prevLife:old&&hours>=old.hours?hours-old.hours:null,note});return done('سجل التركيب');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-gr-point'){
+   const point=clean(b.point,60),every=Number(b.every),lube=clean(b.lube,60);
+   if(!eq||!point||!lube||!(Number.isInteger(every)&&every>=1&&every<=365))bad('المعدة والنقطة ونوع الشحم والتكرار بالأيام إلزامية');
+   await add('mech-gr','GR',{t:'point',eq,point,every,lube});return done('أضيفت النقطة');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-gr-done'){
+   const p=of('mech-gr').find(d=>d.code===b.code&&d.t==='point');if(!p)bad('النقطة غير موجودة');
+   await add('mech-gr','GR',{t:'done',eq:p.eq,point:p.point,note});return done('سجل التشحيم');
+  }
+  if(role==='MECH'&&!base&&b.action==='mech-rev'){
+   const r=['mech-dl','mech-pp','mech-gr'].flatMap(of).find(d=>d.code===b.code);
+   if(!r||r.t==='limit'||!note||of('mech-rev').some(x=>x.ref===r.code))bad('اختر القيد واكتب السبب');
+   await add('mech-rev','REV',{ref:r.code,note});return done('سجل القيد العكسي');
   }
   if(role==='MECH'&&!base&&b.action==='mech-ho-add'){
    const h=of('mech-ho').find(h=>h.code===b.code);if(!h||!h.ack||!note)bad('الملحق بعد تأكيد المستلم فقط، مع نص');
@@ -284,5 +330,5 @@ export async function mech(request,env,reply,id,head){
   }else bad('الإجراء غير متاح');
   await call('PUT','WH%20Doc/'+enc(w.code),{status:['closed','cancelled'].includes(state(x))?'closed':'open',data:JSON.stringify(x),modified:d.modified});
   return done('حفظ');
- }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+ }catch(e){if(post&&!e.user)await opFailed(env,request,id);return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
 }

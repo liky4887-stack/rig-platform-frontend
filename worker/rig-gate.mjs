@@ -6,7 +6,7 @@ const enc=encodeURIComponent;
 const clean=(v,n=120)=>String(v??'').trim().slice(0,n);
 export async function gate(request,env,reply,id,head){
  try{
-  const post=request.method==='POST',boss=id==='001'||id==='002',field=id[0]==='s'||id==='013';
+  const post=request.method==='POST',boss=id==='001'||id==='002',field=id[0]==='s'||id==='013'||(id[0]==='b'&&id[3]==='m');
   if(!boss&&!(field&&post))return reply({error:'not_allowed'},403);
   const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
@@ -23,7 +23,7 @@ export async function gate(request,env,reply,id,head){
   }
   const b=await request.json(),done=ok=>reply({ok},200,head),now=new Date().toISOString().slice(0,16)+'Z';
   if(b.action==='gate-conflict'&&field){
-   const from=id==='013'?'013':'R'+id.slice(1)+'-STORE';
+   const from=id==='013'?'013':id[0]==='b'?'R'+id.slice(1,3)+'-MECH':'R'+id.slice(1)+'-STORE';
    const code='CF-'+from+'-'+clean(b.opId,60).replace(/[^A-Za-z0-9_-]/g,'');
    try{await call('POST','WH%20Doc',{code,kind:'conflict',status:'open',data:JSON.stringify({from,error:clean(b.error),body:clean(b.body,600),happened:clean(b.at,30),sent:now})});}
    catch(e){if(e.status!==409)throw e;}

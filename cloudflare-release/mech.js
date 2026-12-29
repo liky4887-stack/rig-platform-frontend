@@ -73,6 +73,23 @@ if(worker){
 }
 const when=t=>new Date(t).toLocaleString('ar-LY',{timeZone:'Africa/Tripoli'});
 function printer(box,label,text){const b=el('button',{textContent:label,onclick:()=>{const s=el('pre',{textContent:text,className:'print',dir:'rtl'});s.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 sans-serif;text-align:right';document.body.append(s);window.print();s.remove()}});b.style.cssText='padding:9px 12px;margin:4px';box.append(b)}
+if(d.fl&&d.role!=='LEAD'&&d.role!=='HES'){
+ const F=d.fl,mech=d.role==='MECH'&&d.rig!=='BASE',send=(box,label,action,get)=>button(box,label,()=>({action,...get()}));
+ for(const x of F.dl.filter(x=>x.warn))red('🛢️ سلك الحفر '+x.rig+': '+x.total+' من '+x.limit+' Ton-Miles');
+ for(const p of F.pumps.filter(p=>p.warn))red('⚙️ '+p.rig+' '+p.eq+' '+p.part+' '+p.pos+': '+p.life+' من '+p.limit+' ساعة');
+ for(const g of F.grease.filter(g=>g.warn))red('🧴 تشحيم مستحق: '+g.rig+' '+g.eq+' | '+g.point);
+ let t=tab('سلك الحفر Drilling Line');
+ for(const x of F.dl)card(x.rig+' | منذ آخر قص '+x.total+' Ton-Miles | الحد '+(x.limit??'لم يحدد')+' | آخر قص '+(x.cut??'لا يوجد'),t);
+ if(mech){const v=field(t,'Ton-Miles للعملية','number');send(t,'إضافة Ton-Miles','mech-dl-tm',()=>({value:v.value}));const m=field(t,'طول القص (متر)','number'),n=field(t,'ملاحظة القص');send(t,'تسجيل Slip-and-Cut','mech-dl-cut',()=>({value:m.value,note:n.value}))}
+ if(d.id==='005'){const r=field(t,'الحفارة R01'),v=field(t,'حد Ton-Miles','number');send(t,'حفظ الحد','mech-dl-limit',()=>({rig:r.value,value:v.value}))}
+ t=tab('مستهلكات مضخات الطين');
+ for(const p of F.pumps)card(p.rig+' | '+p.eq+' | '+p.part+' '+p.pos+' | العمر '+(p.life??'يلزم قراءة ساعات')+(p.limit?' / '+p.limit:'')+(p.prev!=null?' | السابقة عاشت '+p.prev:''),t);
+ if(mech){const e=field(t,'المضخة (نفس اسمها في قراءة الساعات)'),part=select(t,['Liner','Piston','Valve','Seat'].map(x=>[x,x])),pos=field(t,'الموضع 1-12','number'),h=field(t,'ساعات المضخة عند التركيب','number'),l=field(t,'العمر المتوقع (اختياري)','number'),n=field(t,'ملاحظة');send(t,'تسجيل تركيب','mech-pp',()=>({equipment:e.value,part:part.value,pos:pos.value,hours:h.value,limit:l.value,note:n.value}))}
+ t=tab('جدول التشحيم Greasing Route');
+ for(const g of F.grease){const a=card(g.rig+' | '+g.eq+' | '+g.point+' | '+g.lube+' | كل '+g.every+' يوم | آخر '+(g.last??'لم ينفذ')+' | المستحق '+g.due,t);if(mech)send(a,'تم التشحيم','mech-gr-done',()=>({code:g.code}))}
+ if(mech){const e=field(t,'المعدة'),p=field(t,'نقطة التشحيم'),l=field(t,'نوع الشحم/الزيت'),ev=field(t,'كل كم يوم','number');send(t,'إضافة نقطة','mech-gr-point',()=>({equipment:e.value,point:p.value,lube:l.value,every:ev.value}))
+  t=tab('تصحيح: قيد عكسي');for(const x of F.log){const a=card(x.text,t),n=field(a,'سبب الإلغاء');send(a,'قيد عكسي','mech-rev',()=>({code:x.code,note:n.value}))}}
+}
 if(d.sheets?.length){const t=tab('بطاقات الفحص الدوري');for(const c of d.sheets){const head=c.rig+' | '+c.eq+' | '+{daily:'يومي',weekly:'أسبوعي',monthly:'شهري'}[c.period]+' | '+when(c.at),a=card(head,t);printer(a,'طباعة البطاقة',['بطاقة فحص دوري',head,...Object.entries(c.result).map(([k,v])=>(d.checks[k]||k)+': '+(v==='ok'?'سليم':'غير سليم')),'ملاحظة: '+c.note,'المنفذ: '+c.by,'التوقيع: ........'].join('\n'))}}
 if(d.handovers?.length){const t=tab('تسليمات مؤكدة وملاحقها');for(const h of d.handovers){const text=['تسليم مناوبة '+h.rig+' | '+when(h.at),'المسلم: '+h.from+' | المستلم: '+h.ack.name,...[['مفتوحة',h.open],['بانتظار قطع',h.waiting],['بانتظار PTW/LOTO',h.ptw],['حرجة',h.critical]].map(([n,l])=>n+': '+(l.join('، ')||'لا يوجد')),'ملاحظات: '+h.note,...h.addenda.map(x=>'ملحق | '+x.by+' | '+when(x.at)+' | '+x.note)].join('\n'),a=card(text,t);a.style.whiteSpace='pre-line';printer(a,'طباعة مع الملاحق',text);
  if(d.role==='MECH'){const n=field(a,'ملحق (الأصل لا يتغير)');button(a,'إضافة ملحق',()=>({action:'mech-ho-add',code:h.code,note:n.value}))}}}
