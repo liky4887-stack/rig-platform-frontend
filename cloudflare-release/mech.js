@@ -3,7 +3,7 @@ const el=(t,p={})=>Object.assign(document.createElement(t),p),url='/api/rig-reco
 let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw r.status;d=await r.json()}catch(e){if(e!==403)main.textContent=e===401||e===403?'لا توجد صلاحية أو انتهت الجلسة':'تعذر الاتصال بالنظام. حدث الصفحة';return}
 const PRI=['عالية','متوسطة','منخفضة'],JS={open:'ينتظر الأولوية',prioritized:'ينتظر 005',approved:'معتمد',rejected:'مرفوض',lifted:'مرفوع'};
 const jobText=j=>j.rig+' | '+(j.type==='stop'?'Stop Job':'Paper Job')+' | '+j.eq+' | '+j.text+' | '+JS[j.state]+(j.priority?' | أولوية '+j.priority:'');
-const out=el('p');out.style.fontWeight='bold';main.append(el('b',{textContent:(d.rig||'كل الحفارات')+' | '+d.role}),out);
+const out=el('p');out.style.fontWeight='bold';main.append(el('b',{textContent:(d.rig||'كل الحفارات')+' | '+(d.role==='LEAD'?'أولوية طلبات Stop / Paper':d.role)}),out);
 const css='display:block;width:100%;padding:8px;margin:4px 0';
 const add=(box,node)=>{node.style.cssText=css;box.append(node);return node};
 const field=(box,hint,type)=>add(box,el('input',{placeholder:hint,type:type||'text'}));
@@ -71,16 +71,22 @@ if(worker){
  t=tab('أمر شغل جديد');const e3=field(t,'المعدة'),type=select(t,[['CM','CM إصلاح'],['PM','PM وقائي']]),n3=field(t,'وصف العمل'),hz=select(t,[['yes','عمل خطر (يلزم PTW + LOTO)'],['no','غير خطر']]);
  button(t,'فتح أمر الشغل',()=>({action:'mech-wo',equipment:e3.value,type:type.value,note:n3.value,hazard:hz.value==='yes'}));
 }
+const when=t=>new Date(t).toLocaleString('ar-LY',{timeZone:'Africa/Tripoli'});
+function printer(box,label,text){const b=el('button',{textContent:label,onclick:()=>{const s=el('pre',{textContent:text,className:'print',dir:'rtl'});s.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 sans-serif;text-align:right';document.body.append(s);window.print();s.remove()}});b.style.cssText='padding:9px 12px;margin:4px';box.append(b)}
+if(d.sheets?.length){const t=tab('بطاقات الفحص الدوري');for(const c of d.sheets){const head=c.rig+' | '+c.eq+' | '+{daily:'يومي',weekly:'أسبوعي',monthly:'شهري'}[c.period]+' | '+when(c.at),a=card(head,t);printer(a,'طباعة البطاقة',['بطاقة فحص دوري',head,...Object.entries(c.result).map(([k,v])=>(d.checks[k]||k)+': '+(v==='ok'?'سليم':'غير سليم')),'ملاحظة: '+c.note,'المنفذ: '+c.by,'التوقيع: ........'].join('\n'))}}
+if(d.handovers?.length){const t=tab('تسليمات مؤكدة وملاحقها');for(const h of d.handovers){const text=['تسليم مناوبة '+h.rig+' | '+when(h.at),'المسلم: '+h.from+' | المستلم: '+h.ack.name,...[['مفتوحة',h.open],['بانتظار قطع',h.waiting],['بانتظار PTW/LOTO',h.ptw],['حرجة',h.critical]].map(([n,l])=>n+': '+(l.join('، ')||'لا يوجد')),'ملاحظات: '+h.note,...h.addenda.map(x=>'ملحق | '+x.by+' | '+when(x.at)+' | '+x.note)].join('\n'),a=card(text,t);a.style.whiteSpace='pre-line';printer(a,'طباعة مع الملاحق',text);
+ if(d.role==='MECH'){const n=field(a,'ملحق (الأصل لا يتغير)');button(a,'إضافة ملحق',()=>({action:'mech-ho-add',code:h.code,note:n.value}))}}}
 const rows=(title,list)=>{if(!list.length)return;const t=tab(title+' ('+list.length+')');for(const x of list)card(x,t)};
 const late=x=>x.synced_at&&Date.parse(x.synced_at)-Date.parse(x.recorded_at)>6e4?' | زومن '+new Date(x.synced_at).toLocaleString('ar-LY'):'';
 rows('آخر قراءات الساعات',d.hours.map(h=>h.rig+' | '+h.eq+' | '+h.value+' | '+h.at.slice(0,10)+(h.note?' | '+h.note:'')+late(h)));
 rows('فحوصات اليوم',d.today.map(c=>c.rig+' | '+c.eq+' | '+Object.entries(c.result).map(([k,v])=>(d.checks[k]||k)+': '+(v==='ok'?'سليم':'غير سليم')).join('، ')+(c.note?' | '+c.note:'')+late(c)));
-const NAME={open:'مفتوح',working:'قيد العمل',waiting:'بانتظار قطعة',closed:'مغلق',cancelled:'ملغى'};
+const NAME={stopped:'متوقف: Stop Job',open:'مفتوح',working:'قيد العمل',waiting:'بانتظار قطعة',closed:'مغلق',cancelled:'ملغى'};
 main.append(el('h3',{textContent:'أوامر الشغل'}));if(!d.wos.length)card('لا توجد أوامر');
-for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' | '+NAME[w.state]+' | إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د'+(w.hazard?' | '+(w.ptw?'PTW '+w.ptw.no:w.loto?'بانتظار HES':'يلزم تصريح'):'')+(w.loto?' | العزل: '+w.loto:'')+(w.waive?' | استثناء التالفة: '+w.waive.reason+(w.waive.ok?' (معتمد)':' (بانتظار '+(d.rig==='BASE'&&w.disc==='ELEC'?'006':'005')+')'):''));
+for(const w of d.wos){const a=card(w.rig+' | '+w.eq+' | '+w.type+' | '+w.text+' | '+NAME[w.state]+' | إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د | توقف '+w.stopped+' د'+(w.hazard?' | '+(w.ptw?'PTW '+w.ptw.no:w.loto?'بانتظار HES':'يلزم تصريح'):'')+(w.loto?' | العزل: '+w.loto:'')+(w.waive?' | استثناء التالفة: '+w.waive.reason+(w.waive.ok?' (معتمد)':' (بانتظار '+(d.rig==='BASE'&&w.disc==='ELEC'?'006':'005')+')'):''));
  if(w.rca)card('RCA: '+w.rca.cause+' ← '+w.rca.fix,a);
  if(w.elec){card('⚡ للكهرباء: '+w.elec.note+(w.elec.ack?' | استلمت':' | لم تستلم'),a);
   if(w.elec.photo){const s=el('button',{textContent:'📷 عرض الصورة',onclick:async()=>{s.disabled=true;try{const r=await fetch(url+'&photo='+encodeURIComponent(w.elec.photo),{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw 0;const i=el('img',{src:(await r.json()).img});i.style.cssText='max-width:100%';s.replaceWith(i)}catch{s.disabled=false;out.textContent='تعذر تحميل الصورة'}}});a.append(s)}}
+  printer(a,'طباعة تقرير أمر الشغل',['تقرير أمر شغل '+w.code,w.rig+' | '+w.eq+' | '+w.type,w.text,'الحالة: '+NAME[w.state],'إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د | توقف '+w.stopped+' د',w.rca?'RCA: '+w.rca.cause+' ← '+w.rca.fix:'',...w.events.map(e=>when(e.at)+' | '+e.by+' | '+NAME[e.s]+(e.ptw?' | PTW '+e.ptw:'')+(e.note?' | '+e.note:'')),'','توقيع الميكانيكي: ........   المشرف: ........'].join('\n'));
  if(['closed','cancelled'].includes(w.state))continue;
  if(d.role==='MECH'&&d.rig!=='BASE'&&!w.elec){
   const why=field(a,'سبب الإحالة للكهرباء'),file=add(a,el('input',{type:'file',accept:'image/*'}));let img='';

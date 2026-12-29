@@ -13,9 +13,9 @@ const PERIODIC={
  monthly:['هيكل Derrick / Mast','نقاط التثبيت','معدات المناولة']};
 const off=s=>['rejected','lifted'].includes(s);
 export function times(events,now){
- let work=0,wait=0;
- events.forEach((e,i)=>{const d=Date.parse(events[i+1]?.at||now)-Date.parse(e.at);if(e.s==='working')work+=d;if(e.s==='waiting')wait+=d;});
- return {mttr:Math.round(work/6e4),waiting:Math.round(wait/6e4)};
+ let work=0,wait=0,stop=0;
+ events.forEach((e,i)=>{const d=Date.parse(events[i+1]?.at||now)-Date.parse(e.at);if(e.s==='working')work+=d;if(e.s==='waiting')wait+=d;if(e.s==='stopped')stop+=d;});
+ return {mttr:Math.round(work/6e4),waiting:Math.round(wait/6e4),stopped:Math.round(stop/6e4)};
 }
 // PM due list per equipment. A lower reading (meter change) starts a new segment.
 export function pmDue(hrs,done,cfg){
@@ -62,7 +62,7 @@ export async function mech(request,env,reply,id,head){
    if(!r.ok)throw Error('erp '+r.status);
    return (await r.json()).data;
   };
-  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack','mech-test','mech-job']],...(rig?[['site','=',rig]]:[])];
+  const filters=[['kind','in',['mech-hrs','mech-chk','mech-wo','mech-req','mech-dmg','mech-pmd','mech-pmu','mech-ack','mech-test','mech-job','mech-ho','mech-hoa']],...(rig?[['site','=',rig]]:[])];
   const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc(JSON.stringify(['code','kind','site','status','data']))+'&filters='+enc(JSON.stringify(filters))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status})).filter(d=>{const s=d.disc||'MECH';
     if(base)return d.rig==='BASE'&&s===role;
@@ -124,7 +124,8 @@ export async function mech(request,env,reply,id,head){
     alerts.tests=worker||id==='005'?tests.filter(t=>t.result==='fail'||Date.parse(t.next)-Date.parse(today)<=14*864e5).map(t=>t.rig+' | '+t.type+' '+t.eq+' | '+(t.result==='fail'?'راسب':'الاستحقاق '+t.next)):[];
     alerts.due=role==='MECH'&&!base?Object.entries({daily:1,weekly:7,monthly:30}).filter(([p,n])=>!of('mech-chk').some(c=>c.period===p&&Date.parse(today)-Date.parse(day(c.at))<n*864e5)).map(([p])=>p):[];
    }
-   return reply({jobs:role==='HES'?[]:jobs,tests:role==='HES'?[]:tests.slice(0,30),periodic:PERIODIC,role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
+   return reply({sheets:role==='HES'?[]:of('mech-chk').filter(c=>c.period).slice(0,12),
+    handovers:['MECH','VIEW'].includes(role)?of('mech-ho').filter(h=>h.ack).slice(0,10).map(h=>({...h,addenda:of('mech-hoa').filter(a=>a.ref===h.code).reverse()})):[],jobs:role==='HES'?[]:jobs,tests:role==='HES'?[]:tests.slice(0,30),periodic:PERIODIC,role,rig,id,cfg,alerts,who:rig?rig+'-'+role:id,items:items.map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||i.name_en||'')]),checks:CHECKS,hours,today:role==='HES'?[]:of('mech-chk').filter(c=>day(c.at)===day(now)),wos:wos.slice(0,60)},200,head);
   }
   const b=await request.json();
   if(role==='VIEW'&&!((b.action==='dmg-approve'&&(id==='005'||id==='006'))||(b.action==='mech-permit'&&(id==='005'||id==='006'))||(id==='005'&&['mech-pm-config','mech-pm-undo','mech-chk-ack','mech-bom','mech-cancel-ok','mech-job-ok','mech-job-lift'].includes(b.action))))return reply({error:'read_only_code'},403);
@@ -153,6 +154,10 @@ export async function mech(request,env,reply,id,head){
    if(!c||of('mech-ack').some(a=>a.ref===c.code))bad('التنبيه غير موجود أو مؤكد');
    await post1('mech-ack','ACK',c.rig,{ref:c.code});return done('تم الاطلاع');
   }
+  if(role==='MECH'&&!base&&b.action==='mech-ho-add'){
+   const h=of('mech-ho').find(h=>h.code===b.code);if(!h||!h.ack||!note)bad('الملحق بعد تأكيد المستلم فقط، مع نص');
+   await add('mech-hoa','HOA',{ref:h.code,note});return done('أضيف الملحق');
+  }
   if(role==='MECH'&&!base&&b.action==='mech-pcheck'){
    const list=Object.hasOwn(PERIODIC,b.period)?PERIODIC[b.period]:bad('اختر الدورة'),result={};
    for(const k of list){const v=b.result?.[k];if(!['ok','bad','na'].includes(v))bad('أكمل كل البنود');if(v!=='na')result[k]=v;}
@@ -169,7 +174,9 @@ export async function mech(request,env,reply,id,head){
   }
   if(role==='MECH'&&!base&&b.action==='mech-job'){
    if(!['stop','paper'].includes(b.type)||!eq||!note)bad('النوع والمعدة والسبب إلزامية');
-   await add('mech-job','JOB',{type:b.type,eq,text:note,events:[{s:'open',at:now,by}]});return done(b.type==='stop'?'سجل Stop Job. أوقف العمل الآن':'سجل Paper Job');
+   await add('mech-job','JOB',{type:b.type,eq,text:note,events:[{s:'open',at:now,by}]});
+   if(b.type==='stop')for(const w of of('mech-wo').filter(w=>w.eq===eq&&!['closed','cancelled'].includes(state(w))))await change(w.code,x=>{x.ptw=null;x.loto='';x.events.push({s:state(x)==='working'?'stopped':state(x),at:now,by,note:'Stop Job: '+note});});
+   return done(b.type==='stop'?'سجل Stop Job. أوقف العمل الآن':'سجل Paper Job');
   }
   if(id==='005'&&['mech-job-ok','mech-job-lift'].includes(b.action)){
    const j=jobs.find(j=>j.code===b.code),lift=b.action==='mech-job-lift';

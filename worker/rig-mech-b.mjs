@@ -112,7 +112,13 @@ export async function mechb(request,env,reply,id,head){
   if(a==='ho-new'&&role==='MECH'){
    const name=clean(b.name,40);if(!name)bad('اسم المسلم إلزامي');
    if(of('mech-ho').some(h=>h.status==='open'))bad('يوجد تسليم لم يؤكد بعد');
-   await add('mech-ho','HO',{from:name,note,...summary()});return done('سجل التسليم');
+   const hrs=(await list('WH Doc',['data'],[['kind','=','mech-hrs'],['site','=',rig]])).map(x=>JSON.parse(x.data)).sort((a,b)=>b.at.localeCompare(a.at)),seen=new Set();
+   const block=(title,l)=>title+': '+(l.join('، ')||'لا يوجد');
+   const auto=[block('ساعات التشغيل',hrs.filter(h=>!seen.has(h.eq)&&seen.add(h.eq)).map(h=>h.eq+' '+h.value)),
+    block('عينات معلقة',of('mech-oil').filter(o=>['taken','sent','lab'].includes(state(o))).map(o=>o.eq+' '+o.no)),
+    block('عهد مستعارة',loans.map(m=>label(m.item)+' × '+m.qty)),
+    block('PTW/LOTO سارية',wos.filter(w=>w.ptw||w.loto).map(w=>w.eq+' '+(w.ptw?'PTW '+w.ptw.no:'بانتظار PTW')+' عزل '+w.loto))].join('\n');
+   await add('mech-ho','HO',{from:name,note:[note,auto].filter(Boolean).join('\n'),...summary()});return done('سجل التسليم');
   }
   if(a==='ho-ack'&&role==='MECH'){
    const h=find('mech-ho'),name=clean(b.name,40);
