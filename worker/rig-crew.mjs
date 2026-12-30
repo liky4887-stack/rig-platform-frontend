@@ -10,8 +10,10 @@ const SEND={MECH:['ELEC'],ELEC:['MECH'],CAMP:[],TP:['MECH','ELEC'],NTP:['MECH','
 export async function crew(request,env,reply,id,head){
  try{
   const office={'005':'MECH','006':'ELEC'}[id],who=id[0]==='b'?NAME[id[3]]:null,rig=who?'R'+id.slice(1,3):null;
+  // camp calls also carry drl=1 so the router skips the op guard: they keep their own idempotency
+  if(new URL(request.url).searchParams.has('camp'))return camp(request,env,reply,id,head);
   if(new URL(request.url).searchParams.has('drl'))return drl(request,env,reply,id,head);
-  if((id==='001'||id==='002')&&new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
+  if(['001','002','016'].includes(id)&&new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
   if(!who&&!office)return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
   const post=request.method==='POST',key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
@@ -32,7 +34,7 @@ export async function crew(request,env,reply,id,head){
   const entries=docs.filter(d=>d.kind==='crew').map(d=>({code:d.code,rig:d.site,status:d.status,...JSON.parse(d.data)})).filter(e=>office||lead||e.by===who||e.to.includes(who)).sort((a,b)=>b.at.localeCompare(a.at));
   const mayClose=e=>e.status==='open'&&(lead||(office?e.by===office||e.to.includes(office):e.by===who||e.to.includes(who)));
   if(!post){
-   const data={role:id,who:who||office,rig,entries:entries.slice(0,60).map(e=>({...e,close:mayClose(e),refer:!!who&&mayClose(e)&&SEND[who].length>0})),types:who?TYPES[who]:{},send:who?SEND[who]:[],
+   const data={role:id,who:who||office,rig,entries:entries.slice(0,60).map(e=>({...e,start:e.type==='campfault'&&e.status==='open'&&!e.progress&&e.to.includes(who||office),close:mayClose(e),refer:!!who&&mayClose(e)&&SEND[who].length>0})),types:who?TYPES[who]:{},send:who?SEND[who]:[],
     order:mayOrder?items.filter(mayOrder).map(i=>[i.item_code,label(i.item_code)]):[],scrap:maySend?items.filter(maySend).map(i=>[i.item_code,label(i.item_code)]):[],
     custody:[],requests:[],pob:null,emergencies:[]};
    if(who){
@@ -59,11 +61,13 @@ export async function crew(request,env,reply,id,head){
    await call('POST','WH%20Doc',{code:'CRW-'+rig+'-'+Date.now(),kind:'crew',site:rig,status:'open',data:JSON.stringify({type:b.type,by:who,to,equipment,text,value:clean(b.value,40),at:now,log:[]})});
    return done('سجل');
   }
-  if(['crew-note','crew-refer','crew-close'].includes(b.action)){
+  if(['crew-note','crew-refer','crew-close','crew-start'].includes(b.action)){
    const e=entries.find(e=>e.code===b.code);if(!e||!mayClose(e))bad('السجل غير متاح لك');
    if(!text)bad('اكتب الملاحظة');
+   if(b.action==='crew-start'&&!(e.type==='campfault'&&e.status==='open'&&e.to.includes(who||office)))bad('بدء التنفيذ للجهة الموجه لها البلاغ فقط');
    const d=await call('GET','WH%20Doc/'+enc(e.code)),x=JSON.parse(d.data);
    if(b.action==='crew-refer'){if(!who||!SEND[who].includes(b.target))bad('جهة غير مسموحة');if(!x.to.includes(b.target))x.to.push(b.target);}
+   if(b.action==='crew-start')x.progress=true;
    x.log.push(now+' '+me+(b.action==='crew-refer'?' أحال إلى '+b.target:b.action==='crew-close'?' أغلق':'')+': '+text);
    await call('PUT','WH%20Doc/'+enc(e.code),{status:b.action==='crew-close'?'closed':d.status,data:JSON.stringify(x),modified:d.modified});
    return done('حفظ');
@@ -79,6 +83,59 @@ export async function crew(request,env,reply,id,head){
    if(!(qty>0&&qty<=1e6)||!text||!equipment)bad('الكمية والمعدة والسبب إلزامية');
    await call('POST','WH%20Stock%20Move',{item:i.item_code,qty,to_location:rig+'-SCRAP_TEMP',to_status:'Blocked',bin:b.warranty?'W?':'',actor:me,reason:(me+' | '+equipment+' | '+text).slice(0,140)});
    return done('دخلت الرابش المؤقت');
+  }
+  bad('الإجراء غير متاح');
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+}
+
+// Camp daily meals / occupancy and camp fault reports. Daily records are add-only: a correction is a void plus a new record.
+const MEALS=['breakfast','lunch','dinner','night','residents'];
+const CATS={ac:'تكييف',power:'كهرباء',water:'مياه',plumbing:'سباكة',kitchen:'مطبخ'};
+async function camp(request,env,reply,id,head){
+ const post=request.method==='POST';
+ try{
+  const rig=id[0]==='b'&&id[3]==='c'?'R'+id.slice(1,3):null,viewer=['001','002','016'].includes(id);
+  if(!rig&&!viewer)return reply({error:'not_allowed'},403);
+  if(post&&!rig)return reply({error:'read_only_code'},403);
+  const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
+  const call=async(method,path,body)=>{
+   const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+   if(!r.ok){const e=Error('erp '+r.status);e.status=r.status;throw e;}
+   return (await r.json()).data;
+  };
+  const add=async(code,kind,data,status)=>{try{await call('POST','WH%20Doc',{code,kind,site:rig,...(status?{status}:{}),data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
+  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","status","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['camp-day','camp-void','crew']],...(rig?[['site','=',rig]]:[])]))))
+   .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status}));
+  const days=docs.filter(d=>d.kind==='camp-day').map(d=>({...d,voided:docs.find(v=>v.code==='CMV-'+d.code)||null})).sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at));
+  const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
+  if(!post)return reply({role:id,rig,today,days:days.slice(0,rig?60:300),
+   faults:rig?[]:docs.filter(d=>d.kind==='crew'&&d.type==='campfault').sort((a,b)=>(a.status==='closed')-(b.status==='closed')||b.at.localeCompare(a.at)).slice(0,100)},200,head);
+  const b=await request.json(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig+'-CAMP';
+  if(!/^[A-Za-z0-9-]{8,40}$/.test(op))bad('معرف العملية ناقص');
+  if(b.rig!==rig)bad('هذا السجل لحفارة أخرى');
+  const stamp={by,op,...stamps(request)};
+  if(b.action==='camp-day'){
+   if(days.some(d=>d.op===op))return done('مسجل من قبل');
+   const date=clean(b.date,10),t=Date.parse(date+'T00:00:00Z');
+   if(!/^\d{4}-\d\d-\d\d$/.test(date)||!(t<=Date.parse(today)&&t>=Date.parse(today)-30*864e5))bad('التاريخ: اليوم أو خلال 30 يوماً مضت');
+   const n={};for(const k of MEALS){n[k]=Number(b[k]);if(b[k]===''||b[k]===undefined||!Number.isInteger(n[k])||n[k]<0||n[k]>5000)bad('أكمل كل الأعداد (أرقام صحيحة، 0 لو لا يوجد)');}
+   const same=days.filter(d=>d.date===date);
+   if(same.some(d=>!d.voided))bad('يوجد سجل ليوم '+date+'. اعكسه أولاً ثم أدخل الصحيح');
+   // numbered code: two entries for the same day cannot both be created
+   if(!await add('CMD-'+rig+'-'+date+'-'+(same.length+1),'camp-day',{date,...n,note:clean(b.note,200),...stamp}))bad('تغير السجل، حدث الصفحة');
+   return done('سجل يوم '+date);
+  }
+  if(b.action==='camp-void'){
+   const x=days.find(d=>d.code===b.ref),why=clean(b.why,200);
+   if(!x)bad('السجل غير متاح لك');if(!why)bad('اكتب سبب العكس');
+   if(x.voided||!await add('CMV-'+x.code,'camp-void',{ref:x.code,why,...stamp}))bad('معكوس من قبل');
+   return done('عكس السجل، أدخل الصحيح');
+  }
+  if(b.action==='camp-fault'){
+   const place=clean(b.place,60),desc=clean(b.text,300);
+   if(!CATS[b.cat]||!['MECH','ELEC'].includes(b.route)||!['normal','urgent'].includes(b.severity)||!place||!desc)bad('أكمل نوع العطل والتوجيه والشدة والمكان والوصف');
+   const fresh=await add('CRW-'+rig+'-F'+op,'crew',{type:'campfault',by:'CAMP',to:[b.route],equipment:place,text:(b.severity==='urgent'?'🚨 عاجل | ':'')+CATS[b.cat]+' | '+desc,cat:b.cat,severity:b.severity,value:'',at:stamp.recorded_at,log:[],op,recorded_at:stamp.recorded_at,synced_at:stamp.synced_at},'open');
+   return done(fresh?'وصل البلاغ إلى '+b.route:'مسجل من قبل');
   }
   bad('الإجراء غير متاح');
  }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}

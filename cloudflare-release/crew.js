@@ -24,10 +24,59 @@ stockForm('طلب قطع','crew-order',d.order);stockForm('تسليم رابش',
 const rows=(title,list)=>{if(!list.length)return;const t=tab(title+' ('+list.length+')');for(const x of list)card(x,t)};
 rows('الطلبات',d.requests.map(x=>x.name+' | '+x.state+' | '+x.text));rows('الطوارئ',d.emergencies);rows('العُهد والمعايرة',d.custody);
 main.append(el('h3',{textContent:'السجلات والأعطال'}));if(!d.entries.length)card('لا توجد سجلات');
-for(const e of d.entries){const a=card(e.rig+' | '+e.at.slice(0,16)+' | '+e.by+(e.to.length?' ← '+e.to.join('، '):'')+' | '+e.equipment+' | '+e.text+(e.value?' | '+e.value:'')+(e.status==='closed'?' | مغلق':''));
+for(const e of d.entries){const a=card(e.rig+' | '+e.at.slice(0,16)+' | '+e.by+(e.to.length?' ← '+e.to.join('، '):'')+' | '+e.equipment+' | '+e.text+(e.value?' | '+e.value:'')+(e.status==='closed'?' | مغلق':e.type==='campfault'?(e.progress?' | قيد التنفيذ':' | مفتوح'):''));
  for(const l of e.log)a.append(el('small',{textContent:l,style:'display:block'}));
+ if(e.start)button(a,'بدء التنفيذ',()=>({action:'crew-start',code:e.code,text:'بدء التنفيذ'}));
  if(e.close){const n=field(a,'ملاحظة');button(a,'إضافة ملاحظة',()=>({action:'crew-note',code:e.code,text:n.value}));button(a,'إغلاق',()=>({action:'crew-close',code:e.code,text:n.value}));
   if(e.refer){const s=select(a,d.send.map(x=>[x,x]));button(a,'إحالة',()=>({action:'crew-refer',code:e.code,target:s.value,text:n.value}))}}}
+})();
+// Camp: daily meals / occupancy and fault reports
+(async()=>{
+const url='/api/rig-records/wh?drl=1&crew=1&camp=1',KEY='campQueue';
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;d=await r.json()}catch{return}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/offline-sw.js',{scope:'/crew'}).catch(()=>{});
+const el=(t,p={})=>Object.assign(document.createElement(t),p),box=el('section'),out=el('p'),status=el('div');
+box.style.cssText='padding:0 12px';document.body.append(box);box.append(status,out);
+const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return []}},write=q=>localStorage.setItem(KEY,JSON.stringify(q));
+const mine=()=>read().filter(x=>x.body.rig===d.rig),drop=op=>write(read().filter(y=>y.body.op!==op));
+const post=(body,at)=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':at},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+const button=(p,text,fn)=>{const b=el('button',{type:'button',textContent:text,onclick:()=>fn(b)});b.style.cssText='padding:9px 12px;margin:4px';p.append(b);return b};
+const paint=()=>{const q=d.rig?mine():[];status.replaceChildren();if(!q.length)return;status.append(el('p',{textContent:'محفوظة على الجهاز ولم ترسل: '+q.length}));
+ for(const x of q.filter(x=>x.error)){status.append(el('div',{textContent:(x.body.date||x.body.place)+': '+x.error}));button(status,'تجاهل هذا الإدخال (لم يرسل)',()=>{if(confirm('إزالة الإدخال من الجهاز؟')){drop(x.body.op);paint()}})}};
+const reload=()=>setTimeout(()=>location.reload(),1500);
+let busy=false;
+const sync=async()=>{if(busy||!d.rig)return 0;busy=true;let sent=0;
+ for(const x of mine()){try{const r=await post(x.body,x.at),j=await r.json();
+   if(r.ok){drop(x.body.op);sent++;out.textContent=j.ok}
+   else if(r.status===409){write(read().map(y=>y.body.op===x.body.op?{...y,error:j.error}:y));out.textContent=j.error}
+   else break}catch{break}}
+ busy=false;paint();return sent};
+const queue=async body=>{try{write([...read(),{body:{...body,rig:d.rig,op:crypto.randomUUID()},at:new Date().toISOString()}])}catch{out.textContent='تعذر الحفظ على الجهاز';return false}
+ paint();out.textContent='حفظت على الجهاز، ترسل عند توفر الشبكة';out.scrollIntoView();if(await sync())reload();return true};
+const line=(a,t)=>a.append(el('div',{textContent:t}));
+const block=(p,t)=>{const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';if(t)line(a,t);p.append(a);return a};
+const tab=t=>{const h=el('details'),s=el('summary',{textContent:t});s.style.cssText='font-weight:bold;padding:10px 0';h.append(s);box.append(h);return h};
+const put=(p,hint,n)=>{p.append(el('small',{textContent:hint,style:'display:block'}),n);n.style.cssText='display:block;width:100%;padding:8px';return n};
+const field=(p,hint,type)=>put(p,hint,el('input',{type:type||'text'}));
+const select=(p,hint,pairs)=>{const s=el('select');s.append(new Option(hint,''),...pairs.map(([v,t])=>new Option(t,v)));return put(p,hint,s)};
+const NUM=[['breakfast','فطور'],['lunch','غداء'],['dinner','عشاء'],['night','وجبة ليل'],['residents','المقيمين']];
+if(d.rig){
+ let t=tab('سجل الوجبات والإشغال');const date=field(t,'التاريخ','date');date.value=d.today;date.max=d.today;
+ const nums=NUM.map(([k,n])=>{const i=field(t,n,'number');i.min=0;return [k,i]}),note=field(t,'ملاحظة');
+ button(t,'حفظ اليوم',async()=>{if(!date.value||nums.some(([,i])=>i.value==='')){alert('أكمل التاريخ وكل الأعداد (0 لو لا يوجد)');return}
+  if(await queue({action:'camp-day',date:date.value,...Object.fromEntries(nums.map(([k,i])=>[k,i.value])),note:note.value}))for(const [,i] of nums)i.value=''});
+ t=tab('بلاغ عطل مخيم');
+ const cat=select(t,'نوع العطل',[['ac','تكييف'],['power','كهرباء'],['water','مياه'],['plumbing','سباكة'],['kitchen','مطبخ']]),route=select(t,'التوجيه',[['MECH','MECH'],['ELEC','ELEC']]),sev=select(t,'الشدة',[['normal','عادي'],['urgent','عاجل']]),place=field(t,'المكان في المخيم'),text=field(t,'وصف العطل');
+ button(t,'إرسال البلاغ',async()=>{if(!cat.value||!route.value||!sev.value||!place.value.trim()||!text.value.trim()){alert('أكمل نوع العطل والتوجيه والشدة والمكان والوصف');return}
+  if(await queue({action:'camp-fault',cat:cat.value,route:route.value,severity:sev.value,place:place.value,text:text.value}))for(const i of [cat,route,sev,place,text])i.value=''});
+}
+const log=tab('سجلات المخيم اليومية ('+d.days.length+')');log.open=true;if(!d.days.length)block(log,'لا توجد سجلات');
+for(const x of d.days){const a=block(log,x.rig+' | '+x.date+(x.voided?' | معكوس: '+x.voided.why:''));
+ line(a,NUM.map(([k,n])=>n+' '+x[k]).join(' | ')+(x.note?' | '+x.note:''));
+ if(d.rig&&!x.voided){const why=field(a,'سبب العكس (للتصحيح)');button(a,'عكس السجل',async b=>{if(!why.value.trim()){alert('اكتب سبب العكس');return}if(!confirm('عكس سجل '+x.date+'؟'))return;b.disabled=true;
+  try{const r=await post({action:'camp-void',ref:x.code,why:why.value,rig:d.rig,op:crypto.randomUUID()},new Date().toISOString()),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok){await sync();reload()}else b.disabled=false}catch{out.textContent='العكس يحتاج إنترنت';b.disabled=false}})}}
+if(!d.rig){const f=tab('بلاغات أعطال المخيمات ('+d.faults.length+')');for(const x of d.faults)block(f,x.rig+' | '+x.at.slice(0,10)+' | '+x.to.join('، ')+' | '+x.equipment+' | '+x.text+' | '+(x.status==='closed'?'مغلق':x.progress?'قيد التنفيذ':'مفتوح'))}
+paint();addEventListener('online',async()=>{if(await sync())reload()});if(await sync())reload();
 })();
 // DDR, drilling summary, timesheet
 (async()=>{
