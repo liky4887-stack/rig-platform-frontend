@@ -1,5 +1,6 @@
 // Purchasing: PR (013) > approvals (001+002) > PO (015) > GRN (013) > QI (005/006/016).
 import {stock} from './rig-stock.mjs';
+import {stamps} from './rig-time.mjs';
 import {opFailed} from './rig-ops.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const TECH={'005':'MECH','006':'ELEC','016':'CAMP','014':'FLEET'};
@@ -22,7 +23,7 @@ export async function buy(request,env,reply,id,head){
   const [items,moves,docs]=await Promise.all([
    list('WH Item',['item_code','name_ar','name_en','discipline','has_serial','has_batch','bin']),
    list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','ref_doc','reverses','reason']),
-   list('WH Doc',['code','kind','status','data'],[['kind','in',['pr','price','cfg']]])]);
+   list('WH Doc',['code','kind','status','data'],[['kind','in',['pr','price','cfg','supplier']]])]);
   const item=c=>items.find(i=>i.item_code===c)||bad('صنف غير معروف');
   const label=c=>{const i=items.find(x=>x.item_code===c)||{};return c+' - '+(i.name_ar||i.name_en||'')};
   const kindOf=c=>item(c).discipline==='PPE'?'CAMP':item(c).discipline;
@@ -34,9 +35,13 @@ export async function buy(request,env,reply,id,head){
   const qi=moves.filter(m=>!m.from_location&&m.to_status==='Quality Inspection'&&!moves.some(x=>x.ref_doc==='QI:'+m.name||x.reverses===m.name)&&(wh||(INSPECT[id]||[]).includes(item(m.item).discipline)));
   const surplus=c=>{const k=kindOf(c);return ['LAHIB',...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0'))].map(s=>({site:s,qty:moves.reduce((n,m)=>m.item!==c?n:n+(m.to_location===s+'-'+k&&m.to_status==='Unrestricted'?m.qty:0)-(m.from_location===s+'-'+k&&m.from_status==='Unrestricted'?m.qty:0),0)})).filter(x=>x.qty>0);};
   const waiting=wh?(await Promise.all((await list('WH Transfer',['name'],[['state','in',['In Transit','Received','Disputed','Closed']]])).slice(-80).map(t=>call('GET','WH%20Transfer/'+enc(t.name))))).filter(t=>t.lines.length===1&&t.lines[0].remainder==='Purchase'):[];
+  // buy-b: supplier register and quotes. Contacts are for 015 / 001 / 002 only.
+  const CATS={mech:'قطع ميكانيكية',elec:'قطع كهربائية',safety:'سلامة',camp:'مخيم',general:'عام'};
+  const sups=docs.filter(d=>d.kind==='supplier').map(d=>({code:d.code,...json(d)})).sort((a,b)=>a.name.localeCompare(b.name));
+  const liveQ=p=>(p.quotes||[]).filter(q=>!q.voided);
   if(!post){
    const rows=(tech?[]:prs).map(p=>({...p,label:label(p.item),over:over(p.value)})).reverse();
-   return reply({role:id,rows,
+   return reply({role:id,rows,cats:CATS,suppliers:pur||boss?sups.map(({log,...s})=>s):[],
     items:wh?items.map(i=>({code:i.item_code,label:label(i.item_code),serial:!!i.has_serial,batch:!!i.has_batch})):[],
     waiting:waiting.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,label:label(t.lines[0].item),qty:t.lines[0].qty_requested-t.lines[0].qty_sent})),
     qi:wh||INSPECT[id]?qi.map(m=>({name:m.name,label:label(m.item),qty:m.qty,ref:m.ref_doc})):[],
@@ -63,6 +68,42 @@ export async function buy(request,env,reply,id,head){
    if(t)await call('PUT','WH%20Transfer/'+enc(t.name),{modified:t.modified,lines:[{...t.lines[0],remainder:'Closed',note:code}]});
    return done(code+(need?' ينتظر 002 و001':' أرسل إلى 015'));
   }
+  const at=()=>({by:id,...stamps(request)}),op=String(request.headers.get('X-Op-Id')||'');
+  if(b.action==='sup-save'&&pur){
+   const name=clean(b.name),data={name,cat:b.cat,phone:clean(b.phone,30),email:clean(b.email,80),status:b.status==='stopped'?'stopped':'active',note:clean(b.note,200)};
+   if(!name||!Object.hasOwn(CATS,b.cat))bad('اسم المورد والتصنيف إلزاميان');
+   if(data.email&&!/^\S+@\S+\.\S+$/.test(data.email))bad('البريد غير صحيح');
+   if(sups.some(s=>s.code!==b.code&&s.name.toLowerCase()===name.toLowerCase()))bad('المورد مسجل من قبل');
+   if(!b.code){if(!/^[\w-]{8,60}$/.test(op))bad('معرف العملية ناقص');await call('POST','WH%20Doc',{code:'SUP-'+op,kind:'supplier',data:JSON.stringify({...data,...at(),log:[]})});return done('أضيف المورد');}
+   const reason=clean(b.reason);if(!reason)bad('سبب التعديل إلزامي');
+   const d=await call('GET','WH%20Doc/'+enc(clean(b.code)));if(d.kind!=='supplier')bad('المورد غير موجود');
+   const {log,...was}=JSON.parse(d.data);
+   await call('PUT','WH%20Doc/'+enc(d.code),{data:JSON.stringify({...data,...at(),log:[...(log||[]),{was,reason}]}),modified:d.modified});return done('حفظ المورد');
+  }
+  const quoting=async()=>{const x=await load(b.code);if(!['approval','open'].includes(x.d.status))bad('العروض قبل أمر الشراء فقط');return x;};
+  if(b.action==='rfq-quote'&&pur){
+   const x=await quoting(),s=sups.find(s=>s.code===b.sid&&s.status==='active'),unit=Number(b.price),days=Number(b.days);
+   if(!s||!(unit>0)||!(Number.isInteger(days)&&days>=0&&days<=730)||clean(b.days)==='')bad('المورد (نشط) والسعر ومدة التوريد إلزامية');
+   if(liveQ(x.p).length>=3)bad('الحد 3 عروض');if(liveQ(x.p).some(q=>q.sid===s.code))bad('لهذا المورد عرض مسجل');
+   x.p.quotes=[...(x.p.quotes||[]),{n:(x.p.quotes||[]).length+1,sid:s.code,supplier:s.name,price:unit,days,note:clean(b.note,200),...at()}];
+   await save(x,x.d.status,'عرض '+s.name+' @ '+unit);return done('سجل العرض');
+  }
+  if((b.action==='rfq-void'||b.action==='rfq-award')&&pur){
+   const x=await quoting(),q=liveQ(x.p).find(q=>q.n===Number(b.n));if(!q)bad('العرض غير موجود');if(!note)bad('السبب إلزامي');
+   if(b.action==='rfq-void'){q.voided={reason:note,...at()};if(x.p.award?.n===q.n)delete x.p.award;}else x.p.award={n:q.n,reason:note,...at()};
+   await save(x,x.d.status,(b.action==='rfq-void'?'إلغاء عرض ':'اختيار ')+q.supplier+': '+note);return done(b.action==='rfq-void'?'ألغي العرض':'سجل الاختيار');
+  }
+  if(b.action==='rfq-waive'&&pur){
+   const x=await quoting(),reason=clean(b.note,200);if(!reason)bad('سبب الاستثناء إلزامي');if(x.p.waiver?.ok)bad('الاستثناء معتمد من قبل');
+   x.p.waiver={reason,emergency:!!b.emergency,approvals:[],ok:false,...at()};
+   await save(x,x.d.status,'طلب استثناء RFQ: '+reason);return done('ينتظر 001 و002');
+  }
+  if(b.action==='rfq-waive-ok'&&boss){
+   const x=await quoting(),w=x.p.waiver;if(!w||w.ok)bad('لا يوجد استثناء معلق');
+   if(!b.pass){x.p.waiverLog=[...(x.p.waiverLog||[]),{...w,rejected:at()}];delete x.p.waiver;await save(x,x.d.status,'رفض استثناء RFQ');return done('رفض الاستثناء');}
+   if(w.approvals.some(a=>a.by===id))bad('اعتمدت من قبل');w.approvals.push(at());w.ok=w.approvals.length>1;
+   await save(x,x.d.status,'اعتماد استثناء RFQ');return done(w.ok?'اعتمد الاستثناء':'يلزم الكود الآخر');
+  }
   if(b.action==='pr-approve'&&boss){
    const x=await load(b.code);if(x.d.status!=='approval')bad('لا ينتظر اعتماداً');
    if(x.p.approvals.includes(id))bad('اعتمدت من قبل');
@@ -81,11 +122,17 @@ export async function buy(request,env,reply,id,head){
   }
   if(b.action==='pr-po'&&pur){
    const x=await load(b.code);if(x.d.status!=='open')bad('الطلب غير جاهز');
-   const unit=Number(b.price),supplier=clean(b.supplier),date=clean(b.date,10);
+   const unit=Number(b.price),sup=sups.find(s=>s.code===b.sid&&s.status==='active'),supplier=sup?.name,date=clean(b.date,10);
    if(!supplier||!(unit>0)||!/^\d{4}-\d\d-\d\d$/.test(date))bad('المورد والسعر وتاريخ التسليم إلزامية');
    const value=unit*x.p.qty,signed=x.p.approvals.length>1,limit=x.p.approved??x.p.value??0;
+   // three quotes and a winner above the ceiling (or in a split week), unless 001 and 002 waived it
+   if((over(value)||week(x.p.item,value,x.d.code))&&!x.p.waiver?.ok){
+    const win=liveQ(x.p).find(q=>q.n===x.p.award?.n);
+    if(liveQ(x.p).length<3||!win)bad('فوق السقف: سجل 3 عروض واختر الفائز، أو اطلب استثناء من 001/002');
+    if(win.sid!==sup.code||unit>win.price+0.001)bad('أمر الشراء يطابق العرض الفائز: '+win.supplier+' @ '+win.price);
+   }
    const higher=signed&&value>limit+0.001,split=!signed&&week(x.p.item,value,x.d.code),need=higher||(!signed&&(over(value)||!!split));
-   x.p.po={supplier,price:unit,date};x.p.value=value;
+   x.p.po={supplier,sid:sup.code,price:unit,date,...at()};x.p.value=value;
    if(higher){x.p.approvals=[];x.p.note+=' | ⚠ PO '+value+' أعلى من المعتمد '+limit;}else if(split){x.p.split=split;x.p.note+=' | ⚠ تجزئة محتملة: مجموع 7 أيام '+split;}
    await save(x,need?'approval':'ordered','PO '+supplier+' @ '+unit);return done(need?(higher?'السعر أعلى من المعتمد':split?'تجزئة محتملة':'تجاوز السقف')+': ينتظر 002 و001':'صدر أمر الشراء');
   }

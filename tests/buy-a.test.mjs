@@ -20,7 +20,8 @@ const post=async(id,body,status=200,op)=>{await new Promise(r=>setTimeout(r,3));
 const pr=code=>({...JSON.parse(docs.get(code).data),status:docs.get(code).status});
 const last=()=>[...docs.keys()].filter(k=>k.startsWith('PR-')).at(-1);
 const price=(c,p)=>docs.set('P-'+c,{code:'P-'+c,kind:'price',status:'open',data:JSON.stringify({price:p})});
-const po=(code,unit,status)=>post('015',{action:'pr-po',code,supplier:'S',price:unit,date:'2027-02-01'},status);
+// buy-b: PO needs a registered supplier; above the ceiling these tests use an approved RFQ waiver
+const po=(code,unit,status)=>{docs.set('SUP-T',{code:'SUP-T',kind:'supplier',data:JSON.stringify({name:'S',cat:'mech',status:'active'})});const d=docs.get(code);d.data=JSON.stringify({...JSON.parse(d.data),waiver:{ok:true,approvals:[]}});return post('015',{action:'pr-po',code,sid:'SUP-T',price:unit,date:'2027-02-01'},status);};
 const approve=async code=>{await post('001',{action:'pr-approve',code});await post('002',{action:'pr-approve',code});};
 
 test('PO above the approved total needs new approvals',async()=>{
