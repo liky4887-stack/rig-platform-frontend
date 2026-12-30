@@ -1,3 +1,4 @@
+import {stamps} from './rig-time.mjs';
 // Rig crew screen. Own rig only, no prices or balances, records are add-only.
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
@@ -9,6 +10,8 @@ const SEND={MECH:['ELEC'],ELEC:['MECH'],CAMP:[],TP:['MECH','ELEC'],NTP:['MECH','
 export async function crew(request,env,reply,id,head){
  try{
   const office={'005':'MECH','006':'ELEC'}[id],who=id[0]==='b'?NAME[id[3]]:null,rig=who?'R'+id.slice(1,3):null;
+  if(new URL(request.url).searchParams.has('drl'))return drl(request,env,reply,id,head);
+  if((id==='001'||id==='002')&&new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
   if(!who&&!office)return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
   const post=request.method==='POST',key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
@@ -79,4 +82,84 @@ export async function crew(request,env,reply,id,head){
   }
   bad('الإجراء غير متاح');
  }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+}
+
+// DDR, drilling summary and timesheet. Add-only: corrections are a void plus a new record.
+async function drl(request,env,reply,id,head){
+ const post=request.method==='POST';
+ try{
+  const who=id[0]==='b'?{d:'DRL',t:'TP',n:'NTP'}[id[3]]:null,rig=who?'R'+id.slice(1,3):null,lead=who==='TP'||who==='NTP',boss=id==='001'||id==='002';
+  if(!who&&!boss)return reply({error:'not_allowed'},403);
+  const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
+  const call=async(method,path,body)=>{
+   const r=await fetch((env.RIG_ERP_URL||'https://erpnext-mig-qqc.jh.frappe.cloud')+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+   if(!r.ok){const e=Error('erp '+r.status);e.status=r.status;throw e;}
+   return (await r.json()).data;
+  };
+  const add=async(code,kind,site,data)=>{try{await call('POST','WH%20Doc',{code,kind,site,data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
+  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['drl-ddr','drl-ts','drl-act','pob']],...(rig?[['site','=',rig]]:[])]))))
+   .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
+  const acts=ref=>docs.filter(d=>d.kind==='drl-act'&&d.ref===ref).sort((a,b)=>a.seq-b.seq);
+  const state=d=>({approve:'approved',return:'returned',void:'void'})[acts(d.code).at(-1)?.act]||'draft';
+  const shape=d=>({...d,state:state(d),acts:acts(d.code)});
+  // the newest revision of a rig, date and shift replaces older ones that were never approved
+  const slot=d=>d.rig+'|'+d.date+'|'+d.shift;
+  const all=docs.filter(d=>d.kind==='drl-ddr').sort((a,b)=>b.synced_at.localeCompare(a.synced_at)).map(shape);
+  const ddrs=all.filter((d,i)=>d.state!=='draft'||all.findIndex(o=>slot(o)===slot(d))===i).sort((a,b)=>(b.date+b.shift).localeCompare(a.date+a.shift));
+  const ts=docs.filter(d=>d.kind==='drl-ts').map(shape).sort((a,b)=>b.date.localeCompare(a.date));
+  const live=ts.filter(t=>t.state!=='void');
+  const pobOf=(r,date)=>{const p=docs.find(d=>d.code==='POB-'+r+'-'+date);return p?p.count:null;};
+  if(!post){
+   const sum={};
+   for(const d of ddrs.filter(d=>d.state==='approved')){
+    const k=d.rig+'|'+d.well+'|'+d.unit,s=sum[k]||(sum[k]={rig:d.rig,well:d.well,unit:d.unit,progress:0,npt:0,rigdown:0,depth:0,last:'',dates:[]});
+    s.progress+=d.to-d.from;s.npt+=d.hours.npt;s.rigdown+=d.hours.rigdown;
+    const when=d.date+(d.shift==='night'?'2':'1');if(when>s.last){s.last=when;s.depth=d.to;}
+    if(!s.dates.includes(d.date))s.dates.push(d.date);
+   }
+   const summary=Object.values(sum).map(({dates,last,...s})=>({...s,progress:Math.round(s.progress*100)/100,days:dates.length,date:last.slice(0,10)}));
+   const rows=(boss?ts.filter(t=>t.state==='approved'):ts).slice(0,boss?2000:300).map(t=>({...t,pob:pobOf(t.rig,t.date)}));
+   return reply({role:id,who:who||'MGMT',rig,lead,ddrs:(boss?ddrs.filter(d=>d.state==='approved'):ddrs).slice(0,60),summary,timesheet:rows},200,head);
+  }
+  if(boss)return reply({error:'read_only_code'},403);
+  const b=await request.json(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig+'-'+who;
+  if(!/^[A-Za-z0-9-]{8,40}$/.test(op))bad('معرف العملية ناقص');
+  if(b.rig!==rig)bad('هذا السجل لحفارة أخرى');
+  const stamp={by,op,...stamps(request)},num=v=>v===''||v===undefined?NaN:Number(v),day=clean(b.date,10);
+  const goodDay=()=>{if(!/^\d{4}-\d\d-\d\d$/.test(day)||day>new Date(Date.now()+72e5).toISOString().slice(0,10))bad('تاريخ غير صحيح');};
+  if(docs.some(d=>d.op===op))return done('مسجلة من قبل');
+  if(b.action==='drl-ddr'){
+   if(who!=='DRL')bad('المسودة يكتبها DRL');goodDay();
+   const well=clean(b.well,40).toUpperCase(),from=num(b.from),to=num(b.to),status=clean(b.status,200);
+   const hours=Object.fromEntries(['drilling','tripping','rigdown','npt'].map(k=>[k,num(b.hours?.[k])]));
+   if(!['day','night'].includes(b.shift)||!['m','ft'].includes(b.unit)||!well||!status)bad('الوردية والوحدة والبئر والحالة إلزامية');
+   if(!(from>=0&&to>=from&&to<=1e5))bad('العمق النهائي لا يقل عن البدائي');
+   if(Object.values(hours).some(h=>!(h>=0))||Object.values(hours).reduce((a,h)=>a+h,0)>12)bad('الساعات إلزامية ومجموعها لا يتجاوز 12 للوردية');
+   const data={date:day,shift:b.shift,unit:b.unit,well,from,to,status,hours,mw:clean(b.mw,20),vis:clean(b.vis,20),notes:clean(b.notes,500),...stamp};
+   if(all.some(d=>slot(d)===slot({...data,rig})&&d.state==='approved'))bad('تقرير هذه الوردية معتمد. اطلب من TP/NTP إلغاءه أولاً');
+   await add('DDR-'+rig+'-'+op,'drl-ddr',rig,data);return done('حفظت المسودة، تنتظر TP/NTP');
+  }
+  if(b.action==='drl-ts'){
+   goodDay();const name=clean(b.name,50).replace(/\s+/g,' '),job=clean(b.job,40),base=num(b.base),extra=num(b.extra||0);
+   if(!name||!['day','night'].includes(b.shift))bad('الاسم والوردية إلزامية');
+   if(!(base>0&&base<=12&&extra>=0&&base+extra<=24))bad('الأساسي من 1 إلى 12، والمجموع لا يتجاوز 24');
+   const same=ts.filter(t=>t.date===day&&t.name===name);
+   if(same.some(t=>t.state!=='void'))bad('مسجل لهذا اليوم من قبل');
+   const pob=pobOf(rig,day);if(pob!==null&&live.filter(t=>t.date===day).length>=pob)bad('عدد المسجلين وصل POB اليوم ('+pob+')');
+   if(!await add('TS-'+rig+'-'+day+'-'+name+'-'+same.length,'drl-ts',rig,{date:day,shift:b.shift,name,job,base,extra,...stamp}))bad('مسجل لهذا اليوم من قبل');
+   return done(pob===null?'سجلت الساعات (لا يوجد POB لهذا اليوم بعد)':'سجلت الساعات');
+  }
+  if(b.action==='drl-act'){
+   if(!lead)bad('الاعتماد لـ TP / NTP');
+   const d=[...ddrs,...ts].find(d=>d.code===b.ref),act=b.act,note=clean(b.note,300);
+   if(!d)bad('السجل غير متاح لك');
+   const now_=state(d),may={approve:now_==='draft',return:now_==='draft'&&d.kind==='drl-ddr',void:now_==='approved'||(d.kind==='drl-ts'&&now_==='draft')};
+   if(!may[act])bad('الإجراء غير متاح لهذه الحالة');
+   if(act!=='approve'&&!note)bad('السبب إلزامي');
+   const seq=d.acts.length+1;
+   if(!await add('DRA-'+d.code+'-'+seq,'drl-act',rig,{ref:d.code,seq,act,note,...stamp}))bad('تغير السجل للتو، حدث الصفحة');
+   return done({approve:'اعتمد',return:'أعيد إلى DRL',void:'سجل الإلغاء'}[act]);
+  }
+  bad('الإجراء غير متاح');
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_retry':'erp_unavailable'},503);}
 }
