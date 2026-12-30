@@ -156,11 +156,80 @@ async function roleNotes(request,env,reply,id,head){
   return reply({ok:'سجل تأكيد الاطلاع'},200,head);
  }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
 }
+// Camp supplies: one effective reading per rig, category and date (the newest wins), so a correction is a new record.
+const SUPPLY={water:['ماء','لتر'],fuel:['وقود المخيم','لتر'],food:['مواد غذائية','كغ'],clean:['منظفات','وحدة'],gas:['غاز طبخ','أسطوانة']};
+const LOSS={expired:'منتهي الصلاحية',cooling:'تلف تبريد',lost:'فقد',contam:'تلوث'};
+export function coverage(readings,pobOf){
+ const last=new Map();
+ for(const r of [...readings].sort((a,b)=>a.recorded_at.localeCompare(b.recorded_at)))last.set(r.rig+'|'+r.cat+'|'+r.date,r);
+ const groups={};
+ for(const r of last.values())(groups[r.rig+'|'+r.cat]??=[]).push(r);
+ const mean=a=>a.reduce((n,v)=>n+v,0)/a.length,round=v=>Math.round(v*100)/100;
+ const percap=r=>{const p=pobOf(r.rig,r.date);return p>0?r.qty/p:null;};
+ return Object.values(groups).map(g=>{
+  g.sort((a,b)=>a.date.localeCompare(b.date));
+  const x=g.at(-1),each=percap(x),before=g.slice(0,-1).slice(-30).map(percap).filter(v=>v!==null);
+  const avg=before.length>=3?mean(before):null,daily=mean(g.slice(-30).map(r=>r.qty)),days=daily>0?x.balance/daily:null;
+  return {rig:x.rig,cat:x.cat,date:x.date,qty:x.qty,balance:x.balance,pob:pobOf(x.rig,x.date),percap:each===null?null:round(each),avg:avg===null?null:round(avg),readings:g.length,
+   days:days===null?null:Math.floor(days*10)/10,spike:each!==null&&avg>0&&each>1.3*avg,low:days!==null&&days<7};
+ }).sort((a,b)=>a.rig.localeCompare(b.rig)||a.cat.localeCompare(b.cat));
+}
+async function supply(request,env,reply,id,head){
+ const post=request.method==='POST';
+ try{
+  const rig=/^b\d\dc$/.test(id)?'R'+id.slice(1,3):null,viewer=['001','002','016'].includes(id);
+  if((!rig&&!viewer)||(post&&!rig))return reply({error:'not_allowed'},403);
+  const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
+  const call=async(method,path,body)=>{
+   const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+   if(!r.ok)throw Error('erp '+r.status);
+   return (await r.json()).data;
+  };
+  const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
+  if(post){
+   const op=String(request.headers.get('X-Op-Id')||'');if(!/^[\w-]{8,60}$/.test(op))bad('معرف العملية ناقص');
+   const b=await request.json(),date=clean(b.date,10),note=clean(b.note,200),qty=Number(b.qty),at=stamps(request);
+   const num=(v,n)=>v!==''&&v!==undefined&&n>=0&&n<=1e6;
+   if(!iso(date)||date>today||Date.parse(today)-Date.parse(date)>30*864e5)bad('التاريخ: اليوم أو خلال 30 يوماً مضت');
+   if(!Object.hasOwn(SUPPLY,b.cat))bad('اختر الصنف');
+   let code,kind,data;
+   if(b.action==='camp-supply'){
+    const balance=Number(b.balance);
+    if(!num(b.qty,qty)||!num(b.balance,balance))bad('الكمية المصروفة والرصيد المتبقي إلزاميان');
+    code='CSU-'+rig+'-'+op;kind='camp-supply';data={date,cat:b.cat,qty,balance,note};
+   }else if(b.action==='camp-loss'){
+    const name=clean(b.name,80);
+    if(!name||!(qty>0&&qty<=1e6)||!Object.hasOwn(LOSS,b.reason))bad('الصنف والكمية والسبب إلزامية');
+    code='CSL-'+rig+'-'+op;kind='camp-loss';data={date,cat:b.cat,name,qty,reason:b.reason,note};
+   }else bad('الإجراء غير متاح');
+   try{await call('POST','WH%20Doc',{code,kind,site:rig,data:JSON.stringify({...data,by:rig+'-CAMP',op,...at})});}
+   catch(e){if(e.message!=='erp 409')throw e;bad('مسجلة من قبل');}
+   return reply({ok:kind==='camp-loss'?'سجل التالف / الفقد':'سجلت القراءة'},200,head);
+  }
+  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['camp-supply','camp-loss','camp-hyg','camp-beds','pob']],...(rig?[['site','=',rig]]:[])]))))
+   .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
+  const of=k=>docs.filter(d=>d.kind===k),pobs=new Map(of('pob').map(p=>[p.code,p.count])),pobOf=(r,date)=>pobs.get('POB-'+r+'-'+date)??null;
+  const cover=coverage(of('camp-supply'),pobOf);
+  // camp-b records: the latest hygiene check and bed register of each rig
+  const latest=(rows,order)=>[...new Map([...rows].sort(order).map(x=>[x.rig,x])).values()].sort((a,b)=>a.rig.localeCompare(b.rig));
+  const hyg=latest(of('camp-hyg'),(a,b)=>a.date.localeCompare(b.date)||a.recorded_at.localeCompare(b.recorded_at));
+  const beds=latest(of('camp-beds'),(a,b)=>a.recorded_at.localeCompare(b.recorded_at));
+  const alerts=[
+   ...hyg.filter(x=>x.result==='fail').map(x=>x.rig+' | نظافة المطبخ مرفوضة ('+x.date+')'+(x.note?' | '+x.note:'')),
+   ...beds.flatMap(x=>{const p=pobOf(x.rig,today);return p!==null&&p>x.beds?[x.rig+' | عجز أسرّة '+(p-x.beds)+' (POB اليوم '+p+'، المتاح '+x.beds+')']:[];}),
+   ...cover.filter(c=>c.spike).map(c=>c.rig+' | استهلاك '+SUPPLY[c.cat][0]+' للفرد '+c.percap+' أعلى من 130% من المتوسط '+c.avg+' ('+c.date+')'),
+   ...cover.filter(c=>c.low).map(c=>c.rig+' | '+SUPPLY[c.cat][0]+' يكفي '+c.days+' يوم فقط (قراءة '+c.date+')')];
+  const losses=of('camp-loss').sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at)).slice(0,rig?60:200)
+   .map(x=>({rig:x.rig,date:x.date,cat:x.cat,name:x.name,qty:x.qty,reason:x.reason,note:x.note,by:x.by}));
+  return reply({role:id,rig,today,cats:SUPPLY,reasons:LOSS,alerts,cover,losses},200,head);
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+}
 export async function dash(request,env,reply,id,head){
  const mode=new URL(request.url).searchParams.get('dash');
  if(mode==='notes')return roleNotes(request,env,reply,id,head);
+ if(mode==='supply')return supply(request,env,reply,id,head);
  // lets the desk show the board link to the roles that only have notes there (006 already has its own link)
- if(mode==='probe'&&['003','005','013'].includes(id))return reply({role:id},200,head);
+ if(mode==='probe'&&(['003','005','013'].includes(id)||/^b\d\dc$/.test(id)))return reply({role:id},200,head);
  try{
   const post=request.method==='POST',fleet=id==='014',camp=id==='016',admin=id==='001'||id==='002';
   if((!fleet&&!camp&&!admin)||(post&&!fleet&&!camp&&!admin))return reply({error:'not_allowed'},403);

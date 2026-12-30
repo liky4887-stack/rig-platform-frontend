@@ -17,7 +17,7 @@ const moveCard=async()=>{try{if(!d.role&&!r.ok)return false;const res=await fetc
  for(const m of act)a.append(el('div',{textContent:(m.late?'⚠ ':'')+m.rig+' | '+m.from+' → '+m.to+' | الهدف '+m.target}));go('/crew','فتح خطط النقل',a);return true}catch{return false}};
 await moveCard();
 const hseShown=await hseCard();
-if(!r.ok){if(!await elecCard()&&!hseShown&&!(await fetch('/api/rig-records/wh?dash=notes',{credentials:'same-origin',cache:'no-store'})).ok)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
+if(!r.ok){if(!await elecCard()&&!hseShown&&!(await fetch('/api/rig-records/wh?dash=notes',{credentials:'same-origin',cache:'no-store'})).ok&&!(await fetch('/api/rig-records/wh?dash=supply',{credentials:'same-origin',cache:'no-store'})).ok)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
 if(!['014','016'].includes(d.role))await elecCard();
 if(d.vehicles){
  for(const x of d.vehAlerts){const a=card((x.late?'🚨 ':'⚠ ')+x.text);if(x.late){a.style.borderColor='#B91C1C';a.style.color='#B91C1C'}}
@@ -232,4 +232,37 @@ for(const n of d.notes){const a=el('article');a.style.cssText='border:1px solid 
   catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}}});
  b.style.cssText='padding:9px 12px;margin:4px';a.append(reply,b);box.append(a)}
 if(d.notes.length>d.unacked)box.append(done);
+})();
+// camp-c: camp alerts, supply coverage and spoilage. RXX-CAMP (own rig), 016 / 001 / 002 (read); others get 403.
+(async()=>{
+const url='/api/rig-records/wh?dash=supply',main=document.querySelector('main');
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;d=await r.json()}catch{return}
+const el=(t,p={})=>Object.assign(document.createElement(t),p),box=el('section'),out=el('p');
+box.style.cssText='padding:0 12px';document.body.insertBefore(box,main);
+const card=(p,text,bad)=>{const a=el('article',{textContent:text});a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0'+(bad?';border-color:#B91C1C;color:#B91C1C':'');p.append(a);return a};
+box.append(el('h3',{textContent:'المخيم'+(d.rig?' '+d.rig:'')+' | تنبيهات: '+d.alerts.length}),out);
+for(const x of d.alerts)card(box,'🚨 '+x,true);
+const fold=(title,open)=>{const h=el('details',{open}),s=el('summary',{textContent:title});s.style.cssText='font-weight:bold;padding:10px 0';h.append(s);box.append(h);return h};
+const put=(p,label,n)=>{const w=el('label',{textContent:label});w.style.display='block';n.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';w.append(n);p.append(w);return n};
+const field=(p,label,type)=>put(p,label,el('input',{type:type||'text',step:'any',min:0}));
+const select=(p,label,pairs)=>{const s=el('select');s.append(new Option('اختر',''),...pairs.map(([v,t])=>new Option(t,v)));return put(p,label,s)};
+const button=(p,text,fn)=>{const b=el('button',{type:'button',textContent:text,onclick:()=>fn(b)});b.style.cssText='padding:9px 12px;margin:4px';p.append(b);return b};
+const send=async(b,body)=>{if(!confirm('حفظ؟ لا يعدل بعدها'))return;b.disabled=true;
+ try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},body:JSON.stringify(body)}),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1200);else b.disabled=false}
+ catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}};
+const cats=Object.entries(d.cats).map(([k,[n,u]])=>[k,n+' ('+u+')']);
+const day=p=>{const i=field(p,'التاريخ','date');i.value=i.max=d.today;return i};
+if(d.rig){
+ const f=fold('قراءة الاستهلاك اليومي'),date=day(f),cat=select(f,'الصنف',cats),qty=field(f,'الكمية المصروفة في اليوم','number'),bal=field(f,'الرصيد المتبقي','number'),note=field(f,'ملاحظة');
+ f.append(el('small',{textContent:'للتصحيح: أدخل نفس التاريخ والصنف من جديد، وآخر قراءة هي المعتمدة.',style:'display:block'}));
+ button(f,'حفظ القراءة',b=>{if(!date.value||!cat.value||qty.value===''||bal.value===''){out.textContent='أكمل التاريخ والصنف والكمية والرصيد';out.scrollIntoView();return}send(b,{action:'camp-supply',date:date.value,cat:cat.value,qty:qty.value,balance:bal.value,note:note.value})});
+ const g=fold('تسجيل تالف / فقد'),when=day(g),kind=select(g,'الصنف',cats),name=field(g,'اسم المادة'),n=field(g,'الكمية','number'),why=select(g,'السبب',Object.entries(d.reasons)),more=field(g,'ملاحظات');
+ g.append(el('small',{textContent:'سجل للمتابعة فقط: لا يخصم من المخزون ولا يحل محل تسليم الرابش.',style:'display:block'}));
+ button(g,'حفظ التالف / الفقد',b=>{if(!when.value||!kind.value||!name.value.trim()||!(n.value>0)||!why.value){out.textContent='أكمل الصنف والمادة والكمية والسبب';out.scrollIntoView();return}send(b,{action:'camp-loss',date:when.value,cat:kind.value,name:name.value,qty:n.value,reason:why.value,note:more.value})});
+}
+const cv=fold('الاستهلاك وأيام التغطية ('+d.cover.length+')',true);if(!d.cover.length)card(cv,'لا توجد قراءات');
+for(const c of d.cover){const [name,unit]=d.cats[c.cat];
+ card(cv,c.rig+' | '+name+' | '+c.date+' | مصروف '+c.qty+' '+unit+' | للفرد '+(c.percap??'- (لا يوجد POB)')+(c.avg===null?' | المتوسط يحتاج 3 قراءات سابقة':' | المتوسط '+c.avg)+' | الرصيد '+c.balance+' | يكفي '+(c.days??'-')+' يوم',c.spike||c.low)}
+const ls=fold('سجل التالف والفقد ('+d.losses.length+')');if(!d.losses.length)card(ls,'لا توجد سجلات');
+for(const x of d.losses)card(ls,x.rig+' | '+x.date+' | '+d.cats[x.cat][0]+' | '+x.name+' × '+x.qty+' '+d.cats[x.cat][1]+' | '+d.reasons[x.reason]+(x.note?' | '+x.note:'')+' | '+x.by);
 })();
