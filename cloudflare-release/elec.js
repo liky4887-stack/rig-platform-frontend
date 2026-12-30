@@ -57,6 +57,16 @@ const printCard=x=>{const v=d.lists[x.list];preview('بطاقة فحص (Megger /
 const queue=async body=>{try{write([...read(),{body:{op:crypto.randomUUID(),...body}}])}catch{out.textContent='تعذر الحفظ على الجهاز. اتصل بالراديو/الهاتف';return}paint();window.scrollTo(0,0);if(await sync())setTimeout(()=>location.reload(),2500);else if(body.action==='elec-event')out.textContent='لم يُرسل، اتصل بالراديو/الهاتف'};
 const shrink=async f=>{const m=await createImageBitmap(f);for(const max of [1024,800,640,480]){const k=Math.min(1,max/Math.max(m.width,m.height)),v=el('canvas',{width:m.width*k,height:m.height*k});v.getContext('2d').drawImage(m,0,0,v.width,v.height);const u=v.toDataURL('image/jpeg',.55);if(u.length<=200000)return u}throw 0};
 const photoButton=(box,label,q)=>box.append(el('button',{textContent:label,onclick:async e=>{try{const r=await fetch('/api/rig-records/wh?'+q,{credentials:'same-origin'}),j=await r.json();if(!j.img)throw 0;e.target.after(el('br'),el('img',{src:j.img,width:300}));e.target.disabled=true}catch{out.textContent='تعذر تحميل الصورة'}}}));
+if(d.role==='ELEC'||d.boss||d.id==='005'){const t=tab('الأرشيف والطباعة حسب التاريخ');line(t,'من تاريخ');const from=field(t,'من','date');line(t,'إلى تاريخ');const to=field(t,'إلى','date'),res=el('div');
+ t.append(el('br'),el('button',{textContent:'عرض المعاينة',onclick:async()=>{res.textContent='جار التحميل';
+  try{const r=await fetch(url+'&from='+from.value+'&to='+to.value,{credentials:'same-origin',cache:'no-store'}),j=await r.json();if(!r.ok){res.textContent=j.error;return}res.textContent='';
+   const blocks=[['الملخص',el('p',{textContent:'من '+from.value+' إلى '+to.value+' | أوامر '+j.orders.length+' | فحوصات '+j.records.length+' | بلاغات '+j.events.length})]];
+   if(j.events.length)blocks.push(['بلاغات Blackout / Rig-Down',table(j.events.map(e=>[when(e.at),e.rig,e.type,e.eq,e.text,e.closed?'مغلق | '+(e.rca||'-'):'مفتوح']),['الوقت','الموقع','النوع','المعدة','الوصف','الحالة / RCA'])]);
+   for(const x of j.orders)blocks.push(...orderBlocks(x));
+   for(const x of j.records){const v=d.lists[x.list];blocks.push([x.rig+' | '+(v?v.name:x.list)+' | '+when(x.recorded_at)+' | '+x.by+' | '+(x.voided?'معكوس':x.approved?'معتمد':x.rejected?'مرفوض':'بانتظار 006'),table(Object.entries(x.values).map(([k,n])=>[v?.items.find(i=>i.k===k)?.label||k,n==='ok'?'سليم':n==='bad'?'غير سليم':n]),['البند','القراءة'])])}
+   preview('أرشيف الكهرباء | '+(d.rig||'كل المواقع'),blocks,['فني الكهرباء','مشرف الكهرباء 006']);
+  }catch{res.textContent='تعذر التحميل. يحتاج إنترنت'}}}),res);
+}
 if(d.role==='ELEC'&&d.draft){const t=tab('تسليم الوردية'),AR={open:'مفتوح',loto:'LOTO نشط',waiting:'بانتظار قطعة',overdue:'متأخر',loads:'أحمال المولدات',alarms:'إنذارات'};
  const show=(box,x)=>{for(const [k,name] of Object.entries(AR))line(box,name+': '+((x[k]||[]).join(' ؛ ')||'-'))};
  show(t,d.draft);const who=field(t,'اسم المسلم'),n=field(t,'ملاحظة');t.append(el('br'));act(t,'تسليم',()=>({action:'elec-ho',name:who.value,note:n.value}))}

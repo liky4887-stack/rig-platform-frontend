@@ -119,6 +119,13 @@ export async function elec(request,env,reply,id,head){
    return {sites,alerts,priority,repeats,approvals:approvals.slice(0,80),mins:cfg.mins||{},siteMins:cfg.siteMins||{}};
   };
   if(!post){
+   // elec-g: dated archive for ELEC (own site), 006 and 005. No stock or price data.
+   if(params.has('from')||params.has('to')){
+    const from=params.get('from')||'',to=params.get('to')||'',iso=v=>/^\d{4}-\d\d-\d\d$/.test(v),within=t=>{const d=new Date(Date.parse(t)+72e5).toISOString().slice(0,10);return d>=from&&d<=to;};
+    if(!iso(from)||!iso(to)||from>to)bad('اختر من تاريخ وإلى تاريخ بشكل صحيح');
+    const hit=o=>within(o.at)||o.events.some(v=>within(v.at)),wos=orders.filter(hit);
+    return reply({orders:wos,records:recs.filter(r=>within(r.recorded_at)).map(shape),events:events.filter(e=>within(e.at)||wos.some(o=>o.event===e.code))},200,head);
+   }
    const items=(await call('GET','WH%20Item?limit_page_length=0&fields='+enc('["item_code","name_ar","discipline"]'))).filter(i=>i.discipline==='ELEC').map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||'')]);
    // referrals from the mechanic of the same rig
    const refs=worker?(await list(['mech-wo'],rig)).filter(m=>m.elec).map(m=>({eq:m.eq,text:m.text,note:m.elec.note,photo:m.elec.photo||''})):[];
