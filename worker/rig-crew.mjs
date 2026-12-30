@@ -88,8 +88,8 @@ export async function crew(request,env,reply,id,head){
 async function drl(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
-  const who=id[0]==='b'?{d:'DRL',t:'TP',n:'NTP'}[id[3]]:null,rig=who?'R'+id.slice(1,3):null,lead=who==='TP'||who==='NTP',boss=id==='001'||id==='002';
-  if(!who&&!boss)return reply({error:'not_allowed'},403);
+  const who=id[0]==='b'?{d:'DRL',t:'TP',n:'NTP'}[id[3]]:null,rig=who?'R'+id.slice(1,3):null,lead=who==='TP'||who==='NTP',boss=id==='001'||id==='002',fleet=id==='014';
+  if(!who&&!boss&&!fleet)return reply({error:'not_allowed'},403);
   const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
    const r=await fetch((env.RIG_ERP_URL||'https://erpnext-mig-qqc.jh.frappe.cloud')+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
@@ -97,7 +97,7 @@ async function drl(request,env,reply,id,head){
    return (await r.json()).data;
   };
   const add=async(code,kind,site,data)=>{try{await call('POST','WH%20Doc',{code,kind,site,data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
-  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['drl-ddr','drl-ts','drl-act','pob']],...(rig?[['site','=',rig]]:[])]))))
+  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['drl-ddr','drl-ts','drl-act','drl-rel','drl-mill','drl-move','drl-stage','pob']],...(rig?[['site','=',rig]]:[])]))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
   const acts=ref=>docs.filter(d=>d.kind==='drl-act'&&d.ref===ref).sort((a,b)=>a.seq-b.seq);
   const state=d=>({approve:'approved',return:'returned',void:'void'})[acts(d.code).at(-1)?.act]||'draft';
@@ -109,6 +109,16 @@ async function drl(request,env,reply,id,head){
   const ts=docs.filter(d=>d.kind==='drl-ts').map(shape).sort((a,b)=>b.date.localeCompare(a.date));
   const live=ts.filter(t=>t.state!=='void');
   const pobOf=(r,date)=>{const p=docs.find(d=>d.code==='POB-'+r+'-'+date);return p?p.count:null;};
+  const of=k=>docs.filter(d=>d.kind===k).sort((a,b)=>b.synced_at.localeCompare(a.synced_at));
+  const rels=of('drl-rel').map(shape),mills=of('drl-mill').map(shape);
+  const STAGES=['rigdown','move','rigup'];
+  const moves=of('drl-move').map(m=>{
+   const events=docs.filter(d=>d.kind==='drl-stage'&&d.ref===m.code).sort((a,b)=>a.seq-b.seq),stages={};
+   for(const s of STAGES){const e=events.filter(e=>e.stage===s).at(-1);stages[s]={status:e?e.status:'pending',at:e?e.recorded_at:null,by:e?e.by:''};}
+   const cancelled=events.find(e=>e.stage==='cancel'),state=cancelled?'cancelled':STAGES.every(s=>stages[s].status==='done')?'completed':'active';
+   return {...m,events,stages,state,late:state==='active'&&m.target<new Date(Date.now()+72e5).toISOString().slice(0,10)};
+  });
+  if(fleet)return post?reply({error:'read_only_code'},403):reply({role:id,who:'014',rig:null,lead:false,ddrs:[],summary:[],timesheet:[],releases:[],mills:[],moves},200,head);
   if(!post){
    const sum={};
    for(const d of ddrs.filter(d=>d.state==='approved')){
@@ -119,7 +129,7 @@ async function drl(request,env,reply,id,head){
    }
    const summary=Object.values(sum).map(({dates,last,...s})=>({...s,progress:Math.round(s.progress*100)/100,days:dates.length,date:last.slice(0,10)}));
    const rows=(boss?ts.filter(t=>t.state==='approved'):ts).slice(0,boss?2000:300).map(t=>({...t,pob:pobOf(t.rig,t.date)}));
-   return reply({role:id,who:who||'MGMT',rig,lead,ddrs:(boss?ddrs.filter(d=>d.state==='approved'):ddrs).slice(0,60),summary,timesheet:rows},200,head);
+   return reply({role:id,who:who||'MGMT',rig,lead,ddrs:(boss?ddrs.filter(d=>d.state==='approved'):ddrs).slice(0,60),summary,timesheet:rows,releases:rels.slice(0,60),mills:mills.slice(0,100),moves:moves.slice(0,60)},200,head);
   }
   if(boss)return reply({error:'read_only_code'},403);
   const b=await request.json(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig+'-'+who;
@@ -149,12 +159,51 @@ async function drl(request,env,reply,id,head){
    if(!await add('TS-'+rig+'-'+day+'-'+name+'-'+same.length,'drl-ts',rig,{date:day,shift:b.shift,name,job,base,extra,...stamp}))bad('مسجل لهذا اليوم من قبل');
    return done(pob===null?'سجلت الساعات (لا يوجد POB لهذا اليوم بعد)':'سجلت الساعات');
   }
+  if(b.action==='drl-rel'){
+   if(!lead)bad('الإقرار يرفعه TP / NTP');
+   const well=clean(b.well,40).toUpperCase(),at=Date.parse(b.released),summary=clean(b.summary,400);
+   if(!well||!['completed','pa','suspended','next'].includes(b.final)||!summary)bad('البئر والحالة النهائية والملخص إلزامية');
+   if(!(at<=Date.now()+3e5))bad('وقت التحرير غير صحيح');
+   if(rels.some(r=>r.well===well&&r.state==='approved'))bad('لهذا البئر إقرار معتمد. ألغه أولاً');
+   await add('REL-'+rig+'-'+op,'drl-rel',rig,{well,released:new Date(at).toISOString(),final:b.final,summary,notes:clean(b.notes,500),date:day,...stamp});return done('رفع الإقرار، ينتظر الاعتماد');
+  }
+  if(b.action==='drl-mill'){
+   if(who!=='DRL')bad('المسودة يكتبها DRL');
+   const well=clean(b.well,40).toUpperCase(),heat=clean(b.heat,40),size=clean(b.size,30),grade=clean(b.grade,30),qty=num(b.qty),length=num(b.length);
+   if(!well||!heat||!['casing','tubing','drillpipe','other'].includes(b.pipe)||!size||!grade)bad('البئر و Heat No والنوع والمقاس والدرجة إلزامية');
+   if(!(qty>0&&Number.isInteger(qty)&&qty<=1e5)||!(length>0&&length<=1e6))bad('العدد والطول الإجمالي غير صحيح');
+   await add('MIL-'+rig+'-'+op,'drl-mill',rig,{well,heat,pipe:b.pipe,size,grade,weight:clean(b.weight,30),qty,length,unit:b.unit==='ft'?'ft':'m',inspection:clean(b.inspection,500),date:day,...stamp});return done('حفظت المسودة، تنتظر TP/NTP');
+  }
+  const isDate=v=>/^\d{4}-\d\d-\d\d$/.test(v);
+  if(b.action==='drl-move'){
+   if(!lead)bad('خطة النقل لـ TP / NTP');
+   const from=clean(b.from,80),to=clean(b.to,80),start=clean(b.start,10),target=clean(b.target,10);
+   if(!from||!to||!isDate(start)||!isDate(target)||target<start)bad('من وإلى والتاريخان إلزامية، والهدف بعد البدء');
+   if(moves.some(m=>m.state==='active'))bad('توجد خطة نقل نشطة لهذه الحفارة');
+   await add('MOV-'+rig+'-'+op,'drl-move',rig,{from,to,start,target,note:clean(b.note,300),date:day,...stamp});return done('سجلت خطة النقل');
+  }
+  if(b.action==='drl-stage'){
+   if(!lead)bad('تحديث المراحل لـ TP / NTP');
+   const m=moves.find(m=>m.code===b.ref),stage=b.stage,status=b.status,note=clean(b.note,300);
+   if(!m||m.state==='cancelled')bad('الخطة غير متاحة');
+   const i=STAGES.indexOf(stage),rank={pending:0,active:1,done:2};
+   if(stage==='cancel'){if(!note||m.state!=='active')bad('الإلغاء لخطة نشطة ومع سبب');}
+   else{
+    if(i<0||!(status in rank)||m.stages[stage].status===status)bad('اختر مرحلة وحالة جديدة');
+    if(rank[status]>0&&i>0&&m.stages[STAGES[i-1]].status!=='done')bad('أكمل المرحلة السابقة أولاً');
+    if(rank[status]<rank[m.stages[stage].status]){if(!note)bad('التراجع يحتاج سبب');if(STAGES.slice(i+1).some(s=>m.stages[s].status!=='pending'))bad('أرجع المرحلة اللاحقة أولاً');}
+   }
+   const seq=m.events.length+1;
+   if(!await add('DRS-'+m.code+'-'+seq,'drl-stage',rig,{ref:m.code,seq,stage,status:stage==='cancel'?'cancelled':status,note,...stamp}))bad('تغيرت الخطة للتو، حدث الصفحة');
+   return done('تم التحديث');
+  }
   if(b.action==='drl-act'){
    if(!lead)bad('الاعتماد لـ TP / NTP');
-   const d=[...ddrs,...ts].find(d=>d.code===b.ref),act=b.act,note=clean(b.note,300);
+   const d=[...ddrs,...ts,...rels,...mills].find(d=>d.code===b.ref),act=b.act,note=clean(b.note,300);
    if(!d)bad('السجل غير متاح لك');
-   const now_=state(d),may={approve:now_==='draft',return:now_==='draft'&&d.kind==='drl-ddr',void:now_==='approved'||(d.kind==='drl-ts'&&now_==='draft')};
+   const now_=state(d),may={approve:now_==='draft',return:now_==='draft'&&d.kind!=='drl-ts',void:now_==='approved'||(d.kind==='drl-ts'&&now_==='draft')};
    if(!may[act])bad('الإجراء غير متاح لهذه الحالة');
+   if(act==='approve'&&d.kind==='drl-rel'&&rels.some(r=>r.well===d.well&&r.state==='approved'))bad('لهذا البئر إقرار معتمد');
    if(act!=='approve'&&!note)bad('السبب إلزامي');
    const seq=d.acts.length+1;
    if(!await add('DRA-'+d.code+'-'+seq,'drl-act',rig,{ref:d.code,seq,act,note,...stamp}))bad('تغير السجل للتو، حدث الصفحة');

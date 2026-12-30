@@ -61,7 +61,20 @@ const SHIFT=[['day','نهار'],['night','ليل']],ST={draft:'بانتظار ا
 const decide=(a,x)=>{for(const h of x.acts)line(a,h.by+' | '+ST[{approve:'approved',return:'returned',void:'void'}[h.act]]+(h.note?' | '+h.note:''));
  if(!d.lead||x.state==='void'||x.state==='returned')return;const n=field(a,'السبب (للإعادة أو الإلغاء)');
  const go=(label,act)=>button(a,label,b=>{if(confirm(label+'؟'))send({action:'drl-act',ref:x.code,act,note:n.value},b)});
- if(x.state==='draft'){go('اعتماد','approve');if(x.kind==='drl-ddr')go('إعادة للتصحيح','return')}if(x.state==='approved'||x.kind==='drl-ts')go('إلغاء','void')};
+ if(x.state==='draft'){go('اعتماد','approve');if(x.kind!=='drl-ts')go('إعادة للتصحيح','return')}if(x.state==='approved'||x.kind==='drl-ts')go('إلغاء','void')};
+const MS={active:'نشطة',completed:'مكتملة',cancelled:'ملغاة'},SN={rigdown:'Rig Down',move:'Move',rigup:'Rig Up'},SS={pending:'لم تبدأ',active:'جارية',done:'تمت'};
+const filtered=(t,options,rows,match,draw)=>{const f=select(t,'الحالة',[...options,['all','الكل']]),list=el('div');t.append(list);
+ const render=()=>{list.replaceChildren();const shown=rows.filter(x=>f.value==='all'||match(x,f.value));if(!shown.length)block(list,'لا توجد سجلات');for(const x of shown)draw(x,list)};f.onchange=render;render()};
+const moves=()=>{const t=tab('خطط نقل الحفارة ('+d.moves.filter(m=>m.state==='active').length+' نشطة)');t.open=d.who==='014';
+ if(d.lead){const f=block(t,'خطة نقل جديدة'),from=field(f,'من موقع / بئر'),to=field(f,'إلى موقع / بئر'),start=field(f,'تاريخ البدء','date'),target=field(f,'تاريخ الهدف','date'),note=field(f,'ملاحظة');
+  button(f,'حفظ الخطة',async()=>{if(!from.value.trim()||!to.value.trim()||!start.value||!target.value){alert('أكمل من وإلى والتاريخين');return}if(await queue({action:'drl-move',date:today,from:from.value,to:to.value,start:start.value,target:target.value,note:note.value}))from.value=to.value=note.value=''})}
+ filtered(t,Object.entries(MS),d.moves,(x,v)=>x.state===v,(x,list)=>{const a=block(list,x.rig+' | '+x.from+' → '+x.to+' | '+MS[x.state]+(x.late?' ⚠ تجاوزت الهدف':''));line(a,'البدء '+x.start+' | الهدف '+x.target+(x.note?' | '+x.note:''));
+  for(const [k,n] of Object.entries(SN)){const s=x.stages[k];line(a,n+': '+SS[s.status]+(s.at?' | '+s.at.slice(0,16)+' | '+s.by:''))}
+  for(const e of x.events)if(e.note)line(a,(SN[e.stage]||'إلغاء')+' | '+e.by+' | '+e.note);
+  if(!d.lead||x.state==='cancelled')return;const stage=select(a,'المرحلة',Object.entries(SN)),st=select(a,'الحالة الجديدة',Object.entries(SS)),note=field(a,'ملاحظة / سبب');
+  button(a,'تحديث المرحلة',b=>{if(confirm('تحديث؟'))send({action:'drl-stage',ref:x.code,stage:stage.value,status:st.value,note:note.value},b)});
+  if(x.state==='active')button(a,'إلغاء الخطة',b=>{if(confirm('إلغاء الخطة؟'))send({action:'drl-stage',ref:x.code,stage:'cancel',note:note.value},b)})})};
+if(d.who==='014'){moves();return}
 const dr=tab('تقرير الحفر اليومي DDR ('+d.ddrs.length+')');
 if(d.who==='DRL'){const f=block(dr,'مسودة جديدة'),date=field(f,'التاريخ','date'),shift=select(f,'الوردية',SHIFT),well=field(f,'البئر'),unit=select(f,'الوحدة',[['m','متر'],['ft','قدم']]),from=field(f,'العمق البدائي','number'),to=field(f,'العمق النهائي','number'),st=field(f,'حالة البئر / العملية'),h={};
  date.value=today;for(const [k,t] of [['drilling','Drilling'],['tripping','Tripping'],['rigdown','Rig-Down'],['npt','NPT']]){h[k]=field(f,'ساعات '+t,'number');h[k].value=0}
@@ -78,5 +91,15 @@ button(tm,'تصدير المعتمد CSV (لـ HR)',()=>{const safe=v=>{let s=St
  const rows=[['rig','date','shift','name','job','base','overtime','approved_by'],...d.timesheet.filter(x=>x.state==='approved').map(x=>[x.rig,x.date,x.shift,x.name,x.job,x.base,x.extra,x.acts.at(-1).by])];
  const a=el('a',{href:URL.createObjectURL(new Blob([String.fromCharCode(65279)+rows.map(r=>r.map(safe).join(',')).join(String.fromCharCode(10))],{type:'text/csv'})),download:'timesheet-'+(d.rig||'all')+'-'+today+'.csv'});a.click()});
 for(const x of d.timesheet){const a=block(tm,x.rig+' | '+x.date+' | '+x.name+(x.job?' ('+x.job+')':'')+' | '+x.base+' + '+x.extra+' س | '+ST[x.state]+' | POB '+(x.pob??'-'));decide(a,x)}
+const FINAL={completed:'Completed',pa:'P&A',suspended:'Suspended',next:'Next Move'},PIPE={casing:'Casing',tubing:'Tubing',drillpipe:'Drill Pipe',other:'تقرير ميداني / أخرى'},DOC=Object.entries(ST);
+const rl=tab('Release تحرير البئر ('+d.releases.length+')');
+if(d.lead){const f=block(rl,'إقرار جديد'),well=field(f,'رقم البئر'),at=field(f,'تاريخ ووقت التحرير','datetime-local'),final=select(f,'الحالة النهائية',Object.entries(FINAL)),sum=field(f,'الملخص'),notes=field(f,'ملاحظات');
+ button(f,'رفع الإقرار',async()=>{if(!well.value.trim()||!at.value||!sum.value.trim()){alert('أكمل البئر والوقت والملخص');return}if(await queue({action:'drl-rel',date:today,well:well.value,released:new Date(at.value).toISOString(),final:final.value,summary:sum.value,notes:notes.value}))well.value=sum.value=notes.value=''})}
+filtered(rl,DOC,d.releases,(x,v)=>x.state===v,(x,list)=>{const a=block(list,x.rig+' | '+x.well+' | '+FINAL[x.final]+' | '+ST[x.state]);line(a,new Date(x.released).toLocaleString('en-GB',{timeZone:'Africa/Tripoli'})+' | '+x.summary+(x.notes?' | '+x.notes:''));line(a,'رفعه '+x.by);decide(a,x)});
+const ml=tab('Mill Sheet ('+d.mills.length+')');
+if(d.who==='DRL'){const f=block(ml,'مسودة جديدة'),well=field(f,'رقم البئر'),heat=field(f,'Heat No / الدفعة'),pipe=select(f,'النوع',Object.entries(PIPE)),size=field(f,'المقاس'),grade=field(f,'الدرجة'),weight=field(f,'الوزن'),qty=field(f,'عدد المواسير','number'),len=field(f,'الطول الإجمالي','number'),unit=select(f,'الوحدة',[['m','متر'],['ft','قدم']]),insp=field(f,'ملاحظات الفحص');
+ button(f,'حفظ المسودة',async()=>{if(!well.value.trim()||!heat.value.trim()||!size.value.trim()||!grade.value.trim()||!qty.value||!len.value){alert('أكمل الحقول الأساسية');return}if(await queue({action:'drl-mill',date:today,well:well.value,heat:heat.value,pipe:pipe.value,size:size.value,grade:grade.value,weight:weight.value,qty:qty.value,length:len.value,unit:unit.value,inspection:insp.value}))heat.value=qty.value=len.value=insp.value=''})}
+filtered(ml,DOC,d.mills,(x,v)=>x.state===v,(x,list)=>{const a=block(list,x.rig+' | '+x.well+' | Heat '+x.heat+' | '+ST[x.state]);line(a,PIPE[x.pipe]+' '+x.size+' | '+x.grade+(x.weight?' | '+x.weight:'')+' | '+x.qty+' ماسورة | '+x.length+' '+x.unit);if(x.inspection)line(a,'الفحص: '+x.inspection);decide(a,x)});
+moves();
 addEventListener('online',async()=>{if(await sync())reload()});paint();if(await sync())reload();
 })();
