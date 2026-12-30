@@ -70,7 +70,11 @@ export async function dash(request,env,reply,id,head){
   const drivers=of('drv').map(({log,...v})=>v).sort((a,b)=>a.name.localeCompare(b.name));
   const economy=fuelUse(of('vlog').filter(x=>x.type==='fuel'&&!undone.has(x.code))),day=new Date(Date.now()+72e5).toISOString().slice(0,10);
   const thirsty=Object.entries(economy).filter(([,u])=>u.alert).map(([p,u])=>({late:true,text:p+' | استهلاك شاذ '+u.last+' L/100km (المتوسط '+u.avg+')'}));
-  const fleetView={drivers,economy,pre:PRE,mstat:MSTAT,fuel,trips:vtrips,rmoves,ltype:LTYPE,tstat:TSTAT,vehicles,vehAlerts:[...fleetAlerts(vehicles,day),...driverAlerts(drivers,day),...thirsty],vtype:VTYPE,vstat:VSTAT}; // Tripoli date
+  const month=day.slice(0,7),sum=(rows,key,n)=>Object.entries(rows.reduce((m,r)=>(m[r[key]]=(m[r[key]]||0)+n(r),m),{})).sort((a,b)=>b[1]-a[1]);
+  const kpi={month,total:vehicles.length,active:vehicles.filter(v=>v.status==='active').length,
+   drivers:sum(of('vtrip').filter(t=>t.state==='completed'&&t.arriveAt.startsWith(month)),'driver',()=>1),
+   litres:sum(of('vlog').filter(x=>x.type==='fuel'&&!undone.has(x.code)&&x.date.startsWith(month)),'plate',x=>x.litres)};
+  const fleetView={kpi,drivers,economy,pre:PRE,mstat:MSTAT,fuel,trips:vtrips,rmoves,ltype:LTYPE,tstat:TSTAT,vehicles,vehAlerts:[...fleetAlerts(vehicles,day),...driverAlerts(drivers,day),...thirsty],vtype:VTYPE,vstat:VSTAT}; // Tripoli date
 
   if(fleet){
    const orders=[];
@@ -85,7 +89,7 @@ export async function dash(request,env,reply,id,head){
    for(const s of of('crew').filter(s=>s.type==='oil'&&s.status==='open'))orders.push({ref:s.code,kind:'عينة زيت',from:s.site,to:'اللهيب',cargo:[s.equipment+' | '+s.text],open:trip(s.code)?.status!=='delivered'});
    if(!post){
     // no balances or prices: cargo and route only
-    const rows=orders.map(o=>{const t=trip(o.ref)||{};return {...o,status:t.status||'waiting',truck:t.truck||'',driver:t.driver||'',signer:t.signer||'',sign:t.sign||''};}).filter(o=>o.open||o.status!=='delivered').filter(o=>o.open||trip(o.ref));
+    const rows=orders.map(o=>{const t=trip(o.ref)||{};return {...o,status:t.status||'waiting',truck:t.truck||'',driver:t.driver||'',licNo:t.licNo||'',signer:t.signer||'',sign:t.sign||''};}).filter(o=>o.open||o.status!=='delivered').filter(o=>o.open||trip(o.ref));
     return reply({role:id,rows,...fleetView},200,head);
    }
    const b=await request.json();
@@ -131,6 +135,7 @@ export async function dash(request,env,reply,id,head){
    if(b.action==='fleet-trip-update'){
     const have=docs.find(d=>d.kind==='vtrip'&&d.code===b.code);if(!have)bad('الرحلة غير موجودة');
     const path='WH%20Doc/'+enc(have.code),doc=await call('GET',path),x=JSON.parse(doc.data),note=clean(b.note,200);
+    if(x.order)bad('هذه الرحلة تدار من أمر الشحن');
     const next={scheduled:['enroute','cancelled'],enroute:['completed','cancelled']}[x.state]||[];
     if(!next.includes(b.state))bad('لا يمكن تغيير الحالة بهذا الشكل');
     if(b.state==='cancelled'&&!note)bad('سبب الإلغاء إلزامي');
@@ -185,12 +190,30 @@ export async function dash(request,env,reply,id,head){
     return reply({ok:'حفظت المركبة'},200,head);
    }
    const o=orders.find(o=>o.ref===b.ref);if(b.action!=='fleet-update'||!o)bad('الأمر غير موجود');
-   const old=trip(o.ref),truck=clean(b.truck,30),driver=clean(b.driver),signer=clean(b.signer),sign=String(b.sign||''),order=['waiting','road','delivered'];
+   const plate=clean(b.plate,30).toUpperCase(),licNo=clean(b.licNo,30).toUpperCase(),drv=docs.find(d=>d.kind==='drv'&&d.code==='DRV-'+licNo);
+   if(!docs.some(d=>d.kind==='veh'&&d.code==='VEH-'+plate)||!drv)bad('اختر المركبة والسائق من السجل');
+   const old=trip(o.ref),truck=plate,driver=JSON.parse(drv.data).name,signer=clean(b.signer),sign=String(b.sign||''),order=['waiting','road','delivered'];
    if(old?.status==='delivered')bad('تم التسليم والتوقيع من قبل');
    if(!order.includes(b.status)||order.indexOf(b.status)<order.indexOf(old?.status||'waiting'))bad('لا ترجع الحالة للخلف');
-   if(!truck||!driver)bad('الشاحنة والسائق إلزاميان');
    if(b.status==='delivered'&&(!signer||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sign)||sign.length>100000))bad('اسم المستلم وتوقيعه إلزاميان');
-   const data=JSON.stringify({status:b.status,truck,driver,...(b.status==='delivered'?{signer,sign}:{}),log:[...(old?.log||[]),new Date().toISOString().slice(0,19)+'Z '+b.status+' '+truck+' '+driver]});
+   // one linked trip per order; leaving 'waiting' needs the same pre-trip check as any trip
+   const tcode='VT-ORD-'+o.ref,have=docs.find(d=>d.kind==='vtrip'&&d.code===tcode),tpath='WH%20Doc/'+enc(tcode),at=stamps(request),nowT=new Date(Date.now()+72e5).toISOString().slice(0,16);
+   const tdoc=have?await call('GET',tpath):null,x=tdoc?JSON.parse(tdoc.data):{plate,driver,from:o.from,to:o.to,move:'',departAt:nowT,arriveAt:'',km:0,state:'scheduled',note:o.kind,order:o.ref,by:id,...at,log:[]};
+   const km=Number(clean(b.km)||0);if(!(km>=0&&km<=1e5))bad('المسافة km غير صالحة');
+   const saveTrip=async()=>{const data=JSON.stringify(x);if(tdoc)await call('PUT',tpath,{status:x.state,data,modified:tdoc.modified});else await call('POST','WH%20Doc',{code:tcode,kind:'vtrip',site:'LAHIB',status:x.state,data});};
+   const gone=!tdoc&&old?.status==='road'; // left before trips were linked
+   if(b.status!=='waiting'&&!gone&&(!x.check||x.plate!==plate)){
+    const check={};for(const k in PRE){if(!['ok','bad'].includes(b.check?.[k]))bad('أكمل فحص ما قبل الرحلة');check[k]=b.check[k];}
+    const failed=CRIT.filter(k=>check[k]==='bad');
+    if(failed.length){x.log.push({state:'check-failed',by:id,...at,plate,check});await saveTrip();return reply({error:'ممنوع الانطلاق: فشل فحص '+failed.map(k=>PRE[k]).join('، ')},409);}
+    x.check=check;
+   }
+   const state={waiting:'scheduled',road:'enroute',delivered:'completed'}[b.status];
+   if(state!=='scheduled'&&x.state==='scheduled')x.departAt=nowT;
+   if(state==='completed'){x.arriveAt=nowT;x.km=km;}
+   Object.assign(x,{plate,driver,state});x.log.push({state,by:id,...at,plate,driver});
+   await saveTrip();
+   const data=JSON.stringify({status:b.status,truck,driver,licNo,...(b.status==='delivered'?{signer,sign}:{}),log:[...(old?.log||[]),new Date().toISOString().slice(0,19)+'Z '+b.status+' '+truck+' '+driver]});
    if(old)await call('PUT','WH%20Doc/'+enc(old.code),{status:b.status,data});else await call('POST','WH%20Doc',{code:'TRIP-'+o.ref,kind:'trip',site:o.to.slice(0,20),status:b.status,data});
    return reply({ok:'حفظت حالة النقل'},200,head);
   }

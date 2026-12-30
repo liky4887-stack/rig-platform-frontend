@@ -51,6 +51,9 @@ if(d.vehicles){
  const sect=title=>{const h=el('details');h.style.padding='10px 0';h.append(el('summary',{textContent:title}));main.append(h);return h};
  const plates=d.vehicles.map(v=>[v.plate,v.plate+' | '+d.vtype[v.type]]);
  const bar=el('div');main.append(bar);const fFrom=inp(bar,'من تاريخ','date'),fTo=inp(bar,'إلى تاريخ','date'),inRange=v=>(!fFrom.value||v>=fFrom.value)&&(!fTo.value||v<=fTo.value);
+ const k=d.kpi,list=a=>a.map(([n,v])=>n+' = '+v).join(' ، ')||'لا يوجد';
+ const kc=card('📊 مؤشرات '+k.month+' | جاهزية الأسطول '+(k.total?Math.round(k.active/k.total*100)+'% ('+k.active+'/'+k.total+')':'—'));
+ kc.append(el('div',{textContent:'رحلات مكتملة لكل سائق: '+list(k.drivers)}),el('div',{textContent:'وقود كل مركبة (L): '+list(k.litres)}));
  const fb=sect('سجل الوقود والصيانة ('+d.fuel.length+')');
  if(write){const p=sel(fb,'المركبة',plates),dt=inp(fb,'التاريخ','date',nowT().slice(0,10)),ty=sel(fb,'النوع',Object.entries(d.ltype)),km=inp(fb,'قراءة العداد (km)','number'),l=inp(fb,'كمية الوقود (L)','number'),n=inp(fb,'ملاحظات'),nk=inp(fb,'للوقائية: الموعد القادم km (اختياري)','number'),nd=inp(fb,'للوقائية: الموعد القادم تاريخ (اختياري)','date');
   btn(fb,'تسجيل القيد',b=>send(b,{action:'fleet-log',plate:p.value,date:dt.value,type:ty.value,km:km.value,litres:l.value,note:n.value,nextKm:nk.value,nextDate:nd.value}))}
@@ -61,7 +64,7 @@ if(d.vehicles){
  if(write){const p=sel(tb,'المركبة',plates),dr=inp(tb,'السائق'),f=inp(tb,'من'),t=inp(tb,'إلى'),mv=sel(tb,'خطة Rig Move (اختياري)',[['','بدون'],...d.rmoves.filter(m=>m.state==='active').map(m=>[m.code,m.text])]),dp=inp(tb,'موعد المغادرة','datetime-local'),n=inp(tb,'ملاحظات');
   btn(tb,'جدولة الرحلة',b=>send(b,{action:'fleet-trip',plate:p.value,driver:dr.value,from:f.value,to:t.value,move:mv.value,departAt:dp.value,note:n.value}))}
  const move=c=>c?(d.rmoves.find(m=>m.code===c)?.text||c):'';
- const ttext=t=>[t.plate,t.driver,t.from+' ← '+t.to,d.tstat[t.state],'مغادرة '+t.departAt.replace('T',' '),t.arriveAt?'وصول '+t.arriveAt.replace('T',' '):'',t.km?t.km+' km':'',move(t.move),t.note];
+ const ttext=t=>[t.plate,t.driver,t.from+' ← '+t.to,d.tstat[t.state],'مغادرة '+t.departAt.replace('T',' '),t.arriveAt?'وصول '+t.arriveAt.replace('T',' '):'',t.km?t.km+' km':'',move(t.move),t.note,t.order?'أمر شحن '+t.order:''];
  const tStat=sel(tb,'فلتر الحالة',[['','الكل'],...Object.entries(d.tstat)]),tList=el('div');tb.append(tList);
  const tripsShown=()=>d.trips.filter(t=>inRange(t.departAt.slice(0,10))&&(!tStat.value||t.state===tStat.value));
  const mb=sect('خطط Rig Move ('+d.rmoves.length+')'),mStat=sel(mb,'فلتر الحالة',[['','الكل'],...Object.entries(d.mstat)]),mList=el('div');mb.append(mList);
@@ -72,7 +75,7 @@ if(d.vehicles){
   d.fillDriver=x=>{nm.value=x.name;no.value=x.licNo;le.value=x.licExp;de.value=x.ddcExp;me.value=x.medExp;st.value=x.status;why.value='';db.scrollIntoView()}}
  for(const x of d.drivers){const a=card(x.name+' | رخصة '+x.licNo+' حتى '+x.licExp+' | DDC '+x.ddcExp+' | طبي '+x.medExp+(x.status==='stopped'?' | موقوف':''),db);if(write)btn(a,'تعديل',()=>d.fillDriver(x))}
 const drawTrips=()=>{tList.replaceChildren();
- for(const t of tripsShown()){const a=card([...ttext(t),t.check?'فحص قبل الرحلة: '+(Object.values(t.check).includes('bad')?'ملاحظات غير حرجة':'سليم'):'',t.failed?'محاولات فحص فاشلة: '+t.failed:''].filter(Boolean).join(' | '),tList);if(!write||t.state==='completed'||t.state==='cancelled')continue;
+ for(const t of tripsShown()){const a=card([...ttext(t),t.check?'فحص قبل الرحلة: '+(Object.values(t.check).includes('bad')?'ملاحظات غير حرجة':'سليم'):'',t.failed?'محاولات فحص فاشلة: '+t.failed:''].filter(Boolean).join(' | '),tList);if(!write||t.order||t.state==='completed'||t.state==='cancelled')continue;
   const n=inp(a,'ملاحظة / سبب الإلغاء'),up=(b,extra)=>send(b,{action:'fleet-trip-update',code:t.code,note:n.value,...extra});
   if(t.state==='scheduled'){const dp=inp(a,'وقت المغادرة الفعلي','datetime-local',nowT());const ck=Object.entries(d.pre).map(([k,name])=>[k,sel(a,name,[['','اختر'],['ok','سليم'],['bad','فاشل']])]);btn(a,'انطلقت',b=>up(b,{state:'enroute',departAt:dp.value,check:Object.fromEntries(ck.map(([k,s])=>[k,s.value]))}))}
   else{const ar=inp(a,'وقت الوصول','datetime-local',nowT()),km=inp(a,'المسافة (km)','number');btn(a,'وصلت',b=>up(b,{state:'completed',arriveAt:ar.value,km:km.value}))}
@@ -104,7 +107,13 @@ if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy
  for(const o of d.rows){const a=card(o.kind+' | '+o.from+' ← '+o.to+' | '+o.ref+' | '+AR[o.status]);for(const c of o.cargo)a.append(el('div',{textContent:c}));
   if(o.status==='delivered'){a.append(el('div',{textContent:o.truck+' | '+o.driver+' | استلم: '+o.signer}));if(o.sign){const i=el('img',{src:o.sign,alt:'توقيع'});i.style.maxWidth='100%';a.append(i)}continue}
   const field=(hint,value)=>{const i=el('input',{placeholder:hint,value});i.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';a.append(i);return i};
-  const truck=field('رقم الشاحنة',o.truck),driver=field('السائق',o.driver),s=el('select');
+  const choose=(label,pairs,value,oldText)=>{const c=el('select');c.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';c.append(new Option(label,''));for(const [k,n] of pairs)c.append(new Option(n,k));c.value=pairs.some(p=>p[0]===value)?value:'';if(oldText&&!c.value)a.append(el('small',{textContent:'مسجل سابقاً: '+oldText}));a.append(c);return c};
+  const truck=choose('اختر المركبة',d.vehicles.map(v=>[v.plate,v.plate+' | '+d.vtype[v.type]+' | '+d.vstat[v.status]]),o.truck,o.truck);
+  const driver=choose('اختر السائق',d.drivers.map(v=>[v.licNo,v.name+(v.status==='stopped'?' (موقوف)':'')]),o.licNo||d.drivers.find(v=>v.name===o.driver)?.licNo,o.driver);
+  a.append(el('small',{textContent:'فحص ما قبل الانطلاق (عند الانطلاق أو تغيير المركبة)'}));
+  const ck=Object.entries(d.pre).map(([k,name])=>[k,choose(name,[['ok',name+': سليم'],['bad',name+': فاشل']],'')]);
+  const km=el('input',{placeholder:'المسافة km (عند التسليم، اختياري)',type:'number'});km.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';a.append(km);
+  const s=el('select');let opId='',sent='';
   for(const k of ['waiting','road','delivered'].slice(['waiting','road','delivered'].indexOf(o.status)))s.append(new Option(AR[k],k));a.append(s);
   const signer=field('اسم المستلم (عند التسليم)',''),pad=el('canvas',{width:300,height:120}),x=pad.getContext('2d');let drawn=false,down=false;
   pad.style.cssText='display:block;border:1px dashed #26384B;background:#fff;touch-action:none;width:300px;height:120px;margin:4px 0';
@@ -113,7 +122,8 @@ if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy
   pad.onpointermove=e=>{if(!down)return;x.lineTo(...at(e));x.lineWidth=2;x.stroke();drawn=true};
   a.append(el('small',{textContent:'توقيع المستلم'}),pad);
   const save=el('button',{textContent:'حفظ',onclick:async()=>{if(!confirm('حفظ حالة النقل؟'))return;save.disabled=true;
-   try{const res=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'fleet-update',ref:o.ref,truck:truck.value,driver:driver.value,status:s.value,signer:signer.value,sign:drawn?pad.toDataURL('image/png'):''})}),j=await res.json();out.textContent=res.ok?j.ok:j.error;window.scrollTo(0,0);if(res.ok)setTimeout(()=>location.reload(),1200);else save.disabled=false}
+   const body=JSON.stringify({action:'fleet-update',ref:o.ref,plate:truck.value,licNo:driver.value,km:km.value,check:Object.fromEntries(ck.map(([k,c])=>[k,c.value])),status:s.value,signer:signer.value,sign:drawn?pad.toDataURL('image/png'):''});if(body!==sent){sent=body;opId=crypto.randomUUID()}
+   try{const res=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Op-Id':opId,'X-Recorded-At':new Date().toISOString()},body}),j=await res.json();if(res.status<500)sent='';out.textContent=res.ok?j.ok:j.error;window.scrollTo(0,0);if(res.ok)setTimeout(()=>location.reload(),1200);else save.disabled=false}
    catch{out.textContent='انقطع الاتصال';save.disabled=false}}});
   const clear=el('button',{textContent:'مسح التوقيع',onclick:()=>{x.clearRect(0,0,300,120);drawn=false}});save.style.cssText=clear.style.cssText='padding:9px 12px;margin:4px';a.append(save,clear)}
  return}
