@@ -1,9 +1,15 @@
 (async()=>{
 const el=(t,p={})=>Object.assign(document.createElement(t),p),url='/api/rig-records/wh?dash=1',main=document.querySelector('main');
-const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok){main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
-const d=await r.json(),out=el('p');main.append(out);
+const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});const d=r.ok?await r.json():{},out=el('p');main.append(out);
 const card=(text,box=main)=>{const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';a.append(el('div',{textContent:text}));box.append(a);return a};
 const go=(href,text,box=main)=>{const a=el('a',{href,textContent:text});a.style.cssText='display:inline-block;background:#26384B;color:#fff;border-radius:6px;padding:9px 12px;margin:4px';box.append(a)};
+// electrical card for 006, 001 and 002: no prices or stock in this data
+const elecCard=async()=>{try{const res=await fetch('/api/rig-records/wh?elec=alerts',{credentials:'same-origin',cache:'no-store'});if(!res.ok)return false;const open=(await res.json()).events;
+ const a=card(open.length?'🚨 بلاغ Blackout / Rig-Down نشط: '+open.length:'الكهرباء: لا يوجد Blackout أو Rig-Down نشط');
+ for(const e of open)a.append(el('div',{textContent:'🚨 '+e.rig+' | '+(e.type==='blackout'?'Blackout':'Rig-Down')+' | '+(e.eq||'')+' '+e.text+' | '+new Date(e.at).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'})}));
+ go('/elec#alerts','فتح الكهرباء',a);return true}catch{return false}};
+if(!r.ok){if(!await elecCard())main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
+if(!['014','016'].includes(d.role))await elecCard();
 if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy','فحص QI لأصناف FLEET');
  const AR={waiting:'بانتظار التحميل',road:'في الطريق',delivered:'تم التسليم'};
  if(!d.rows.length)card('لا توجد أوامر نقل');

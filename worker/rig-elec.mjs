@@ -70,9 +70,10 @@ export async function elec(request,env,reply,id,head){
   const events=docs.filter(d=>d.kind==='elec-event').sort((a,b)=>b.at.localeCompare(a.at)).map(e=>{const w=orders.find(o=>o.event===e.code);return {...e,closed:!!w&&w.state==='closed',rca:w?w.rca:''};});
   const open=events.filter(e=>!e.closed).length;
   if(params.get('elec')==='probe')return reply({ok:true,alerts:worker?0:open},200,head);
+  if(!post&&params.get('elec')==='alerts')return boss||mgmt?reply({events:events.filter(e=>!e.closed)},200,head):reply({error:'not_allowed'},403);
   if(!post&&params.get('elec')==='paper'){const p=paperOf(params.get('wo'));return p?reply({img:p.photo},200,head):reply({error:'not_found'},404);}
   if(!post&&!worker&&!boss&&!view){
-   return reply({id,rig,role,events:events.slice(0,30),orders:mgmt?[]:orders.filter(o=>o.hazard&&o.state!=='closed'&&!o.voided),lists:{},records:[],overdue:[],mech:[],refs:[],assets:[],items:[]},200,head);
+   return reply({id,rig,role,events:[...events.filter(e=>!e.closed),...events.filter(e=>e.closed).slice(0,30)],orders:mgmt?[]:orders.filter(o=>o.hazard&&o.state!=='closed'&&!o.voided),lists:{},records:[],overdue:[],mech:[],refs:[],assets:[],items:[]},200,head);
   }
   const onSite=(s,v)=>!!v.base===(s==='BASE');
   const lastRec=(site,l)=>recs.find(r=>r.rig===site&&r.list===l&&!voided(r.code));
@@ -100,6 +101,11 @@ export async function elec(request,env,reply,id,head){
     const seen=docs.filter(d=>d.rig===site).map(d=>d.synced_at||d.at).sort().at(-1);
     return {site,blackouts:events.filter(e=>e.rig===site&&e.type==='blackout').length,rigdowns:events.filter(e=>e.rig===site&&e.type==='rigdown').length,overdue:late.length,mttr:avg('work'),waiting:avg('wait'),sync:seen||null};
    });
+   // repeat faults: same equipment, 2 or more non-PM orders within 90 days of the latest, latest within 90 days
+   const faults={},D90=90*864e5;
+   for(const o of orders)if(o.eq&&!o.voided&&!o.rejected&&o.type!=='PM')(faults[o.rig+'|'+o.eq]??=[]).push(o);
+   const repeats=Object.values(faults).map(all=>{const last=all[0],r=all.filter(o=>Date.parse(last.at)-Date.parse(o.at)<=D90);
+    return {rig:last.rig,eq:last.eq,count:r.length,last:last.at,rca:r.filter(o=>o.rca).map(o=>o.rca),noRca:r.filter(o=>!o.rca).length};}).filter(x=>x.count>1&&Date.now()-Date.parse(x.last)<=D90).sort((a,b)=>b.count-a.count||b.last.localeCompare(a.last));
    const live=orders.filter(o=>!o.voided&&o.state!=='closed'&&!o.rejected);
    const priority=[...['blackout','rigdown'].flatMap(t=>events.filter(e=>!e.closed&&e.type===t).map(e=>e.rig+' | '+(t==='blackout'?'Blackout':'Rig-Down')+' | '+(e.eq||'')+' '+e.text+' | '+e.at.slice(0,16))),
     ...live.filter(o=>o.loto).map(o=>o.rig+' | LOTO '+o.loto.lock+' | '+(o.eq||'')+' '+o.text)];
@@ -109,7 +115,7 @@ export async function elec(request,env,reply,id,head){
     ...live.filter(o=>o.state==='pending006').map(o=>({ref:o.code,kind:'waive',at:o.events.at(-1).at,text:o.rig+' | إغلاق ينتظرك | '+o.text+(o.part?.why?' | '+o.part.why:'')})),
     ...live.filter(o=>o.rig==='BASE'&&o.loto&&!o.hes).map(o=>({ref:o.code,kind:'base',at:o.loto.at,text:'BASE | تصريح عمل وعزل | قفل '+o.loto.lock+' | '+o.text}))
    ].sort((a,b)=>a.at.localeCompare(b.at));
-   return {sites,alerts,priority,approvals:approvals.slice(0,80),mins:cfg.mins||{},siteMins:cfg.siteMins||{}};
+   return {sites,alerts,priority,repeats,approvals:approvals.slice(0,80),mins:cfg.mins||{},siteMins:cfg.siteMins||{}};
   };
   if(!post){
    const items=(await call('GET','WH%20Item?limit_page_length=0&fields='+enc('["item_code","name_ar","discipline"]'))).filter(i=>i.discipline==='ELEC').map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||'')]);
@@ -128,7 +134,7 @@ export async function elec(request,env,reply,id,head){
     if(rig)for(const i of v.items){const r=mine.find(r=>r.values[i.k]!==undefined);if(r)previous[l+'.'+i.k]=r.values[i.k]+' ('+r.recorded_at.slice(0,10)+')';}
    }
    const mech=boss?(await list(['mech-wo','mech-hrs','mech-chk'])).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,60).map(m=>[m.rig,m.kind,m.eq||'',m.type||'',m.text||m.note||m.value||'',String(m.at||'').slice(0,16)].join(' | ')):[];
-   return reply({id,rig,role,boss,draft:worker?summary(rig):null,handovers:handovers(),board:boss?await board():null,lists:Object.fromEntries(Object.entries(lists).filter(([,v])=>!rig||onSite(rig,v))),previous,overdue,mech,records:recs.slice(0,60).map(shape),orders:orders.slice(0,60).map(o=>({...o,needRca:!!o.event||repeat(o)})),events:events.slice(0,30),refs,assets,items},200,head);
+   return reply({id,rig,role,boss,draft:worker?summary(rig):null,handovers:handovers(),board:boss?await board():null,lists:Object.fromEntries(Object.entries(lists).filter(([,v])=>!rig||onSite(rig,v))),previous,overdue,mech,records:recs.slice(0,60).map(shape),orders:orders.slice(0,60).map(o=>({...o,needRca:!!o.event||repeat(o)})),events:[...events.filter(e=>!e.closed),...events.filter(e=>e.closed).slice(0,30)],refs,assets,items},200,head);
   }
   if(view)return reply({error:'read_only_code'},403);
   const b=await request.json(),now=new Date().toISOString(),done=m=>reply({ok:m},200,head),op=clean(b.op,40);
