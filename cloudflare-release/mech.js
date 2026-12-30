@@ -68,8 +68,9 @@ if(worker){
  button(t,'تسجيل القراءة',()=>({action:'mech-hours',equipment:e1.value,value:v.value,note:n1.value}));
  t=tab('الفحص اليومي');const e2=field(t,'المعدة'),picks=Object.entries(d.checks).map(([k,name])=>[k,select(t,[['',name+': اختر'],['ok',name+': سليم'],['bad',name+': غير سليم']])]),n2=field(t,'ملاحظة');
  button(t,'تسجيل الفحص',()=>({action:'mech-check',equipment:e2.value,note:n2.value,...Object.fromEntries(picks.map(([k,s])=>[k,s.value]))}));
- t=tab('أمر شغل جديد');const e3=field(t,'المعدة'),type=select(t,[['CM','CM إصلاح'],['PM','PM وقائي']]),n3=field(t,'وصف العمل'),hz=select(t,[['yes','عمل خطر (يلزم PTW + LOTO)'],['no','غير خطر']]);
+ t=tab('أمر شغل جديد');const e3=field(t,'رقم المعدة (إلزامي)'),type=select(t,[['CM','CM إصلاح'],['PM','PM وقائي']]),n3=field(t,'وصف العمل'),hz=select(t,[['yes','عمل خطر (يلزم PTW + LOTO)'],['no','غير خطر']]);
  button(t,'فتح أمر الشغل',()=>({action:'mech-wo',equipment:e3.value,type:type.value,note:n3.value,hazard:hz.value==='yes'}));
+ const openBtn=t.lastChild,send=openBtn.onclick;openBtn.onclick=()=>{if(!e3.value.trim()){alert('رقم المعدة (Equipment ID) إلزامي. اكتب رقم المعدة ثم أعد المحاولة');return}return send.call(openBtn)};
 }
 const when=t=>new Date(t).toLocaleString('ar-LY',{timeZone:'Africa/Tripoli'});
 function printer(box,label,text){const b=el('button',{textContent:label,onclick:()=>{const s=el('pre',{textContent:text,className:'print',dir:'rtl'});s.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 sans-serif;text-align:right';document.body.append(s);window.print();s.remove()}});b.style.cssText='padding:9px 12px;margin:4px';box.append(b)}
@@ -89,6 +90,17 @@ if(d.fl&&d.role!=='LEAD'&&d.role!=='HES'){
  for(const g of F.grease){const a=card(g.rig+' | '+g.eq+' | '+g.point+' | '+g.lube+' | كل '+g.every+' يوم | آخر '+(g.last??'لم ينفذ')+' | المستحق '+g.due,t);if(mech)send(a,'تم التشحيم','mech-gr-done',()=>({code:g.code}))}
  if(mech){const e=field(t,'المعدة'),p=field(t,'نقطة التشحيم'),l=field(t,'نوع الشحم/الزيت'),ev=field(t,'كل كم يوم','number');send(t,'إضافة نقطة','mech-gr-point',()=>({equipment:e.value,point:p.value,lube:l.value,every:ev.value}))
   t=tab('تصحيح: قيد عكسي');for(const x of F.log){const a=card(x.text,t),n=field(a,'سبب الإلغاء');send(a,'قيد عكسي','mech-rev',()=>({code:x.code,note:n.value}))}}
+}
+if(d.role!=='HES'&&d.role!=='LEAD'){
+ const t=tab('الأرشيف والطباعة حسب التاريخ');card('من تاريخ',t);const from=field(t,'من','date');card('إلى تاريخ',t);const to=field(t,'إلى','date'),res=el('div');
+ const show=el('button',{textContent:'عرض',onclick:async()=>{res.textContent='جار التحميل';
+  try{const r=await fetch(url+'&from='+from.value+'&to='+to.value,{credentials:'same-origin',cache:'no-store'}),j=await r.json();res.textContent='';if(!r.ok){res.textContent=j.error;return}
+   const text=['أرشيف الميكانيكا | '+(d.rig||'كل الحفارات'),'من '+from.value+' إلى '+to.value,'أوامر الشغل: '+j.wos.length+' | الفحوصات: '+j.checks.length,'',
+    ...j.wos.map(w=>[w.rig+' | '+w.eq+' | '+w.type+' | '+NAME[w.state],w.text,'إصلاح '+w.mttr+' د | انتظار '+w.waiting+' د | توقف '+w.stopped+' د',...w.events.map(e=>when(e.at)+' | '+e.by+' | '+NAME[e.s]+(e.note?' | '+e.note:'')),''].join('\n')),
+    ...j.checks.map(c=>when(c.at)+' | '+c.rig+' | '+c.eq+' | '+Object.entries(c.result).map(([k,v])=>(d.checks[k]||k)+': '+(v==='ok'?'سليم':'غير سليم')).join('، ')+(c.note?' | '+c.note:''))].join('\n');
+   printer(res,'طباعة الأرشيف',text);const view=el('pre',{textContent:text,dir:'rtl'});view.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 sans-serif';res.append(view);
+  }catch{res.textContent='تعذر التحميل. يحتاج إنترنت'}}});
+ show.style.cssText='padding:9px 12px;margin:4px';t.append(show,res);
 }
 if(d.sheets?.length){const t=tab('بطاقات الفحص الدوري');for(const c of d.sheets){const head=c.rig+' | '+c.eq+' | '+{daily:'يومي',weekly:'أسبوعي',monthly:'شهري'}[c.period]+' | '+when(c.at),a=card(head,t);printer(a,'طباعة البطاقة',['بطاقة فحص دوري',head,...Object.entries(c.result).map(([k,v])=>(d.checks[k]||k)+': '+(v==='ok'?'سليم':'غير سليم')),'ملاحظة: '+c.note,'المنفذ: '+c.by,'التوقيع: ........'].join('\n'))}}
 if(d.handovers?.length){const t=tab('تسليمات مؤكدة وملاحقها');for(const h of d.handovers){const text=['تسليم مناوبة '+h.rig+' | '+when(h.at),'المسلم: '+h.from+' | المستلم: '+h.ack.name,...[['مفتوحة',h.open],['بانتظار قطع',h.waiting],['بانتظار PTW/LOTO',h.ptw],['حرجة',h.critical]].map(([n,l])=>n+': '+(l.join('، ')||'لا يوجد')),'ملاحظات: '+h.note,...h.addenda.map(x=>'ملحق | '+x.by+' | '+when(x.at)+' | '+x.note)].join('\n'),a=card(text,t);a.style.whiteSpace='pre-line';printer(a,'طباعة مع الملاحق',text);

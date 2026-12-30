@@ -120,6 +120,14 @@ export async function mech(request,env,reply,id,head){
     needRca:needsRca(w,w.rig,w.code,of('mech-wo')),rca:boss?w.rca:undefined,
     waiveAsk:role==='VIEW'&&id===((w.disc||'MECH')==='ELEC'?'006':'005')&&!!w.waive&&!w.waive.ok}));
    if(role==='HES')wos=wos.filter(w=>w.hazard&&!['closed','cancelled'].includes(w.state));
+   // mech-c8: dated archive, text fields only
+   const qs=new URL(request.url).searchParams;
+   if(qs.has('from')||qs.has('to')){
+    const from=qs.get('from')||'',to=qs.get('to')||'',iso=v=>/^\d{4}-\d\d-\d\d$/.test(v),within=t=>day(t)>=from&&day(t)<=to;
+    if(role==='HES')return reply({error:'not_allowed'},403);
+    if(!iso(from)||!iso(to)||from>to)return reply({error:'اختر من تاريخ وإلى تاريخ بشكل صحيح'},409);
+    return reply({wos:wos.filter(w=>w.events.some(e=>within(e.at))),checks:of('mech-chk').filter(c=>within(c.at))},200,head);
+   }
    const seen=new Set(),hours=role==='HES'?[]:of('mech-hrs').filter(h=>!seen.has(h.rig+h.eq)&&seen.add(h.rig+h.eq));
    const today=day(now),latest=new Set(),tests=of('mech-test').filter(t=>{const k=t.rig+t.type+t.eq;return !latest.has(k)&&latest.add(k);});
    if(role!=='HES'){
@@ -259,7 +267,8 @@ export async function mech(request,env,reply,id,head){
    return done('سجل بلاغ Rig-Down. أبلغ أمين المخزن للصرف الطارئ');
   }
   if(worker&&b.action==='mech-wo'){
-   if(!eq||!note||!['CM','PM'].includes(b.type))bad('المعدة والنوع والوصف إلزامية');
+   if(!eq)bad('رقم المعدة (Equipment ID) إلزامي');
+   if(!note||!['CM','PM'].includes(b.type))bad('النوع والوصف إلزاميان');
    await add('mech-wo','WO',{eq,type:b.type,text:note,hazard:b.hazard!==false,loto:'',ptw:null,events:[{s:'open',at:now,by}]});return done('فتح أمر الشغل');
   }
   const w=of('mech-wo').find(w=>w.code===b.code);if(!w)bad('أمر الشغل غير متاح لك');
