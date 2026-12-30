@@ -18,7 +18,7 @@ async function hse(request,env,reply,id,head){
   return (await r.json()).data;
  };
  const add=async(code,kind,site,data)=>{try{await call('POST','WH%20Doc',{code,kind,site,data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
- const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['hse-stop','hse-inc','hse-close','hse-capa','hse-ptw','hse-ptwe','hse-jsa','hse-jmp']],...(rig?[['site','=',rig]]:[])]))))
+ const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['hse-stop','hse-inc','hse-close','hse-capa','hse-ptw','hse-ptwe','hse-jsa','hse-jmp','hse-tbt']],...(rig?[['site','=',rig]]:[])]))))
   .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
  const shape=d=>({...d,closed:docs.find(c=>c.code==='HSX-'+d.code)||null,
   ...(d.kind==='hse-inc'?{serious:serious(d),capa:[...(d.capa?[d.capa]:[]),...docs.filter(c=>c.kind==='hse-capa'&&c.ref===d.code)]}:{})});
@@ -36,7 +36,7 @@ async function hse(request,env,reply,id,head){
  if(!post){
   if(new URL(request.url).searchParams.get('hse')==='alerts')return rig?reply({error:'not_allowed'},403):reply({alerts,ptwLate,jmpLate},200,head);
   const cut=kind=>{const x=all.filter(d=>d.kind===kind);return [...x.filter(d=>!d.closed),...x.filter(d=>d.closed).slice(0,40)];};
-  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),ptws:ptws.slice(0,100),jsas:jsas.slice(0,60),jmps:[...jmps.filter(x=>!x.closed),...jmps.filter(x=>x.closed).slice(0,40)],alerts:rig?[]:alerts},200,head);
+  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),ptws:ptws.slice(0,100),jsas:jsas.slice(0,60),tbts:of('hse-tbt').slice(0,100),jmps:[...jmps.filter(x=>!x.closed),...jmps.filter(x=>x.closed).slice(0,40)],alerts:rig?[]:alerts},200,head);
  }
  if(boss)return reply({error:'read_only_code'},403);
  const b=await request.json(),now=new Date().toISOString(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig?rig+'-HES':id;
@@ -79,6 +79,11 @@ async function hse(request,env,reply,id,head){
   if(!route||!driver||!vehicle||Date.parse(eta)<=Date.parse(depart))bad('المسار والسائق والمركبة إلزامية، والوصول بعد المغادرة');
   return create('HSM','hse-jmp',{route,driver,vehicle,depart,eta},'سجلت الرحلة');
  }
+ if(b.action==='site-hse-tbt'){
+  own();const topic=clean(b.topic,200),n=Number(b.count),on=clean(b.date,10);
+  if(!['Toolbox Talk','Fire Drill','H2S Drill','BOP Drill','Evacuation'].includes(b.type)||!date(on)||on>day()||!topic||!(Number.isInteger(n)&&n>=1&&n<=2000))bad('النوع والتاريخ (غير مستقبلي) والموضوع وعدد الحاضرين إلزامية');
+  return create('HST','hse-tbt',{type:b.type,date:on,topic,count:n,notes:clean(b.notes,400)},'سجلت المحاضرة / التمرين');
+ }
  if(!rig&&!office)bad('الإجراء غير متاح');
  if(b.action==='site-hse-step'){
   const p=ptws.find(p=>p.code===b.ref);if(!p)bad('التصريح غير متاح لك');
@@ -87,8 +92,17 @@ async function hse(request,env,reply,id,head){
   const may={submit:!!rig&&p.state==='draft'&&open,approve:office&&p.state==='submitted'&&open,activate:p.state==='approved'&&open&&Date.parse(p.start)<=Date.now(),close:p.state==='active',cancel:!['closed','cancelled'].includes(p.state)};
   if(!may[e])bad(e==='activate'&&p.state==='approved'?'خارج وقت التصريح':!open&&(e==='submit'||e==='approve')?'انتهى وقت التصريح':'الخطوة غير متاحة لهذه الحالة أو لصلاحيتك');
   if((e==='close'||e==='cancel')&&!note)bad('اكتب ملاحظة الإغلاق أو الإلغاء');
+  let gas=null;
+  if(e==='activate'&&['hot','confined'].includes(p.type)){
+   // hes-c: limits and the 60 minute window await the owner's confirmation
+   const g=b.gas||{},num=(v,max)=>{const s=clean(v,10),n=Number(s);if(!s||!(n>=0&&n<=max))bad('فحص الغاز إلزامي: O2 و LEL و H2S و CO');return n;};
+   gas={o2:num(g.o2,100),lel:num(g.lel,100),h2s:num(g.h2s,10000),co:num(g.co,100000),at:when(g.at),tester:clean(g.tester,60)};
+   if(!gas.tester)bad('اسم الفاحص إلزامي');
+   const age=t-Date.parse(gas.at);if(age<-3e5||age>36e5)bad('وقت فحص الغاز يجب أن يكون خلال آخر 60 دقيقة');
+   if(gas.o2<19.5||gas.o2>23.5||gas.lel>=10||gas.h2s>=10||gas.co>=35)bad('قراءات غير آمنة. ممنوع التفعيل (O2 19.5-23.5، LEL أقل من 10، H2S أقل من 10، CO أقل من 35)');
+  }
   const seq=p.events.length+1;
-  if(!await add('HSEV-'+p.code+'-'+seq,'hse-ptwe',p.rig,{ref:p.code,seq,e,note,op,...stamp}))bad('تغيرت حالة التصريح، حدث الصفحة');
+  if(!await add('HSEV-'+p.code+'-'+seq,'hse-ptwe',p.rig,{ref:p.code,seq,e,note,op,...(gas?{gas}:{}),...stamp}))bad('تغيرت حالة التصريح، حدث الصفحة');
   return done('تم');
  }
  if(b.action==='site-hse-done'){
