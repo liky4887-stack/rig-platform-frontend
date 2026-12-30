@@ -6,6 +6,25 @@ const iso=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v+'T00:00:00Z').toJSON()?.sli
 // Licence, insurance and service: expired, or due within 14 days (500 km for odometer-based service).
 const LTYPE={fuel:'وقود',preventive:'صيانة وقائية',repair:'إصلاح'},TSTAT={scheduled:'مجدولة',enroute:'في الطريق',completed:'مكتملة',cancelled:'ملغاة'};
 const stamp16=v=>/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(v)&&iso(v.slice(0,10))&&v.slice(11)<'24:00'&&v.slice(14)<'60';
+const PRE={tires:'الإطارات',brakes:'الفرامل',lights:'الأنوار',extinguisher:'طفاية الحريق',firstaid:'الإسعافات',horn:'الفلاشة / المنبه'},CRIT=['tires','brakes','extinguisher'];
+const MSTAT={active:'نشطة',completed:'مكتملة',cancelled:'ملغاة'};
+export function driverAlerts(list,today){
+ const limit=new Date(Date.parse(today)+14*864e5).toISOString().slice(0,10),out=[];
+ for(const v of list)if(v.status!=='stopped')for(const [k,name] of [['licExp','رخصة القيادة'],['ddcExp','DDC'],['medExp','الفحص الطبي']])if(v[k]<=limit)out.push({late:v[k]<today,text:'السائق '+v.name+' | '+name+(v[k]<today?' منتهية منذ ':' تنتهي ')+v[k]});
+ return out;
+}
+// L/100km of each fill = litres / distance since the previous fill (assumes full tank). Alert: latest > 150% of earlier average, 3+ readings.
+export function fuelUse(logs){
+ const by={},out={};
+ for(const x of logs){const m=(by[x.plate]??=new Map());m.set(x.km,(m.get(x.km)||0)+x.litres);}
+ for(const [plate,m] of Object.entries(by)){
+  const p=[...m].sort((a,b)=>a[0]-b[0]),rates=p.slice(1).map(([km,l],i)=>l/(km-p[i][0])*100);
+  if(!rates.length)continue;
+  const prev=rates.slice(0,-1),avg=prev.reduce((n,v)=>n+v,0)/prev.length,last=rates.at(-1),r=v=>Math.round(v*10)/10;
+  out[plate]={last:r(last),avg:prev.length?r(avg):null,alert:p.length>=3&&last>1.5*avg};
+ }
+ return out;
+}
 export function fleetAlerts(list,today){
  const limit=new Date(Date.parse(today)+14*864e5).toISOString().slice(0,10),out=[];
  for(const v of list){
@@ -33,7 +52,7 @@ export async function dash(request,env,reply,id,head){
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
-  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh','vlog','vtrip','drl-move']]]);
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh','vlog','vtrip','drl-move','drl-stage','drv']]]);
   const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
   const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
@@ -44,10 +63,14 @@ export async function dash(request,env,reply,id,head){
 
   const vehicles=of('veh').map(({log,...v})=>v).sort((a,b)=>String(a.plate).localeCompare(String(b.plate)));
   const undone=new Map(of('vlog').filter(x=>x.reverses).map(x=>[x.reverses,x.note]));
-  const fuel=of('vlog').filter(x=>!x.reverses).map(x=>({...x,voided:undone.get(x.code)||''})).sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at)).slice(0,200);
-  const vtrips=of('vtrip').map(({log,...t})=>t).sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at)).slice(0,200);
-  const rmoves=of('drl-move').map(m=>({code:m.code,text:m.site+' | '+m.from+' ← '+m.to+' | '+m.start})).sort((a,b)=>b.code.localeCompare(a.code)).slice(0,40);
-  const fleetView={fuel,trips:vtrips,rmoves,ltype:LTYPE,tstat:TSTAT,vehicles,vehAlerts:fleetAlerts(vehicles,new Date(Date.now()+72e5).toISOString().slice(0,10)),vtype:VTYPE,vstat:VSTAT}; // Tripoli date
+  const fuel=of('vlog').filter(x=>!x.reverses).map(x=>({...x,voided:undone.get(x.code)||''})).sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at)).slice(0,1000);
+  const vtrips=of('vtrip').map(({log,...t})=>({...t,failed:log.filter(l=>l.state==='check-failed').length})).sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at)).slice(0,1000);
+  const stages=of('drl-stage'),mstate=m=>{const ev=stages.filter(e=>e.ref===m.code).sort((a,b)=>a.seq-b.seq);return ev.some(e=>e.stage==='cancel')?'cancelled':['rigdown','move','rigup'].every(s=>ev.filter(e=>e.stage===s).at(-1)?.status==='done')?'completed':'active';};
+  const rmoves=of('drl-move').map(m=>({code:m.code,start:m.start,state:mstate(m),text:m.site+' | '+m.from+' ← '+m.to+' | '+m.start})).sort((a,b)=>b.start.localeCompare(a.start)).slice(0,500);
+  const drivers=of('drv').map(({log,...v})=>v).sort((a,b)=>a.name.localeCompare(b.name));
+  const economy=fuelUse(of('vlog').filter(x=>x.type==='fuel'&&!undone.has(x.code))),day=new Date(Date.now()+72e5).toISOString().slice(0,10);
+  const thirsty=Object.entries(economy).filter(([,u])=>u.alert).map(([p,u])=>({late:true,text:p+' | استهلاك شاذ '+u.last+' L/100km (المتوسط '+u.avg+')'}));
+  const fleetView={drivers,economy,pre:PRE,mstat:MSTAT,fuel,trips:vtrips,rmoves,ltype:LTYPE,tstat:TSTAT,vehicles,vehAlerts:[...fleetAlerts(vehicles,day),...driverAlerts(drivers,day),...thirsty],vtype:VTYPE,vstat:VSTAT}; // Tripoli date
 
   if(fleet){
    const orders=[];
@@ -74,13 +97,20 @@ export async function dash(request,env,reply,id,head){
     if(!veh)bad('اختر مركبة مسجلة');
     if(!Object.hasOwn(LTYPE,b.type)||!iso(date)||date>today||!(km>=0&&km<=1e7))bad('النوع والتاريخ (غير مستقبلي) وقراءة العداد إلزامية');
     if(b.type==='fuel'&&!(litres>0&&litres<=1e5))bad('أدخل كمية الوقود باللتر');
+    const prev=b.type==='preventive',nextKm=prev?Number(clean(b.nextKm)||0):0,nextDate=prev?clean(b.nextDate,10):'';
+    if(!(nextKm===0||(nextKm>km&&nextKm<=1e7))||(nextDate&&!(iso(nextDate)&&nextDate>date)))bad('الموعد القادم يجب أن يكون بعد قراءة وتاريخ هذه الصيانة');
     const code=newId('VLOG'),at=stamps(request);
-    await post1(code,'vlog','done',{plate,date,type:b.type,km,litres,note:clean(b.note,200),by:id,...at});
-    const path='WH%20Doc/'+enc(veh.code),doc=await call('GET',path),v=JSON.parse(doc.data);
-    if(km<=v.km)return done('سجل القيد');
-    await call('PUT',path,{data:JSON.stringify({...v,km,log:[...(v.log||[]),{by:id,...at,note:code,was:{km:v.km}}]}),modified:doc.modified});
-    const due=fleetAlerts([{...v,km}],today).map(a=>a.text).filter(t=>t.includes('العداد'));
-    return done('سجل القيد وحدث العداد'+(due.length?' | تنبيه: '+due.join(''):''));
+    await post1(code,'vlog','done',{plate,date,type:b.type,km,litres,note:clean(b.note,200),...(prev?{nextKm,nextDate}:{}),by:id,...at});
+    const path='WH%20Doc/'+enc(veh.code),doc=await call('GET',path),v=JSON.parse(doc.data),set={};
+    if(km>v.km)set.km=km;
+    if(prev){
+     const k=nextKm||(v.everyKm?km+v.everyKm:0),due=nextDate||(v.everyDays?new Date(Date.parse(date)+v.everyDays*864e5).toISOString().slice(0,10):'');
+     if(k&&(nextKm||k>v.svcKm))set.svcKm=k;
+     if(due&&(nextDate||due>v.svcDate))set.svcDate=due;
+    }
+    if(Object.keys(set).length)await call('PUT',path,{data:JSON.stringify({...v,...set,log:[...(v.log||[]),{by:id,...at,note:code,was:Object.fromEntries(Object.keys(set).map(k=>[k,v[k]]))}]}),modified:doc.modified});
+    const moved=set.svcKm||set.svcDate,left=fleetAlerts([{...v,...set}],today).map(a=>a.text).filter(t=>/العداد|الصيانة/.test(t));
+    return done('سجل القيد'+(set.km?' وحدث العداد':'')+(moved?' وموعد الصيانة':prev?' | موعد الصيانة لم يتحدث':'')+(left.length?' | تنبيه: '+left.join(' ، '):''));
    }
    if(b.action==='fleet-log-void'){
     const x=of('vlog').find(x=>x.code===b.code&&!x.reverses),note=clean(b.note,200);
@@ -104,7 +134,17 @@ export async function dash(request,env,reply,id,head){
     const next={scheduled:['enroute','cancelled'],enroute:['completed','cancelled']}[x.state]||[];
     if(!next.includes(b.state))bad('لا يمكن تغيير الحالة بهذا الشكل');
     if(b.state==='cancelled'&&!note)bad('سبب الإلغاء إلزامي');
-    if(b.state==='enroute'){const d=clean(b.departAt,16);if(!stamp16(d))bad('وقت المغادرة إلزامي');x.departAt=d;}
+    if(b.state==='enroute'){
+     const d=clean(b.departAt,16),check={};if(!stamp16(d))bad('وقت المغادرة إلزامي');
+     for(const k in PRE){if(!['ok','bad'].includes(b.check?.[k]))bad('أكمل فحص ما قبل الرحلة');check[k]=b.check[k];}
+     const failed=CRIT.filter(k=>check[k]==='bad');
+     if(failed.length){ // keep the failed inspection on record, the trip stays scheduled
+      x.log.push({state:'check-failed',by:id,...stamps(request),check});
+      await call('PUT',path,{data:JSON.stringify(x),modified:doc.modified});
+      return reply({error:'ممنوع الانطلاق: فشل فحص '+failed.map(k=>PRE[k]).join('، ')},409);
+     }
+     x.departAt=d;x.check=check;
+    }
     if(b.state==='completed'){
      const a=clean(b.arriveAt,16),km=Number(b.km);
      if(!stamp16(a)||a<x.departAt||!(km>0&&km<=1e5))bad('وقت الوصول بعد المغادرة، والمسافة km إلزامية');
@@ -114,15 +154,30 @@ export async function dash(request,env,reply,id,head){
     await call('PUT',path,{status:b.state,data:JSON.stringify(x),modified:doc.modified});
     return done('حدثت الرحلة');
    }
+   if(b.action==='fleet-driver'){
+    const name=clean(b.name),licNo=clean(b.licNo,30).toUpperCase(),licExp=clean(b.licExp,10),ddcExp=clean(b.ddcExp,10),medExp=clean(b.medExp,10),note=clean(b.note,200),status=b.status==='stopped'?'stopped':'active';
+    if(!name||!licNo||/[\/\\?#%<>]/.test(licNo))bad('الاسم ورقم الرخصة (بدون رموز خاصة) إلزامية');
+    if(![licExp,ddcExp,medExp].every(iso))bad('تواريخ الرخصة و DDC والطبي إلزامية');
+    const code='DRV-'+licNo,have=docs.find(d=>d.kind==='drv'&&d.code===code),path='WH%20Doc/'+enc(code);
+    const doc=have?await call('GET',path):null,old=doc?JSON.parse(doc.data):null,next={name,licNo,licExp,ddcExp,medExp,status};
+    const was=old?Object.fromEntries(Object.keys(next).filter(k=>old[k]!==next[k]).map(k=>[k,old[k]])):null;
+    if(was&&!Object.keys(was).length)return done('لا يوجد تغيير');
+    if(was&&!note)bad('سبب التعديل إلزامي');
+    const at=stamps(request),data=JSON.stringify({...next,...at,log:[...(old?.log||[]),{by:id,...at,note,was}]});
+    if(doc)await call('PUT',path,{status,data,modified:doc.modified});else await post1(code,'drv',status,{...JSON.parse(data)});
+    return done('حفظ السائق');
+   }
    if(b.action==='fleet-vehicle'){
     const plate=clean(b.plate,30).toUpperCase(),location=clean(b.location),licExp=clean(b.licExp,10),insExp=clean(b.insExp,10),svcDate=clean(b.svcDate,10),km=Number(clean(b.km)||NaN),svcKm=clean(b.svcKm)?Number(b.svcKm):0,note=clean(b.note,200);
+    const everyKm=Number(clean(b.everyKm)||0),everyDays=Number(clean(b.everyDays)||0);
+    if(![everyKm,everyDays].every(n=>Number.isInteger(n)&&n>=0&&n<=1e6))bad('فترة الصيانة أرقام صحيحة');
     if(!plate||/[\/\\?#%<>]/.test(plate))bad('رقم اللوحة إلزامي وبدون رموز خاصة');
     if(!Object.hasOwn(VTYPE,b.type)||!Object.hasOwn(VSTAT,b.status)||!location)bad('النوع والحالة والموقع إلزامية');
     if(!iso(licExp)||!iso(insExp)||(svcDate&&!iso(svcDate)))bad('تاريخ غير صالح');
     if(!(km>=0&&km<=1e7)||!(svcKm>=0&&svcKm<=1e7)||(!svcDate&&!svcKm))bad('أدخل قراءة العداد، وموعد الصيانة بالتاريخ أو km');
     const code='VEH-'+plate,have=docs.find(d=>d.kind==='veh'&&d.code===code),path='WH%20Doc/'+enc(code);
-    const doc=have?await call('GET',path):null,old=doc?JSON.parse(doc.data):null,next={plate,type:b.type,status:b.status,location,licExp,insExp,svcDate,svcKm,km};
-    const was=old?Object.fromEntries(Object.keys(next).filter(k=>old[k]!==next[k]).map(k=>[k,old[k]])):null;
+    const doc=have?await call('GET',path):null,old=doc?JSON.parse(doc.data):null,next={plate,type:b.type,status:b.status,location,licExp,insExp,svcDate,svcKm,km,everyKm,everyDays};
+    const was=old?Object.fromEntries(Object.keys(next).filter(k=>(old[k]??0)!==next[k]).map(k=>[k,old[k]])):null;
     if(was&&!Object.keys(was).length)return reply({ok:'لا يوجد تغيير'},200,head);
     if(was&&!note)bad('سبب التعديل إلزامي');
     const at=stamps(request),data=JSON.stringify({...next,...at,log:[...(old?.log||[]),{by:id,...at,note,was}]});

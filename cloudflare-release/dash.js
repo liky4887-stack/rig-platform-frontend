@@ -28,7 +28,7 @@ if(d.vehicles){
  if(d.role==='014'){
   add('plate','رقم اللوحة / الكود',el('input'));add('type','النوع',pick(d.vtype));add('status','الحالة',pick(d.vstat));add('location','الموقع الحالي',el('input'));
   add('licExp','انتهاء الرخصة',el('input',{type:'date'}));add('insExp','انتهاء التأمين',el('input',{type:'date'}));add('km','قراءة العداد (km)',el('input',{type:'number'}));
-  add('svcDate','الصيانة القادمة (تاريخ)',el('input',{type:'date'}));add('svcKm','أو الصيانة القادمة عند (km)',el('input',{type:'number'}));add('note','سبب التعديل (للمركبة المسجلة)',el('input'));
+  add('svcDate','الصيانة القادمة (تاريخ)',el('input',{type:'date'}));add('svcKm','أو الصيانة القادمة عند (km)',el('input',{type:'number'}));add('everyKm','فترة الوقائية كل (km) - اختياري',el('input',{type:'number'}));add('everyDays','فترة الوقائية كل (يوم) - اختياري',el('input',{type:'number'}));add('note','سبب التعديل (للمركبة المسجلة)',el('input'));
   const save=el('button',{textContent:'حفظ المركبة',onclick:async()=>{save.disabled=true;
    const body=JSON.stringify({action:'fleet-vehicle',...Object.fromEntries(Object.entries(inputs).map(([k,n])=>[k,n.value]))});
    if(body!==sent){sent=body;opId=crypto.randomUUID()} // same id only when the same request got no answer
@@ -37,7 +37,7 @@ if(d.vehicles){
   save.style.cssText='padding:9px 12px;margin:4px';form.append(save);box.append(form);
  }
  for(const v of d.vehicles){const a=card(v.plate+' | '+d.vtype[v.type]+' | '+d.vstat[v.status]+' | '+v.location+' | '+v.km+' km | رخصة '+v.licExp+' | تأمين '+v.insExp+' | صيانة '+[v.svcDate,v.svcKm?v.svcKm+' km':''].filter(Boolean).join(' / '),box);
-  if(d.role==='014'){const b=el('button',{textContent:'تعديل',onclick:()=>{for(const [k,n] of Object.entries(inputs))n.value=k==='note'?'':k==='svcKm'&&!v.svcKm?'':v[k];form.scrollIntoView()}});a.append(b)}}
+  if(d.role==='014'){const b=el('button',{textContent:'تعديل',onclick:()=>{for(const [k,n] of Object.entries(inputs))n.value=k==='note'?'':(k==='svcKm'||k.startsWith('every'))&&!v[k]?'':v[k];form.scrollIntoView()}});a.append(b)}}
 }
 if(d.vehicles){
  const write=d.role==='014',nowT=()=>new Date(Date.now()+72e5).toISOString().slice(0,16);let opId='',sent='';
@@ -50,30 +50,52 @@ if(d.vehicles){
  const btn=(box,text,fn)=>{const b=el('button',{textContent:text});b.style.cssText='padding:9px 12px;margin:4px';b.onclick=()=>fn(b);box.append(b)};
  const sect=title=>{const h=el('details');h.style.padding='10px 0';h.append(el('summary',{textContent:title}));main.append(h);return h};
  const plates=d.vehicles.map(v=>[v.plate,v.plate+' | '+d.vtype[v.type]]);
+ const bar=el('div');main.append(bar);const fFrom=inp(bar,'من تاريخ','date'),fTo=inp(bar,'إلى تاريخ','date'),inRange=v=>(!fFrom.value||v>=fFrom.value)&&(!fTo.value||v<=fTo.value);
  const fb=sect('سجل الوقود والصيانة ('+d.fuel.length+')');
- if(write){const p=sel(fb,'المركبة',plates),dt=inp(fb,'التاريخ','date',nowT().slice(0,10)),ty=sel(fb,'النوع',Object.entries(d.ltype)),km=inp(fb,'قراءة العداد (km)','number'),l=inp(fb,'كمية الوقود (L)','number'),n=inp(fb,'ملاحظات');
-  btn(fb,'تسجيل القيد',b=>send(b,{action:'fleet-log',plate:p.value,date:dt.value,type:ty.value,km:km.value,litres:l.value,note:n.value}))}
+ if(write){const p=sel(fb,'المركبة',plates),dt=inp(fb,'التاريخ','date',nowT().slice(0,10)),ty=sel(fb,'النوع',Object.entries(d.ltype)),km=inp(fb,'قراءة العداد (km)','number'),l=inp(fb,'كمية الوقود (L)','number'),n=inp(fb,'ملاحظات'),nk=inp(fb,'للوقائية: الموعد القادم km (اختياري)','number'),nd=inp(fb,'للوقائية: الموعد القادم تاريخ (اختياري)','date');
+  btn(fb,'تسجيل القيد',b=>send(b,{action:'fleet-log',plate:p.value,date:dt.value,type:ty.value,km:km.value,litres:l.value,note:n.value,nextKm:nk.value,nextDate:nd.value}))}
  const ftext=x=>[x.date,x.plate,d.ltype[x.type],x.km+' km',x.litres?x.litres+' L':'',x.note,x.voided?'ملغى: '+x.voided:''];
- for(const x of d.fuel){const a=card(ftext(x).filter(Boolean).join(' | '),fb);if(write&&!x.voided){const n=inp(a,'سبب الإلغاء');btn(a,'قيد عكسي',b=>send(b,{action:'fleet-log-void',code:x.code,note:n.value}))}}
+ const fStat=sel(fb,'فلتر الحالة',[['','الكل'],['ok','ساري'],['void','ملغى']]),fList=el('div');fb.append(fList);
+ const fuelShown=()=>d.fuel.filter(x=>inRange(x.date)&&(!fStat.value||(fStat.value==='void')===!!x.voided));
  const tb=sect('الرحلات ('+d.trips.filter(t=>t.state==='scheduled'||t.state==='enroute').length+' مفتوحة)');
- if(write){const p=sel(tb,'المركبة',plates),dr=inp(tb,'السائق'),f=inp(tb,'من'),t=inp(tb,'إلى'),mv=sel(tb,'خطة Rig Move (اختياري)',[['','بدون'],...d.rmoves.map(m=>[m.code,m.text])]),dp=inp(tb,'موعد المغادرة','datetime-local'),n=inp(tb,'ملاحظات');
+ if(write){const p=sel(tb,'المركبة',plates),dr=inp(tb,'السائق'),f=inp(tb,'من'),t=inp(tb,'إلى'),mv=sel(tb,'خطة Rig Move (اختياري)',[['','بدون'],...d.rmoves.filter(m=>m.state==='active').map(m=>[m.code,m.text])]),dp=inp(tb,'موعد المغادرة','datetime-local'),n=inp(tb,'ملاحظات');
   btn(tb,'جدولة الرحلة',b=>send(b,{action:'fleet-trip',plate:p.value,driver:dr.value,from:f.value,to:t.value,move:mv.value,departAt:dp.value,note:n.value}))}
  const move=c=>c?(d.rmoves.find(m=>m.code===c)?.text||c):'';
  const ttext=t=>[t.plate,t.driver,t.from+' ← '+t.to,d.tstat[t.state],'مغادرة '+t.departAt.replace('T',' '),t.arriveAt?'وصول '+t.arriveAt.replace('T',' '):'',t.km?t.km+' km':'',move(t.move),t.note];
- for(const t of d.trips){const a=card(ttext(t).filter(Boolean).join(' | '),tb);if(!write||t.state==='completed'||t.state==='cancelled')continue;
+ const tStat=sel(tb,'فلتر الحالة',[['','الكل'],...Object.entries(d.tstat)]),tList=el('div');tb.append(tList);
+ const tripsShown=()=>d.trips.filter(t=>inRange(t.departAt.slice(0,10))&&(!tStat.value||t.state===tStat.value));
+ const mb=sect('خطط Rig Move ('+d.rmoves.length+')'),mStat=sel(mb,'فلتر الحالة',[['','الكل'],...Object.entries(d.mstat)]),mList=el('div');mb.append(mList);
+ const movesShown=()=>d.rmoves.filter(m=>inRange(m.start)&&(!mStat.value||m.state===mStat.value));
+ const db=sect('سجل السائقين ('+d.drivers.length+')');
+ if(write){const nm=inp(db,'اسم السائق'),no=inp(db,'رقم رخصة القيادة'),le=inp(db,'انتهاء الرخصة','date'),de=inp(db,'انتهاء القيادة الدفاعية DDC','date'),me=inp(db,'انتهاء الفحص الطبي','date'),st=sel(db,'الحالة',[['active','نشط'],['stopped','موقوف']]),why=inp(db,'سبب التعديل (للسائق المسجل)');
+  btn(db,'حفظ السائق',b=>send(b,{action:'fleet-driver',name:nm.value,licNo:no.value,licExp:le.value,ddcExp:de.value,medExp:me.value,status:st.value,note:why.value}));
+  d.fillDriver=x=>{nm.value=x.name;no.value=x.licNo;le.value=x.licExp;de.value=x.ddcExp;me.value=x.medExp;st.value=x.status;why.value='';db.scrollIntoView()}}
+ for(const x of d.drivers){const a=card(x.name+' | رخصة '+x.licNo+' حتى '+x.licExp+' | DDC '+x.ddcExp+' | طبي '+x.medExp+(x.status==='stopped'?' | موقوف':''),db);if(write)btn(a,'تعديل',()=>d.fillDriver(x))}
+const drawTrips=()=>{tList.replaceChildren();
+ for(const t of tripsShown()){const a=card([...ttext(t),t.check?'فحص قبل الرحلة: '+(Object.values(t.check).includes('bad')?'ملاحظات غير حرجة':'سليم'):'',t.failed?'محاولات فحص فاشلة: '+t.failed:''].filter(Boolean).join(' | '),tList);if(!write||t.state==='completed'||t.state==='cancelled')continue;
   const n=inp(a,'ملاحظة / سبب الإلغاء'),up=(b,extra)=>send(b,{action:'fleet-trip-update',code:t.code,note:n.value,...extra});
-  if(t.state==='scheduled'){const dp=inp(a,'وقت المغادرة الفعلي','datetime-local',nowT());btn(a,'انطلقت',b=>up(b,{state:'enroute',departAt:dp.value}))}
+  if(t.state==='scheduled'){const dp=inp(a,'وقت المغادرة الفعلي','datetime-local',nowT());const ck=Object.entries(d.pre).map(([k,name])=>[k,sel(a,name,[['','اختر'],['ok','سليم'],['bad','فاشل']])]);btn(a,'انطلقت',b=>up(b,{state:'enroute',departAt:dp.value,check:Object.fromEntries(ck.map(([k,s])=>[k,s.value]))}))}
   else{const ar=inp(a,'وقت الوصول','datetime-local',nowT()),km=inp(a,'المسافة (km)','number');btn(a,'وصلت',b=>up(b,{state:'completed',arriveAt:ar.value,km:km.value}))}
   btn(a,'إلغاء الرحلة',b=>up(b,{state:'cancelled'}))}
+ };
  // print report: only #frep is printed
  const sheet=new CSSStyleSheet();sheet.replaceSync('#frep{display:none}@media print{body>*:not(#frep){display:none!important}#frep{display:block;direction:rtl;color:#000;background:#fff;font-size:11px}#frep table{width:100%;border-collapse:collapse;margin-bottom:12px}#frep th,#frep td{border:1px solid #000;padding:3px;text-align:right}#frep tr{break-inside:avoid}}');
  document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];
  const rep=el('div',{id:'frep'});document.body.append(rep);
  const table=(title,cols,list)=>{rep.append(el('h3',{textContent:title+' ('+list.length+')'}));const t=el('table');for(const [i,row] of [cols,...list].entries()){const tr=el('tr');for(const c of row)tr.append(el(i?'td':'th',{textContent:c??''}));t.append(tr)}rep.append(t)};
- rep.append(el('h2',{textContent:'تقرير النقل | '+nowT().replace('T',' ')}));
- table('المركبات',['اللوحة','النوع','الحالة','الموقع','km','الرخصة','التأمين','الصيانة'],d.vehicles.map(v=>[v.plate,d.vtype[v.type],d.vstat[v.status],v.location,v.km,v.licExp,v.insExp,[v.svcDate,v.svcKm?v.svcKm+' km':''].filter(Boolean).join(' / ')]));
- table('الرحلات',['اللوحة','السائق','المسار','الحالة','المغادرة','الوصول','km','خطة النقل','ملاحظات'],d.trips.map(t=>{const x=ttext(t);return [t.plate,t.driver,x[2],x[3],t.departAt.replace('T',' '),t.arriveAt.replace('T',' '),t.km||'',move(t.move),t.note]}));
- table('الوقود والصيانة',['التاريخ','اللوحة','النوع','km','L','ملاحظات','إلغاء'],d.fuel.map(x=>[x.date,x.plate,d.ltype[x.type],x.km,x.litres||'',x.note,x.voided]));
+ const drawReport=()=>{rep.replaceChildren();
+ rep.append(el('h2',{textContent:'تقرير النقل | '+nowT().replace('T',' ')+(fFrom.value||fTo.value?' | الفترة '+(fFrom.value||'…')+' إلى '+(fTo.value||'…'):'')}));
+ table('المركبات',['اللوحة','النوع','الحالة','الموقع','km','الرخصة','التأمين','الصيانة','L/100km'],d.vehicles.map(v=>[v.plate,d.vtype[v.type],d.vstat[v.status],v.location,v.km,v.licExp,v.insExp,[v.svcDate,v.svcKm?v.svcKm+' km':''].filter(Boolean).join(' / '),d.economy[v.plate]?.last??'']));
+ table('الرحلات',['اللوحة','السائق','المسار','الحالة','المغادرة','الوصول','km','خطة النقل','ملاحظات'],tripsShown().map(t=>{const x=ttext(t);return [t.plate,t.driver,x[2],x[3],t.departAt.replace('T',' '),t.arriveAt.replace('T',' '),t.km||'',move(t.move),t.note]}));
+ table('الوقود والصيانة',['التاريخ','اللوحة','النوع','km','L','ملاحظات','إلغاء'],fuelShown().map(x=>[x.date,x.plate,d.ltype[x.type],x.km,x.litres||'',x.note,x.voided]));
+ table('خطط Rig Move',['الحفارة والمسار','الحالة'],movesShown().map(m=>[m.text,d.mstat[m.state]]));
+ };
+ const drawFuel=()=>{fList.replaceChildren();for(const x of fuelShown()){const a=card(ftext(x).filter(Boolean).join(' | '),fList);if(write&&!x.voided){const n=inp(a,'سبب الإلغاء');btn(a,'قيد عكسي',b=>send(b,{action:'fleet-log-void',code:x.code,note:n.value}))}}};
+ const drawMoves=()=>{mList.replaceChildren();for(const m of movesShown())card(m.text+' | '+d.mstat[m.state],mList)};
+ const draw=()=>{drawFuel();drawTrips();drawMoves();drawReport()};
+ for(const f of [fFrom,fTo,fStat,tStat,mStat])f.onchange=draw;
+ draw();
+ for(const [plate,u] of Object.entries(d.economy))card(plate+' | استهلاك آخر تعبئة '+u.last+' L/100km',fb);
  btn(main,'🖨 طباعة تقرير النقل',()=>window.print());
 }
 if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy','فحص QI لأصناف FLEET');
