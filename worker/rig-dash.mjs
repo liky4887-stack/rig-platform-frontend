@@ -39,7 +39,8 @@ const clean=(v,n=60)=>String(v??'').trim().slice(0,n);
 const SITES=['LAHIB',...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0'))];
 // Executive control tower (001 / 002). Three reads in total, so it stays far under the subrequest limit.
 const RIGS=[...SITES.slice(1),'BASE'],NOTE_TO=[...RIGS,'003','005','006','013','014','016'],PRIORITY={normal:'عادية',high:'مهمة',urgent:'عاجلة'};
-const EXEC_KINDS=['exec-note','pob','camp-day','camp-void','crew','drl-ddr','drl-act','drl-move','drl-stage','vtrip','elec-event','elec-wo','elec-ev','elec-act','mech-wo','hse-inc','hse-close','hse-ptw','hse-ptwe','hse-jmp'];
+const NOTE_ROLES=['003','005','006','013','014','016'];
+const EXEC_KINDS=['exec-note','exec-ack','pob','camp-day','camp-void','crew','drl-ddr','drl-act','drl-move','drl-stage','vtrip','elec-event','elec-wo','elec-ev','elec-act','mech-wo','hse-inc','hse-close','hse-ptw','hse-ptwe','hse-jmp'];
 function elecState(wo,evs){
  let s='open';
  for(const e of evs){
@@ -108,7 +109,9 @@ export async function execView(list){
    ['النقل',[...rigMoves.map(m=>'Rig Move | '+m.from+' ← '+m.to+' | الهدف '+m.target+(m.target<day?' ⚠ متأخر':'')),...trips.map(t=>'رحلة '+t.plate+' | '+t.from+' ← '+t.to+' | '+(t.state==='enroute'?'في الطريق':'مجدولة'))]],
    ['المخيم والنواقص',[...camp.map(r=>(r.severity==='urgent'?'':'بلاغ | ')+r.equipment+' | '+r.text),...low.map(x=>(x.camp?'مخيم | ':'')+x.text)]]]};
  });
- const notes=of('exec-note').sort(newest).slice(0,200).map(n=>({to:n.to,priority:n.priority,due:n.due,text:n.text,by:n.by,at:n.recorded_at,late:n.due<day}));
+ const acked=new Map(of('exec-ack').map(a=>[a.ref,a]));
+ const notes=of('exec-note').sort(newest).slice(0,200).map(n=>{const a=acked.get(n.code);return {to:n.to,priority:n.priority,due:n.due,text:n.text,by:n.by,at:n.recorded_at,late:n.due<day,
+  needsAck:NOTE_ROLES.includes(n.to),ack:a?{by:a.by,at:a.recorded_at,reply:a.reply}:null};});
  return {today:day,rigs,notes,targets:NOTE_TO,priorities:PRIORITY};
 }
 async function execNote(request,id,call){
@@ -121,7 +124,43 @@ async function execNote(request,id,call){
  catch(e){if(e.message!=='erp 409')throw e;bad('مسجلة من قبل');}
  return 'سجلت الملاحظة';
 }
+// A role reads and acknowledges only notes addressed to its own code. One ack per note: the code is derived from the note.
+async function roleNotes(request,env,reply,id,head){
+ const post=request.method==='POST';
+ try{
+  if(!NOTE_ROLES.includes(id))return reply({error:'not_allowed'},403);
+  const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
+  const call=async(method,path,body)=>{
+   const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+   if(!r.ok)throw Error('erp '+r.status);
+   return (await r.json()).data;
+  };
+  if(!post){
+   const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['exec-note','exec-ack']]]))))
+    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind}));
+   const acked=new Map(docs.filter(d=>d.kind==='exec-ack').map(a=>[a.ref,a])),day=new Date(Date.now()+72e5).toISOString().slice(0,10);
+   const mine=docs.filter(d=>d.kind==='exec-note'&&d.to===id).sort((a,b)=>String(b.recorded_at).localeCompare(String(a.recorded_at))).map(n=>{const a=acked.get(n.code);
+    return {code:n.code,priority:n.priority,due:n.due,text:n.text,by:n.by,at:n.recorded_at,late:!a&&n.due<day,ack:a?{at:a.recorded_at,reply:a.reply}:null};});
+   const waiting=mine.filter(n=>!n.ack);
+   return reply({role:id,priorities:PRIORITY,unacked:waiting.length,notes:[...waiting,...mine.filter(n=>n.ack).slice(0,50)]},200,head);
+  }
+  const op=String(request.headers.get('X-Op-Id')||'');if(!/^[\w-]{8,60}$/.test(op))bad('معرف العملية ناقص');
+  const b=await request.json(),ref=String(b.ref||'');
+  if(b.action!=='exec-ack')bad('الإجراء غير متاح');
+  if(!/^EXN-[\w-]{1,80}$/.test(ref))bad('الملاحظة غير متاحة');
+  let d=null;try{d=await call('GET','WH%20Doc/'+enc(ref));}catch(e){if(e.message!=='erp 404')throw e;}
+  // same message for missing and for another role's note
+  if(!d||d.kind!=='exec-note'||JSON.parse(d.data).to!==id)bad('الملاحظة غير متاحة');
+  try{await call('POST','WH%20Doc',{code:'EXA-'+ref,kind:'exec-ack',site:'LAHIB',data:JSON.stringify({ref,by:id,reply:clean(b.reply,300),op,...stamps(request)})});}
+  catch(e){if(e.message!=='erp 409')throw e;bad('مؤكدة من قبل');}
+  return reply({ok:'سجل تأكيد الاطلاع'},200,head);
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+}
 export async function dash(request,env,reply,id,head){
+ const mode=new URL(request.url).searchParams.get('dash');
+ if(mode==='notes')return roleNotes(request,env,reply,id,head);
+ // lets the desk show the board link to the roles that only have notes there (006 already has its own link)
+ if(mode==='probe'&&['003','005','013'].includes(id))return reply({role:id},200,head);
  try{
   const post=request.method==='POST',fleet=id==='014',camp=id==='016',admin=id==='001'||id==='002';
   if((!fleet&&!camp&&!admin)||(post&&!fleet&&!camp&&!admin))return reply({error:'not_allowed'},403);

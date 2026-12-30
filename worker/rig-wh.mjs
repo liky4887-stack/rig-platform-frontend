@@ -30,6 +30,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
  if(new URL(request.url).searchParams.has('elec'))return elec(request,env,reply,c[1],head);
+ if(c[1]==='003'&&['notes','probe'].includes(new URL(request.url).searchParams.get('dash')))return dash(request,env,reply,c[1],head);
  // 003 (HSE office) reaches the safety screen only; HSE records keep their own idempotency, so they skip the op guard
  if(c[1]==='003')return new URL(request.url).searchParams.has('site')?site(request,env,reply,c[1],head):reply({error:'not_allowed'},403);
  if(new URL(request.url).searchParams.has('drl'))return crew(request,env,reply,c[1],head);

@@ -17,7 +17,7 @@ const moveCard=async()=>{try{if(!d.role&&!r.ok)return false;const res=await fetc
  for(const m of act)a.append(el('div',{textContent:(m.late?'⚠ ':'')+m.rig+' | '+m.from+' → '+m.to+' | الهدف '+m.target}));go('/crew','فتح خطط النقل',a);return true}catch{return false}};
 await moveCard();
 const hseShown=await hseCard();
-if(!r.ok){if(!await elecCard()&&!hseShown)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
+if(!r.ok){if(!await elecCard()&&!hseShown&&!(await fetch('/api/rig-records/wh?dash=notes',{credentials:'same-origin',cache:'no-store'})).ok)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
 if(!['014','016'].includes(d.role))await elecCard();
 if(d.vehicles){
  for(const x of d.vehAlerts){const a=card((x.late?'🚨 ':'⚠ ')+x.text);if(x.late){a.style.borderColor='#B91C1C';a.style.color='#B91C1C'}}
@@ -197,17 +197,39 @@ form.append(el('small',{textContent:'لا تعدل ولا تحذف بعد الح
 button(form,'حفظ الملاحظة',async b=>{if(!text.value.trim()||!due.value){out.textContent='أكمل النص والموعد';return}if(!confirm('حفظ؟ لا يمكن التعديل بعدها'))return;b.disabled=true;
  try{const r=await fetch('/api/rig-records/wh?dash=1',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},body:JSON.stringify({action:'exec-note',to:to.value,priority:pr.value,due:due.value,text:text.value})}),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1200);else b.disabled=false}
  catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}});
-const log=fold('سجل الملاحظات ('+d.notes.length+')');
+const log=fold('سجل الملاحظات ('+d.notes.length+' | بانتظار الاطلاع '+d.notes.filter(n=>n.needsAck&&!n.ack).length+')');
+const ackText=n=>!n.needsAck?'':n.ack?' | ✅ تم الاطلاع '+new Date(n.ack.at).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'})+(n.ack.reply?' | الرد: '+n.ack.reply:''):' | ⏳ بانتظار الاطلاع';
 const noteText=n=>(NAMES[n.to]||n.to)+' | '+d.priorities[n.priority]+' | استحقاق '+n.due+(n.late?' (فات الموعد)':'')+' | '+n.text+' | كتبها '+n.by+' '+new Date(n.at).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'});
-for(const n of d.notes){const a=el('article',{textContent:noteText(n)});a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';log.append(a)}
+for(const n of d.notes){const a=el('article',{textContent:noteText(n)+ackText(n)});a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';log.append(a)}
 // print: only #exrep reaches paper, and only after this button
 const sheet=new CSSStyleSheet();sheet.replaceSync('#exrep{display:none}@media print{body.exec-print>*:not(#exrep){display:none!important}body.exec-print>#exrep{display:block!important;direction:rtl;color:#000;background:#fff;font-size:11px}#exrep table{width:100%;border-collapse:collapse}#exrep th,#exrep td{border:1px solid #000;padding:3px;text-align:right}#exrep tr{break-inside:avoid}}');
 document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];
 const rep=el('div',{id:'exrep'}),grid=el('table');
 rep.append(el('h2',{textContent:'تقرير حالة الأسطول اليومي | '+d.today}),el('p',{textContent:'أحمر '+count('red')+' · أصفر '+count('yellow')+' · أخضر '+count('green')}),grid);
 for(const [i,row] of [['الموقع','الحالة','الأسباب','POB','آخر DDR'],...d.rigs.map(r=>[r.rig,LV[r.level][0],r.reasons.join(' | '),r.sections[1][1][0]||'-',r.sections[0][1][0]||'-'])].entries()){const tr=el('tr');for(const c of row)tr.append(el(i?'td':'th',{textContent:c}));grid.append(tr)}
-rep.append(el('h3',{textContent:'ملاحظات المراجعة'}),...d.notes.slice(0,20).map(n=>el('div',{textContent:noteText(n)})));
+rep.append(el('h3',{textContent:'ملاحظات المراجعة'}),...d.notes.slice(0,20).map(n=>el('div',{textContent:noteText(n)+ackText(n)})));
 document.body.append(rep);
 document.addEventListener('click',()=>document.body.classList.remove('exec-print'),true);
 button(box,'🖨 طباعة تقرير الأسطول',()=>{document.body.classList.add('exec-print');window.print()});
+})();
+// exec-b: notes addressed to this role. The server returns only its own; 001 / 002 and others get 403.
+(async()=>{
+const url='/api/rig-records/wh?dash=notes',main=document.querySelector('main');
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;d=await r.json()}catch{return}
+const el=(t,p={})=>Object.assign(document.createElement(t),p),box=el('section'),out=el('p');
+box.style.cssText='padding:0 12px';document.body.insertBefore(box,main);
+const when=v=>new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'});
+const banner=el('h3',{textContent:d.unacked?'📌 توجيهات بانتظار اطلاعك: '+d.unacked:'توجيهات الإدارة: لا يوجد جديد'});if(d.unacked)banner.style.color='#B91C1C';
+box.append(banner,out);
+const done=el('details'),head=el('summary',{textContent:'المؤكدة ('+(d.notes.length-d.unacked)+')'});head.style.cssText='padding:10px 0';done.append(head);
+for(const n of d.notes){const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';
+ a.append(el('div',{textContent:d.priorities[n.priority]+' | استحقاق '+n.due+(n.late?' (فات الموعد)':'')+' | من '+n.by+' '+when(n.at)}),el('div',{textContent:n.text}));
+ if(n.ack){a.append(el('small',{textContent:'تم الاطلاع '+when(n.ack.at)+(n.ack.reply?' | '+n.ack.reply:'')}));done.append(a);continue}
+ if(n.priority==='urgent'||n.late)a.style.borderColor='#B91C1C';
+ const reply=el('input',{placeholder:'رد / ملاحظة (اختياري)',maxLength:300});reply.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';
+ const b=el('button',{type:'button',textContent:'تأكيد اطلاع',onclick:async()=>{if(!confirm('تأكيد الاطلاع؟'))return;b.disabled=true;
+  try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},body:JSON.stringify({action:'exec-ack',ref:n.code,reply:reply.value})}),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1200);else b.disabled=false}
+  catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}}});
+ b.style.cssText='padding:9px 12px;margin:4px';a.append(reply,b);box.append(a)}
+if(d.notes.length>d.unacked)box.append(done);
 })();
