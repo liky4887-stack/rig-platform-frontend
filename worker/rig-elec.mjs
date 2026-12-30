@@ -32,6 +32,7 @@ function fold(wo,evs,paper){
   if(e.e==='close'){x.state=e.part?.kind==='exception'||wo.rig==='BASE'?'pending006':'closed';x.part=e.part;x.rca=e.rca||'';}
   if(e.e==='waive')x.state='closed';
  }
+ x.eq=wo.eq||evs.find(v=>v.e==='close'&&v.eq)?.eq||'';
  x.paper=paper&&evs.some(e=>e.e==='paper-ok')?paper.ptw:null;
  x.work=Math.round(x.work/36e4)/10;x.wait=Math.round(x.wait/36e4)/10;
  return x;
@@ -186,7 +187,7 @@ export async function elec(request,env,reply,id,head){
    return done('أرسل بلاغ '+label+'. اتصل بالراديو/الهاتف أيضاً');
   }
   if(b.action==='elec-open'&&worker){
-   if(!eq||!note||!['CM','PM'].includes(b.type))bad('المعدة والنوع والوصف إلزامية');
+   if(!eq)bad('رقم المعدة (Equipment ID) إلزامي');if(!note||!['CM','PM'].includes(b.type))bad('النوع والوصف إلزاميان');
    await add('ELW-'+rig+'-'+op,'elec-wo',rig,{type:b.type,eq,text:note,hazard:!!b.hazard,at:now});return done('فتح أمر الشغل');
   }
   if(b.action==='elec-bom'&&boss){
@@ -248,6 +249,7 @@ export async function elec(request,env,reply,id,head){
   }else if(e==='close'&&worker){
    if(x.state!=='working'||!note)bad('الإغلاق أثناء العمل، مع وصف ما تم');
    if(x.hazard&&!x.energized&&!x.paper)bad('سجل وقت إعادة الطاقة Re-energize أولاً');
+   if(!x.eq){if(!eq)bad('رقم المعدة (Equipment ID) إلزامي للإغلاق');x.eq=eq;extra.eq=eq;}
    const rca=clean(b.rca,300);if((x.event||repeat(x))&&!rca)bad('RCA إلزامي (Blackout / Rig-Down / عطل متكرر)');
    const kind=b.part;if(!['none','replaced','exception'].includes(kind))bad('حدد حالة القطعة المستبدلة');
    const part={kind};

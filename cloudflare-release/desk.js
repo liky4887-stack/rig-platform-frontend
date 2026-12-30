@@ -17,6 +17,8 @@ $('b').replaceChildren(...(data.cols.length?[tr(data.cols.map(c=>L[c]||c),'th'),
 const go=(x,d)=>el('button',x,()=>{page=Math.min(last,Math.max(0,page+d));draw()});
 $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.length} سجل `,go('التالي',1))}
 $('q').oninput=()=>{page=0;draw()};
+// 006 gets the same "my board" button as the other supervisors; /dash shows him the electrical card only.
+fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(!r.ok||r.headers.get('X-Wh-Role')!=='006')return;const main=document.querySelector('main'),near=main.querySelector('a[href="/count"]'),a=near?near.cloneNode():document.createElement('a');a.href='/dash';a.textContent='لوحتي';if(near)near.after(a);else main.prepend(a)}).catch(()=>{});
 // BASE codes get their own entry buttons only: the rig screen is never loaded for them.
 function baseDesk(role){const box=document.createElement('main');
  const go=(href,text)=>{const p=document.createElement('p'),a=el('a',text);a.href=href;p.append(a);box.append(p)};
