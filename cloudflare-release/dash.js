@@ -167,3 +167,47 @@ main.append(el('h3',{textContent:'المواقع'}));
 for(const s of d.sites){const a=card(s.site+' | قيمة '+s.value+' د.ل');a.append(el('div',{textContent:'طوارئ مفتوحة '+s.emergencies+' (متأخرة '+s.late+') | تذاكر '+s.disputes+' | إتلاف C '+s.destroy+' | تحت الحد '+s.low+' | راكد '+s.idle}));if(s.late||s.disputes)a.style.borderColor='#B91C1C'}
 go('/emergency','الطوارئ');go('/tickets','التذاكر');
 })();
+// exec-a: control tower. The server answers 403 to every code except 001 and 002.
+(async()=>{
+const url='/api/rig-records/wh?dash=exec',main=document.querySelector('main');
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;d=await r.json()}catch{return}
+const el=(t,p={})=>Object.assign(document.createElement(t),p),box=el('section'),out=el('p');
+box.style.cssText='padding:0 12px';document.body.insertBefore(box,main);
+const LV={red:['أحمر','#B91C1C'],yellow:['أصفر','#B45309'],green:['أخضر','#15803D']},NAMES={'003':'003 السلامة','005':'005 ميكانيكا','006':'006 كهرباء','013':'013 المخزن','014':'014 النقل','016':'016 المخيمات'};
+const count=k=>d.rigs.filter(r=>r.level===k).length;
+const button=(p,text,fn)=>{const b=el('button',{type:'button',textContent:text,onclick:()=>fn(b)});b.style.cssText='padding:9px 12px;margin:4px';p.append(b);return b};
+const put=(p,label,n)=>{const w=el('label',{textContent:label});w.style.display='block';n.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';w.append(n);p.append(w);return n};
+const options=(label,pairs)=>{const s=el('select');s.append(...pairs.map(([v,t])=>new Option(t,v)));return s};
+const fold=(title,open)=>{const h=el('details',{open}),s=el('summary',{textContent:title});s.style.cssText='font-weight:bold;padding:10px 0';h.append(s);box.append(h);return h};
+box.append(el('h3',{textContent:'برج المراقبة | '+d.today+' | أحمر '+count('red')+' · أصفر '+count('yellow')+' · أخضر '+count('green')}),out);
+const table=el('table');table.style.cssText='width:100%;border-collapse:collapse';
+const detail=el('article');detail.style.cssText='border:2px solid #26384B;border-radius:8px;padding:8px;margin:8px 0';detail.hidden=true;
+const show=r=>{detail.hidden=false;detail.replaceChildren(el('h3',{textContent:r.rig+' | '+LV[r.level][0]}));
+ for(const x of r.reasons)detail.append(el('div',{textContent:'• '+x}));
+ for(const [title,lines] of r.sections){detail.append(el('h4',{textContent:title}));for(const x of lines.length?lines:['لا يوجد'])detail.append(el('div',{textContent:x}))}
+ for(const n of d.notes.filter(n=>n.to===r.rig))detail.append(el('div',{textContent:'📌 '+n.text+' | استحقاق '+n.due}));
+ detail.scrollIntoView()};
+for(const r of d.rigs){const tr=el('tr'),name=el('td'),state=el('td',{textContent:LV[r.level][0]}),why=el('td',{textContent:r.reasons.join(' | ')||'-'});
+ button(name,r.rig,()=>show(r));state.style.cssText='background:'+LV[r.level][1]+';color:#fff;text-align:center;padding:4px';
+ for(const c of [name,state,why]){c.style.border='1px solid #DCE0E5';tr.append(c)}table.append(tr)}
+box.append(table,detail);
+const form=fold('ملاحظة / توجيه جديد');
+const to=put(form,'إلى',options('إلى',d.targets.map(t=>[t,NAMES[t]||t]))),pr=put(form,'الأولوية',options('الأولوية',Object.entries(d.priorities))),due=put(form,'موعد الاستحقاق',el('input',{type:'date',min:d.today,value:d.today})),text=put(form,'النص',el('textarea',{rows:3,maxLength:500}));
+form.append(el('small',{textContent:'لا تعدل ولا تحذف بعد الحفظ. تظهر لـ 001 و002 فقط.',style:'display:block'}));
+button(form,'حفظ الملاحظة',async b=>{if(!text.value.trim()||!due.value){out.textContent='أكمل النص والموعد';return}if(!confirm('حفظ؟ لا يمكن التعديل بعدها'))return;b.disabled=true;
+ try{const r=await fetch('/api/rig-records/wh?dash=1',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},body:JSON.stringify({action:'exec-note',to:to.value,priority:pr.value,due:due.value,text:text.value})}),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1200);else b.disabled=false}
+ catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';b.disabled=false}});
+const log=fold('سجل الملاحظات ('+d.notes.length+')');
+const noteText=n=>(NAMES[n.to]||n.to)+' | '+d.priorities[n.priority]+' | استحقاق '+n.due+(n.late?' (فات الموعد)':'')+' | '+n.text+' | كتبها '+n.by+' '+new Date(n.at).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'});
+for(const n of d.notes){const a=el('article',{textContent:noteText(n)});a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';log.append(a)}
+// print: only #exrep reaches paper, and only after this button
+const sheet=new CSSStyleSheet();sheet.replaceSync('#exrep{display:none}@media print{body.exec-print>*:not(#exrep){display:none!important}body.exec-print>#exrep{display:block!important;direction:rtl;color:#000;background:#fff;font-size:11px}#exrep table{width:100%;border-collapse:collapse}#exrep th,#exrep td{border:1px solid #000;padding:3px;text-align:right}#exrep tr{break-inside:avoid}}');
+document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];
+const rep=el('div',{id:'exrep'}),grid=el('table');
+rep.append(el('h2',{textContent:'تقرير حالة الأسطول اليومي | '+d.today}),el('p',{textContent:'أحمر '+count('red')+' · أصفر '+count('yellow')+' · أخضر '+count('green')}),grid);
+for(const [i,row] of [['الموقع','الحالة','الأسباب','POB','آخر DDR'],...d.rigs.map(r=>[r.rig,LV[r.level][0],r.reasons.join(' | '),r.sections[1][1][0]||'-',r.sections[0][1][0]||'-'])].entries()){const tr=el('tr');for(const c of row)tr.append(el(i?'td':'th',{textContent:c}));grid.append(tr)}
+rep.append(el('h3',{textContent:'ملاحظات المراجعة'}),...d.notes.slice(0,20).map(n=>el('div',{textContent:noteText(n)})));
+document.body.append(rep);
+document.addEventListener('click',()=>document.body.classList.remove('exec-print'),true);
+button(box,'🖨 طباعة تقرير الأسطول',()=>{document.body.classList.add('exec-print');window.print()});
+})();

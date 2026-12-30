@@ -37,10 +37,94 @@ const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
 const clean=(v,n=60)=>String(v??'').trim().slice(0,n);
 const SITES=['LAHIB',...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0'))];
+// Executive control tower (001 / 002). Three reads in total, so it stays far under the subrequest limit.
+const RIGS=[...SITES.slice(1),'BASE'],NOTE_TO=[...RIGS,'003','005','006','013','014','016'],PRIORITY={normal:'عادية',high:'مهمة',urgent:'عاجلة'};
+const EXEC_KINDS=['exec-note','pob','camp-day','camp-void','crew','drl-ddr','drl-act','drl-move','drl-stage','vtrip','elec-event','elec-wo','elec-ev','elec-act','mech-wo','hse-inc','hse-close','hse-ptw','hse-ptwe','hse-jmp'];
+function elecState(wo,evs){
+ let s='open';
+ for(const e of evs){
+  if(e.e==='start'||e.e==='resume')s='working';else if(e.e==='wait')s='waiting';else if(e.e==='stop')s='stopped';
+  else if(e.e==='close')s=e.part?.kind==='exception'||wo.rig==='BASE'?'pending006':'closed';else if(e.e==='waive')s='closed';
+ }
+ return s;
+}
+export async function execView(list){
+ const [items,raw,moves]=await Promise.all([
+  list('WH Item',['item_code','name_ar','name_en','discipline','reorder_point']),
+  list('WH Doc',['code','kind','site','status','data'],[['kind','in',EXEC_KINDS]]),
+  list('WH Stock Move',['item','qty','from_location','from_status','to_location','to_status'])]);
+ const docs=raw.map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status}));
+ const kinds={};for(const d of docs)(kinds[d.kind]??=[]).push(d);
+ const of=k=>kinds[k]||[],byRef=k=>of(k).reduce((m,d)=>((m[d.ref]??=[]).push(d),m),{});
+ const now=Date.now(),day=new Date(now+72e5).toISOString().slice(0,10),done=new Set(docs.filter(d=>d.kind==='hse-close').map(d=>d.code));
+ const open=x=>!done.has('HSX-'+x.code),seq=(a,b)=>a.seq-b.seq,newest=(a,b)=>String(b.at||b.recorded_at||'').localeCompare(String(a.at||a.recorded_at||''));
+ const stock={};
+ for(const m of moves)for(const [loc,st,q] of [[m.to_location,m.to_status,m.qty],[m.from_location,m.from_status,-m.qty]]){
+  if(!loc||st!=='Unrestricted')continue;
+  const [site,kind]=loc.split('-');if(kind==='SCRAP'||kind==='SCRAP_TEMP')continue;
+  const k=m.item+'|'+site;stock[k]=(stock[k]||0)+q;
+ }
+ const events=byRef('elec-ev'),acts=byRef('elec-act'),ptwe=byRef('hse-ptwe'),ddrActs=byRef('drl-act'),stages=byRef('drl-stage'),voidDays=new Set(of('camp-void').map(v=>v.ref));
+ const ewos=of('elec-wo').map(w=>({...w,state:elecState(w,(events[w.code]||[]).sort(seq)),dead:(acts[w.code]||[]).some(a=>a.act==='void'||a.act==='reject')}));
+ const mwos=of('mech-wo').map(w=>({...w,state:w.events?.at(-1)?.s||'open'}));
+ const mstate=m=>{const ev=(stages[m.code]||[]).sort(seq);return ev.some(e=>e.stage==='cancel')?'cancelled':['rigdown','move','rigup'].every(s=>ev.filter(e=>e.stage===s).at(-1)?.status==='done')?'completed':'active';};
+ const rigs=RIGS.map(rig=>{
+  const here=k=>of(k).filter(d=>d.rig===rig),red=[],yellow=[];
+  const down=here('elec-event').filter(e=>{const w=ewos.find(o=>o.event===e.code);return !w||w.state!=='closed';})
+   .map(e=>(e.type==='blackout'?'Blackout':'Rig-Down')+' | '+(e.eq||'-')+' | '+(e.text||''));
+  const mine=mwos.filter(w=>w.rig===rig),mopen=mine.filter(w=>!['closed','cancelled'].includes(w.state));
+  for(const w of mopen)if(w.rigdown)down.push('Rig-Down ميكانيكي | '+w.eq+' | '+w.text);
+  red.push(...down);
+  const inc=here('hse-inc').filter(open),grave=inc.filter(x=>['lti','medical'].includes(x.cls)||['high','critical'].includes(x.sev));
+  if(grave.length)red.push('حوادث خطرة مفتوحة: '+grave.length);
+  const pob=here('pob').sort((a,b)=>b.code.slice(-10).localeCompare(a.code.slice(-10)))[0],pobToday=!!pob&&pob.code.slice(-10)===day;
+  if(rig!=='BASE'&&!pobToday)red.push('POB اليوم غير مسجل');
+  const ptw=here('hse-ptw').map(p=>({...p,state:({submit:'submitted',approve:'approved',activate:'active',close:'closed',cancel:'cancelled'})[(ptwe[p.code]||[]).sort(seq).at(-1)?.e]||'draft'}))
+   .filter(p=>!['closed','cancelled'].includes(p.state)).map(p=>({...p,late:p.state!=='draft'&&Date.parse(p.end)<now}));
+  const jmp=here('hse-jmp').filter(open).map(x=>({...x,late:Date.parse(x.eta)<now}));
+  if(ptw.some(p=>p.late))yellow.push('PTW منتهي غير مغلق: '+ptw.filter(p=>p.late).length);
+  if(jmp.some(x=>x.late))yellow.push('JMP متأخر: '+jmp.filter(x=>x.late).length);
+  const camp=here('crew').filter(r=>r.by==='CAMP'&&r.status==='open');
+  if(camp.some(r=>r.severity==='urgent'))yellow.push('بلاغ مخيم عاجل: '+camp.filter(r=>r.severity==='urgent').length);
+  const low=rig==='BASE'?[]:items.filter(i=>{const n=stock[i.item_code+'|'+rig];return i.reorder_point>0&&n!==undefined&&n<=i.reorder_point;})
+   .map(i=>({camp:i.discipline==='CAMP',text:(i.name_ar||i.name_en||i.item_code)+' = '+stock[i.item_code+'|'+rig]+' (الحد '+i.reorder_point+')'}));
+  if(low.length)yellow.push('أصناف تحت حد الطلب: '+low.length);
+  // repeated: two or more faults on the same equipment inside 90 days
+  const eopen=ewos.filter(w=>w.rig===rig&&!w.dead),faults={};
+  for(const w of [...mine.filter(w=>w.type==='CM'&&w.state!=='cancelled'),...eopen.filter(w=>w.type!=='PM')])
+   if(w.eq&&now-Date.parse(w.at)<=90*864e5)faults[w.eq]=(faults[w.eq]||0)+1;
+  const again=Object.entries(faults).filter(([,n])=>n>1).map(([eq,n])=>eq+' × '+n);
+  if(again.length)yellow.push('أعطال متكررة: '+again.join('، '));
+  const ddr=here('drl-ddr').filter(d=>(ddrActs[d.code]||[]).sort(seq).at(-1)?.act==='approve').sort((a,b)=>(b.date+(b.shift==='night'?2:1)).localeCompare(a.date+(a.shift==='night'?2:1)))[0];
+  const meals=here('camp-day').find(d=>d.date===day&&!voidDays.has(d.code));
+  const rigMoves=here('drl-move').filter(m=>mstate(m)==='active');
+  const trips=of('vtrip').filter(t=>['scheduled','enroute'].includes(t.state)&&(rigMoves.some(m=>m.code===t.move)||String(t.from).includes(rig)||String(t.to).includes(rig)));
+  return {rig,level:red.length?'red':yellow.length?'yellow':'green',reasons:[...red,...yellow],sections:[
+   ['آخر DDR معتمد',ddr?[ddr.date+' '+(ddr.shift==='night'?'ليل':'نهار')+' | '+ddr.well+' | العمق '+ddr.to+' '+ddr.unit+' | NPT '+(ddr.hours?.npt??0)+' س']:[]],
+   ['POB والوجبات',rig==='BASE'?[]:[(pobToday?'POB اليوم '+pob.count:'POB اليوم غير مسجل'+(pob?' (آخر '+pob.count+' في '+pob.code.slice(-10)+')':'')),
+    meals?'فطور '+meals.breakfast+' | غداء '+meals.lunch+' | عشاء '+meals.dinner+' | ليل '+meals.night+' | مقيمين '+meals.residents:'لا يوجد سجل وجبات اليوم']],
+   ['أوامر MECH / ELEC المفتوحة',[...mopen.sort(newest).map(w=>(w.disc||'MECH')+' | '+w.eq+' | '+w.type+' | '+w.state+' | '+w.text),...eopen.filter(w=>w.state!=='closed').sort(newest).map(w=>'ELEC | '+(w.eq||'-')+' | '+w.type+' | '+w.state+' | '+w.text)]],
+   ['السلامة',[...inc.map(x=>'حادث '+x.cls+' / '+x.sev+' | '+x.desc),...ptw.map(p=>'PTW '+p.type+' | '+p.state+(p.late?' ⚠ منتهي':'')+' | '+p.place),...jmp.map(x=>'JMP | '+x.route+(x.late?' ⚠ متأخر':''))]],
+   ['النقل',[...rigMoves.map(m=>'Rig Move | '+m.from+' ← '+m.to+' | الهدف '+m.target+(m.target<day?' ⚠ متأخر':'')),...trips.map(t=>'رحلة '+t.plate+' | '+t.from+' ← '+t.to+' | '+(t.state==='enroute'?'في الطريق':'مجدولة'))]],
+   ['المخيم والنواقص',[...camp.map(r=>(r.severity==='urgent'?'':'بلاغ | ')+r.equipment+' | '+r.text),...low.map(x=>(x.camp?'مخيم | ':'')+x.text)]]]};
+ });
+ const notes=of('exec-note').sort(newest).slice(0,200).map(n=>({to:n.to,priority:n.priority,due:n.due,text:n.text,by:n.by,at:n.recorded_at,late:n.due<day}));
+ return {today:day,rigs,notes,targets:NOTE_TO,priorities:PRIORITY};
+}
+async function execNote(request,id,call){
+ const op=String(request.headers.get('X-Op-Id')||'');if(!/^[\w-]{8,60}$/.test(op))bad('معرف العملية ناقص');
+ const b=await request.json(),text=clean(b.text,500),due=clean(b.due,10),at=stamps(request);
+ if(b.action!=='exec-note')bad('الإجراء غير متاح');
+ if(!NOTE_TO.includes(b.to)||!Object.hasOwn(PRIORITY,b.priority))bad('اختر الجهة والأولوية');
+ if(!text||!iso(due)||due<new Date(Date.now()+72e5).toISOString().slice(0,10))bad('النص إلزامي، وموعد الاستحقاق اليوم أو بعده');
+ try{await call('POST','WH%20Doc',{code:'EXN-'+id+'-'+op,kind:'exec-note',site:RIGS.includes(b.to)?b.to:'LAHIB',data:JSON.stringify({to:b.to,priority:b.priority,due,text,by:id,op,...at})});}
+ catch(e){if(e.message!=='erp 409')throw e;bad('مسجلة من قبل');}
+ return 'سجلت الملاحظة';
+}
 export async function dash(request,env,reply,id,head){
  try{
   const post=request.method==='POST',fleet=id==='014',camp=id==='016',admin=id==='001'||id==='002';
-  if((!fleet&&!camp&&!admin)||(post&&!fleet&&!camp))return reply({error:'not_allowed'},403);
+  if((!fleet&&!camp&&!admin)||(post&&!fleet&&!camp&&!admin))return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('dash')==='probe')return reply({role:id},200,head);
   const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
@@ -64,6 +148,10 @@ export async function dash(request,env,reply,id,head){
    await call('PUT',path,{status:close?'closed':'open',data:JSON.stringify(x),modified:d.modified});
    return reply({ok:close?'أغلق البلاغ':'سجلت الملاحظة'},200,head);
   }
+  const exec=new URL(request.url).searchParams.get('dash')==='exec';
+  if(exec&&!admin)return reply({error:'not_allowed'},403);
+  if(admin&&post)return reply({ok:await execNote(request,id,call)},200,head); // the only write open to 001 / 002
+  if(exec)return reply(await execView(list),200,head);
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
@@ -296,5 +384,5 @@ export async function dash(request,env,reply,id,head){
   const openPo=Math.round(prs.filter(p=>p.status==='ordered'&&p.po).reduce((n,p)=>n+(p.qty-p.received-(p.credited||0))*p.po.price,0));
   waiting.push({text:'استثناءات الصلاحية والاستلام',link:'/gate'});
   return reply({role:id,sites,waiting,value:Math.round(value),openPo,unpriced,...fleetView},200,head);
- }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+ }catch(e){return e.user?reply({error:e.message},409):reply({error:request.method==='POST'?'write_failed_check_log':'erp_unavailable'},503);}
 }
