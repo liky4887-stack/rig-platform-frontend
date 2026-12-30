@@ -97,7 +97,7 @@ async function drl(request,env,reply,id,head){
    return (await r.json()).data;
   };
   const add=async(code,kind,site,data)=>{try{await call('POST','WH%20Doc',{code,kind,site,data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
-  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['drl-ddr','drl-ts','drl-act','drl-rel','drl-mill','drl-move','drl-stage','pob']],...(rig?[['site','=',rig]]:[])]))))
+  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['drl-ddr','drl-ts','drl-act','drl-rel','drl-mill','drl-move','drl-stage','drl-bha','drl-csg','pob']],...(rig?[['site','=',rig]]:[])]))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
   const acts=ref=>docs.filter(d=>d.kind==='drl-act'&&d.ref===ref).sort((a,b)=>a.seq-b.seq);
   const state=d=>({approve:'approved',return:'returned',void:'void'})[acts(d.code).at(-1)?.act]||'draft';
@@ -111,6 +111,7 @@ async function drl(request,env,reply,id,head){
   const pobOf=(r,date)=>{const p=docs.find(d=>d.code==='POB-'+r+'-'+date);return p?p.count:null;};
   const of=k=>docs.filter(d=>d.kind===k).sort((a,b)=>b.synced_at.localeCompare(a.synced_at));
   const rels=of('drl-rel').map(shape),mills=of('drl-mill').map(shape);
+  const bhas=of('drl-bha').map(shape),csgs=of('drl-csg').map(shape);
   const STAGES=['rigdown','move','rigup'];
   const moves=of('drl-move').map(m=>{
    const events=docs.filter(d=>d.kind==='drl-stage'&&d.ref===m.code).sort((a,b)=>a.seq-b.seq),stages={};
@@ -120,6 +121,13 @@ async function drl(request,env,reply,id,head){
   });
   if(fleet)return post?reply({error:'read_only_code'},403):reply({role:id,who:'014',rig:null,lead:false,ddrs:[],summary:[],timesheet:[],releases:[],mills:[],moves},200,head);
   if(!post){
+   // drl-c: dated archive (own rig; 001/002 see approved DDR only, as on the screen)
+   const qs=new URL(request.url).searchParams;
+   if(qs.has('from')||qs.has('to')){
+    const from=qs.get('from')||'',to=qs.get('to')||'',iso=v=>/^\d{4}-\d\d-\d\d$/.test(v),within=v=>v>=from&&v<=to,lib=v=>new Date(Date.parse(v)+72e5).toISOString().slice(0,10);
+    if(!iso(from)||!iso(to)||from>to)return reply({error:'اختر من تاريخ وإلى تاريخ بشكل صحيح'},409);
+    return reply({ddr:(boss?ddrs.filter(d=>d.state==='approved'):ddrs).filter(d=>within(d.date)),release:rels.filter(r=>within(lib(r.released))),mill:mills.filter(m=>within(m.date)),move:moves.filter(m=>(m.start<=to&&m.target>=from)||m.events.some(e=>within(lib(e.recorded_at)))),bha:bhas.filter(x=>within(x.date)),casing:csgs.filter(x=>within(x.date))},200,head);
+   }
    const sum={};
    for(const d of ddrs.filter(d=>d.state==='approved')){
     const k=d.rig+'|'+d.well+'|'+d.unit,s=sum[k]||(sum[k]={rig:d.rig,well:d.well,unit:d.unit,progress:0,npt:0,rigdown:0,depth:0,last:'',dates:[]});
@@ -129,7 +137,7 @@ async function drl(request,env,reply,id,head){
    }
    const summary=Object.values(sum).map(({dates,last,...s})=>({...s,progress:Math.round(s.progress*100)/100,days:dates.length,date:last.slice(0,10)}));
    const rows=(boss?ts.filter(t=>t.state==='approved'):ts).slice(0,boss?2000:300).map(t=>({...t,pob:pobOf(t.rig,t.date)}));
-   return reply({role:id,who:who||'MGMT',rig,lead,ddrs:(boss?ddrs.filter(d=>d.state==='approved'):ddrs).slice(0,60),summary,timesheet:rows,releases:rels.slice(0,60),mills:mills.slice(0,100),moves:moves.slice(0,60)},200,head);
+   return reply({role:id,who:who||'MGMT',rig,lead,ddrs:(boss?ddrs.filter(d=>d.state==='approved'):ddrs).slice(0,60),summary,timesheet:rows,releases:rels.slice(0,60),mills:mills.slice(0,100),moves:moves.slice(0,60),bha:bhas.slice(0,60),casing:csgs.slice(0,60)},200,head);
   }
   if(boss)return reply({error:'read_only_code'},403);
   const b=await request.json(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig+'-'+who;
@@ -174,6 +182,20 @@ async function drl(request,env,reply,id,head){
    if(!(qty>0&&Number.isInteger(qty)&&qty<=1e5)||!(length>0&&length<=1e6))bad('العدد والطول الإجمالي غير صحيح');
    await add('MIL-'+rig+'-'+op,'drl-mill',rig,{well,heat,pipe:b.pipe,size,grade,weight:clean(b.weight,30),qty,length,unit:b.unit==='ft'?'ft':'m',inspection:clean(b.inspection,500),date:day,...stamp});return done('حفظت المسودة، تنتظر TP/NTP');
   }
+  if(b.action==='drl-bha'){
+   if(who!=='DRL')bad('المسودة يكتبها DRL');goodDay();
+   const well=clean(b.well,40).toUpperCase(),bit=clean(b.bit,40),type=clean(b.type,60),size=clean(b.size,20),dull=clean(b.dull,80),din=num(b.din),dout=num(b.dout),hrs=num(b.hrs);
+   if(!well||!bit||!type||!size||!dull||!['m','ft'].includes(b.unit))bad('البئر ورقم البِت والنوع والمقاس وحالة البلى إلزامية');
+   if(!(din>=0&&dout>=din&&dout<=1e5&&hrs>0&&hrs<=1000))bad('أعماق الدخول والخروج والساعات غير صحيحة');
+   await add('BHA-'+rig+'-'+op,'drl-bha',rig,{date:day,well,bit,type,size,bha:clean(b.bha,400),unit:b.unit,din,dout,hrs,rop:Math.round((dout-din)/hrs*100)/100,dull,...stamp});return done('حفظت المسودة، تنتظر TP/NTP');
+  }
+  if(b.action==='drl-csg'){
+   if(!lead)bad('سجل التغليف يرفعه TP / NTP');goodDay();
+   const well=clean(b.well,40).toUpperCase(),size=clean(b.size,20),weight=clean(b.weight,30),depth=num(b.depth),volume=num(b.volume),density=num(b.density),pressure=num(b.pressure);
+   if(!well||!size||!weight||!['m','ft'].includes(b.unit)||!['pass','fail'].includes(b.result))bad('البئر والقطر والوزن ونتيجة الاختبار إلزامية');
+   if(!(depth>0&&depth<=1e5&&volume>0&&volume<=1e5&&density>0&&density<=30&&pressure>0&&pressure<=30000))bad('العمق وحجم وكثافة الأسمنت (ppg) وضغط الاختبار (psi) غير صحيحة');
+   await add('CSG-'+rig+'-'+op,'drl-csg',rig,{date:day,well,size,weight,unit:b.unit,depth,volume,density,pressure,result:b.result,notes:clean(b.notes,500),...stamp});return done('حفظ سجل التغليف، ينتظر الاعتماد');
+  }
   const isDate=v=>/^\d{4}-\d\d-\d\d$/.test(v);
   if(b.action==='drl-move'){
    if(!lead)bad('خطة النقل لـ TP / NTP');
@@ -199,7 +221,7 @@ async function drl(request,env,reply,id,head){
   }
   if(b.action==='drl-act'){
    if(!lead)bad('الاعتماد لـ TP / NTP');
-   const d=[...ddrs,...ts,...rels,...mills].find(d=>d.code===b.ref),act=b.act,note=clean(b.note,300);
+   const d=[...ddrs,...ts,...rels,...mills,...bhas,...csgs].find(d=>d.code===b.ref),act=b.act,note=clean(b.note,300);
    if(!d)bad('السجل غير متاح لك');
    const now_=state(d),may={approve:now_==='draft',return:now_==='draft'&&d.kind!=='drl-ts',void:now_==='approved'||(d.kind==='drl-ts'&&now_==='draft')};
    if(!may[act])bad('الإجراء غير متاح لهذه الحالة');

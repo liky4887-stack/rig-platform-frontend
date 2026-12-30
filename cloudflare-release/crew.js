@@ -100,6 +100,33 @@ const ml=tab('Mill Sheet ('+d.mills.length+')');
 if(d.who==='DRL'){const f=block(ml,'مسودة جديدة'),well=field(f,'رقم البئر'),heat=field(f,'Heat No / الدفعة'),pipe=select(f,'النوع',Object.entries(PIPE)),size=field(f,'المقاس'),grade=field(f,'الدرجة'),weight=field(f,'الوزن'),qty=field(f,'عدد المواسير','number'),len=field(f,'الطول الإجمالي','number'),unit=select(f,'الوحدة',[['m','متر'],['ft','قدم']]),insp=field(f,'ملاحظات الفحص');
  button(f,'حفظ المسودة',async()=>{if(!well.value.trim()||!heat.value.trim()||!size.value.trim()||!grade.value.trim()||!qty.value||!len.value){alert('أكمل الحقول الأساسية');return}if(await queue({action:'drl-mill',date:today,well:well.value,heat:heat.value,pipe:pipe.value,size:size.value,grade:grade.value,weight:weight.value,qty:qty.value,length:len.value,unit:unit.value,inspection:insp.value}))heat.value=qty.value=len.value=insp.value=''})}
 filtered(ml,DOC,d.mills,(x,v)=>x.state===v,(x,list)=>{const a=block(list,x.rig+' | '+x.well+' | Heat '+x.heat+' | '+ST[x.state]);line(a,PIPE[x.pipe]+' '+x.size+' | '+x.grade+(x.weight?' | '+x.weight:'')+' | '+x.qty+' ماسورة | '+x.length+' '+x.unit);if(x.inspection)line(a,'الفحص: '+x.inspection);decide(a,x)});
+// drl-c: BHA / Bit, Casing / Cementing
+const UNIT=[['m','متر'],['ft','قدم']],RES={pass:'ناجح',fail:'راسب'};
+const bhaText=x=>[x.rig+' | '+x.date+' | '+x.well+' | '+ST[x.state],'Bit '+x.bit+' | '+x.type+' | '+x.size+(x.bha?' | BHA: '+x.bha:''),'العمق '+x.din+' → '+x.dout+' '+x.unit+' | '+x.hrs+' س | ROP '+x.rop+' | Dull '+x.dull];
+const csgText=x=>[x.rig+' | '+x.date+' | '+x.well+' | '+ST[x.state],'Casing '+x.size+' | '+x.weight+' | عمق '+x.depth+' '+x.unit,'أسمنت '+x.volume+' bbl | '+x.density+' ppg | اختبار '+x.pressure+' psi '+RES[x.result]+(x.notes?' | '+x.notes:'')];
+const bt=tab('BHA و Bit Record ('+d.bha.length+')');
+if(d.who==='DRL'){const f=block(bt,'مسودة جديدة'),date=field(f,'التاريخ','date'),well=field(f,'البئر'),bit=field(f,'رقم البِت'),type=field(f,'النوع'),size=field(f,'المقاس'),bha=field(f,'مكونات BHA (مختصر)'),unit=select(f,'الوحدة',UNIT),din=field(f,'عمق الدخول','number'),dout=field(f,'عمق الخروج','number'),hrs=field(f,'ساعات البِت','number'),dull=field(f,'Dull Grading (IADC)');date.value=today;
+ button(f,'حفظ المسودة',async()=>{if([well,bit,type,size,din,dout,hrs,dull].some(i=>!i.value.trim())){alert('أكمل الحقول الأساسية');return}if(await queue({action:'drl-bha',date:date.value,well:well.value,bit:bit.value,type:type.value,size:size.value,bha:bha.value,unit:unit.value,din:din.value,dout:dout.value,hrs:hrs.value,dull:dull.value}))bit.value=din.value=dout.value=hrs.value=dull.value=''})}
+filtered(bt,DOC,d.bha,(x,v)=>x.state===v,(x,list)=>{const a=block(list);for(const t of bhaText(x))line(a,t);decide(a,x)});
+const cs=tab('Casing و Cementing ('+d.casing.length+')');
+if(d.lead){const f=block(cs,'سجل جديد'),date=field(f,'التاريخ','date'),well=field(f,'البئر'),size=field(f,'قطر التغليف'),weight=field(f,'الوزن'),unit=select(f,'وحدة العمق',UNIT),depth=field(f,'Casing Depth','number'),vol=field(f,'حجم الأسمنت bbl','number'),den=field(f,'كثافة الأسمنت ppg','number'),pr=field(f,'ضغط اختبار البطانة psi','number'),res=select(f,'نتيجة الاختبار',[['','اختر'],['pass','ناجح'],['fail','راسب']]),notes=field(f,'ملاحظات');date.value=today;
+ button(f,'رفع السجل',async()=>{if([well,size,weight,depth,vol,den,pr,res].some(i=>!i.value.trim())){alert('أكمل الحقول الأساسية');return}if(await queue({action:'drl-csg',date:date.value,well:well.value,size:size.value,weight:weight.value,unit:unit.value,depth:depth.value,volume:vol.value,density:den.value,pressure:pr.value,result:res.value,notes:notes.value}))depth.value=vol.value=den.value=pr.value=res.value=notes.value=''})}
+filtered(cs,DOC,d.casing,(x,v)=>x.state===v,(x,list)=>{const a=block(list);for(const t of csgText(x))line(a,t);decide(a,x)});
+// dated archive and print
+const preview=(title,lines)=>{const page=el('div',{className:'print',dir:'rtl'}),bar=el('p',{className:'noprint'}),css=el('style',{textContent:'@media print{body>*:not(.print),.noprint{display:none!important}}'}),text=el('pre',{textContent:[title,'',...lines,'','TP / NTP: ................   التوقيع: ................   التاريخ: ................'].join('\n')}),hidden=[...document.body.children].filter(x=>!x.hidden);
+ text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.9 sans-serif;text-align:right';
+ for(const [label,fn] of [['طباعة الآن',()=>window.print()],['رجوع',()=>{page.remove();for(const x of hidden)x.hidden=false}]]){const n=el('button',{textContent:label,onclick:fn});n.style.cssText='padding:9px 12px;margin:4px';bar.append(n)}
+ page.append(bar,text,css);for(const x of hidden)x.hidden=true;document.body.append(page);window.scrollTo(0,0)};
+const REP={ddr:['DDR',x=>[x.rig+' | '+x.date+' '+(x.shift==='day'?'نهار':'ليل')+' | '+x.well+' | '+ST[x.state],'العمق '+x.from+' → '+x.to+' '+x.unit+' | Drilling '+x.hours.drilling+' | Tripping '+x.hours.tripping+' | Rig-Down '+x.hours.rigdown+' | NPT '+x.hours.npt,x.status+(x.mw?' | MW '+x.mw:'')+(x.vis?' | Vis '+x.vis:'')+(x.notes?' | '+x.notes:'')]],
+ release:['Release',x=>[x.rig+' | '+x.well+' | '+FINAL[x.final]+' | '+ST[x.state],new Date(x.released).toLocaleString('en-GB',{timeZone:'Africa/Tripoli'})+' | '+x.summary+(x.notes?' | '+x.notes:'')]],
+ mill:['Mill Sheet',x=>[x.rig+' | '+x.date+' | '+x.well+' | Heat '+x.heat+' | '+ST[x.state],PIPE[x.pipe]+' '+x.size+' | '+x.grade+' | '+x.qty+' ماسورة | '+x.length+' '+x.unit+(x.inspection?' | '+x.inspection:'')]],
+ move:['Rig Move Plan',x=>[x.rig+' | '+x.from+' → '+x.to+' | '+MS[x.state],'البدء '+x.start+' | الهدف '+x.target,Object.entries(SN).map(([k,n])=>n+': '+SS[x.stages[k].status]).join(' | ')]],
+ bha:['BHA / Bit',bhaText],casing:['Casing / Cementing',csgText]};
+const ar=tab('الأرشيف والطباعة حسب التاريخ'),kind=select(ar,'التقرير',[['all','الكل'],...Object.entries(REP).map(([k,v])=>[k,v[0]])]),from=field(ar,'من تاريخ','date'),to=field(ar,'إلى تاريخ','date'),msg=el('div');
+button(ar,'عرض وطباعة',async()=>{msg.textContent='جار التحميل';
+ try{const r=await fetch(url+'&from='+from.value+'&to='+to.value,{credentials:'same-origin',cache:'no-store'}),j=await r.json();if(!r.ok){msg.textContent=j.error;return}msg.textContent='';
+  const lines=['من '+from.value+' إلى '+to.value];for(const [k,[name,text]] of Object.entries(REP)){if(kind.value!=='all'&&kind.value!==k)continue;lines.push('','== '+name+' ('+j[k].length+') ==');for(const x of j[k])lines.push(...text(x),'')}
+  preview('تقارير الحفر | '+(d.rig||'كل الحفارات'),lines)}catch{msg.textContent='تعذر التحميل. يحتاج إنترنت'}});ar.append(msg);
 moves();
 addEventListener('online',async()=>{if(await sync())reload()});paint();if(await sync())reload();
 })();
