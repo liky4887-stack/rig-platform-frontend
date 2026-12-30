@@ -33,10 +33,21 @@ async function hse(request,env,reply,id,head){
  const jsas=of('hse-jsa').map(x=>({...x,closed:done_(x.code)}));
  const jmps=of('hse-jmp').map(x=>{const closed=done_(x.code);return {...x,closed,late:!closed&&Date.parse(x.eta)<Date.now()};});
  const ptwLate=ptws.filter(p=>p.late),jmpLate=jmps.filter(x=>x.late);
+ const photosOf=async codes=>(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["data"]')+'&filters='+enc(JSON.stringify([['kind','=','hse-photo'],['code','in',codes]])))).map(d=>JSON.parse(d.data));
+ const slots=ref=>[1,2,3].map(n=>'HSPH-'+ref+'-'+n);
  if(!post){
   if(new URL(request.url).searchParams.get('hse')==='alerts')return rig?reply({error:'not_allowed'},403):reply({alerts,ptwLate,jmpLate},200,head);
-  const cut=kind=>{const x=all.filter(d=>d.kind===kind);return [...x.filter(d=>!d.closed),...x.filter(d=>d.closed).slice(0,40)];};
-  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),ptws:ptws.slice(0,100),jsas:jsas.slice(0,60),tbts:of('hse-tbt').slice(0,100),jmps:[...jmps.filter(x=>!x.closed),...jmps.filter(x=>x.closed).slice(0,40)],alerts:rig?[]:alerts},200,head);
+   // hes-d: photos of one visible record, and the dated archive
+  const qs=new URL(request.url).searchParams;
+  if(qs.has('shot')){const x=all.find(d=>d.code===qs.get('shot'));if(!x)return reply({error:'not_allowed'},403);return reply({photos:(await photosOf(slots(x.code))).map(p=>({img:p.img,by:p.by,at:p.recorded_at}))},200,head);}
+  if(qs.has('from')||qs.has('to')){
+   const from=qs.get('from')||'',to=qs.get('to')||'',iso=v=>/^\d{4}-\d\d-\d\d$/.test(v),lib=v=>new Date(Date.parse(v)+72e5).toISOString().slice(0,10),within=v=>lib(v)>=from&&lib(v)<=to;
+   if(!iso(from)||!iso(to)||from>to)return reply({error:'اختر من تاريخ وإلى تاريخ بشكل صحيح'},409);
+   const rec=x=>within(x.recorded_at);
+   return reply({stops:all.filter(d=>d.kind==='hse-stop'&&rec(d)),incidents:all.filter(d=>d.kind==='hse-inc'&&rec(d)),ptws:ptws.filter(p=>rec(p)||within(p.start)||p.events.some(rec)),jsas:jsas.filter(rec),jmps:jmps.filter(x=>rec(x)||within(x.depart)),tbts:of('hse-tbt').filter(x=>x.date>=from&&x.date<=to)},200,head);
+  }
+ const cut=kind=>{const x=all.filter(d=>d.kind===kind);return [...x.filter(d=>!d.closed),...x.filter(d=>d.closed).slice(0,40)];};
+  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),ptws:[...ptws.filter(p=>!['closed','cancelled'].includes(p.state)),...ptws.filter(p=>['closed','cancelled'].includes(p.state)).slice(0,100)],jsas:jsas.slice(0,60),tbts:of('hse-tbt').slice(0,100),jmps:[...jmps.filter(x=>!x.closed),...jmps.filter(x=>x.closed).slice(0,40)],alerts:rig?[]:alerts},200,head);
  }
  if(boss)return reply({error:'read_only_code'},403);
  const b=await request.json(),now=new Date().toISOString(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig?rig+'-HES':id;
@@ -47,16 +58,20 @@ async function hse(request,env,reply,id,head){
  const date=v=>/^\d{4}-\d\d-\d\d$/.test(v);
  const capaOf=()=>{const action=clean(b.action_text,200),owner=clean(b.owner,60),due=clean(b.due,10);
   if(!action&&!owner&&!due)return null;if(!action||!owner||!date(due))bad('الإجراء التصحيحي يحتاج: الإجراء والمسؤول وتاريخ الاستحقاق');return {action,owner,due};};
+ if(b.photo&&!(/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(b.photo)&&b.photo.length<=220000))bad('الصورة غير صالحة أو كبيرة');
+ const savePhoto=async ref=>{if(!b.photo)return;if((await photosOf(slots(ref))).some(p=>p.op===op))return;for(const c of slots(ref))if(await add(c,'hse-photo',rig,{ref,img:b.photo,op,...stamp}))return;bad('الحد 3 صور لكل سجل');};
  if(b.action==='site-hse-stop'||b.action==='site-hse-inc'){
   if(!rig||b.rig!==rig)bad('الإضافة لضابط سلامة الحفارة نفسها فقط');
   const place=clean(b.place,60),desc=clean(b.desc,400);if(!place||!desc)bad('الموقع على الحفارة والوصف إلزاميان');
   if(b.action==='site-hse-stop'){
    const now_=clean(b.fix,300);if(!STOP.includes(b.type)||!now_)bad('النوع والإجراء الفوري إلزاميان');
    const fresh=await add('HSS-'+rig+'-'+op,'hse-stop',rig,{type:b.type,place,desc,fix:now_,...stamp});
+   await savePhoto('HSS-'+rig+'-'+op);
    return done(fresh?'سجلت بطاقة التوقف':'مسجلة من قبل');
   }
   if(!CLS[b.cls]||!SEV.includes(b.sev))bad('التصنيف والشدة إلزاميان');
   const capa=capaOf(),fresh=await add('HSI-'+rig+'-'+op,'hse-inc',rig,{cls:b.cls,sev:b.sev,place,desc,rca:clean(b.rca,400),capa,...stamp});
+  await savePhoto('HSI-'+rig+'-'+op);
   return done(!fresh?'مسجل من قبل':serious(b)?'سجل الحادث وظهر تنبيه للإدارة. اتصل بالراديو/الهاتف أيضاً':'سجل البلاغ');
  }
  const when=v=>{const n=Date.parse(v);if(!Number.isFinite(n))bad('أدخل التاريخ والوقت');return new Date(n).toISOString();};
@@ -111,6 +126,7 @@ async function hse(request,env,reply,id,head){
   return done('تم');
  }
  const x=all.find(d=>d.code===b.ref);if(!x)bad('السجل غير متاح لك');
+ if(b.action==='site-hse-photo'){own();if(x.closed||!b.photo)bad('اختر صورة لسجل مفتوح');await savePhoto(x.code);return done('حفظت الصورة');}
  if(b.action==='site-hse-capa'&&x.kind==='hse-inc'){
   if(x.closed)bad('السجل مغلق');const capa=capaOf();if(!capa)bad('اكتب الإجراء والمسؤول والتاريخ');
   await add('HSC-'+x.rig+'-'+op,'hse-capa',x.rig,{ref:x.code,...capa,...stamp});return done('أضيف الإجراء التصحيحي');
