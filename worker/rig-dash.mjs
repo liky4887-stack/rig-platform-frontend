@@ -40,7 +40,7 @@ const SITES=['LAHIB',...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2
 export async function dash(request,env,reply,id,head){
  try{
   const post=request.method==='POST',fleet=id==='014',camp=id==='016',admin=id==='001'||id==='002';
-  if((!fleet&&!camp&&!admin)||(post&&!fleet))return reply({error:'not_allowed'},403);
+  if((!fleet&&!camp&&!admin)||(post&&!fleet&&!camp))return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('dash')==='probe')return reply({role:id},200,head);
   const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
@@ -49,10 +49,25 @@ export async function dash(request,env,reply,id,head){
    return (await r.json()).data;
   };
   const list=(type,fields,filters=[],extra='')=>call('GET',enc(type)+'?limit_page_length=0&fields='+enc(JSON.stringify(fields))+'&filters='+enc(JSON.stringify(filters))+extra);
+  // 016 writes only here: note / close an open camp report. Add-only log, note required for both.
+  if(camp&&post){
+   if(!/^[\w-]{8,60}$/.test(request.headers.get('X-Op-Id')||''))bad('معرف العملية ناقص');
+   const b=await request.json(),note=clean(b.note,300),close=b.action==='camp-close',code=String(b.code||'');
+   if(!close&&b.action!=='camp-note')bad('الإجراء غير متاح');
+   if(!note)bad(close?'ملاحظة الإغلاق إلزامية':'اكتب الملاحظة');
+   if(!/^CRW-/.test(code))bad('البلاغ غير متاح');
+   const path='WH%20Doc/'+enc(code),d=await call('GET',path),x=JSON.parse(d.data);
+   if(d.kind!=='crew'||x.by!=='CAMP'||d.status!=='open')bad('البلاغ غير متاح أو مغلق');
+   const at=stamps(request);
+   x.log=[...(x.log||[]),at.recorded_at.slice(0,19)+'Z '+id+(close?' أغلق':'')+': '+note];
+   x.audit=[...(x.audit||[]),{by:id,action:close?'close':'note',note,...at}];
+   await call('PUT',path,{status:close?'closed':'open',data:JSON.stringify(x),modified:d.modified});
+   return reply({ok:close?'أغلق البلاغ':'سجلت الملاحظة'},200,head);
+  }
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
-  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh','vlog','vtrip','drl-move','drl-stage','drv']]]);
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh','vlog','vtrip','drl-move','drl-stage','drv',...(camp?['camp-day','camp-void']:[])]]]);
   const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
   const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
@@ -228,7 +243,28 @@ export async function dash(request,env,reply,id,head){
   const pob=s=>of('pob').filter(p=>p.site===s).sort((a,b)=>b.code.slice(-10).localeCompare(a.code.slice(-10)))[0];
   if(camp){
    const mine=items.filter(i=>i.discipline==='CAMP'||i.discipline==='PPE');
-   return reply({role:id,sites:SITES.map(s=>{const p=pob(s);return {site:s,pob:p?p.count+' ('+p.code.slice(-10)+')':'-',stock:mine.map(i=>[label(i.item_code),stock[i.item_code+'|'+s]||0]).filter(x=>x[1]).map(x=>x.join(' = '))};})},200,head);
+   const voided=new Set(of('camp-void').map(v=>v.ref)),days=of('camp-day').filter(x=>x.date===day&&!voided.has(x.code));
+   const sites=SITES.map(s=>{
+    const p=pob(s),rig=s!=='LAHIB',today=!!p&&p.code.slice(-10)===day,m=days.find(x=>x.site===s);
+    return {site:s,rig,pob:p?p.count+' ('+p.code.slice(-10)+')':'-',pobToday:today,
+     meals:m?{breakfast:m.breakfast,lunch:m.lunch,dinner:m.dinner,night:m.night,residents:m.residents}:null,
+     over:!!(m&&today&&[m.breakfast,m.lunch,m.dinner,m.night,m.residents].some(n=>n>p.count)),
+     // only items that have moved through this rig: a never-stocked item is not listed
+     low:rig?mine.filter(i=>{const n=stock[i.item_code+'|'+s];return i.discipline==='CAMP'&&i.reorder_point>0&&n!==undefined&&n<=i.reorder_point;}).map(i=>label(i.item_code)+' = '+stock[i.item_code+'|'+s]+' (الحد '+i.reorder_point+')'):[],
+     stock:mine.map(i=>[label(i.item_code),stock[i.item_code+'|'+s]||0]).filter(x=>x[1]).map(x=>x.join(' = '))};
+   });
+   const reports=of('crew').filter(r=>r.by==='CAMP'&&r.status==='open').sort((a,b)=>(b.severity==='urgent')-(a.severity==='urgent')||String(b.at).localeCompare(String(a.at)))
+    .map(r=>({code:r.code,rig:r.site,at:r.at,fault:r.type==='campfault',to:r.to||[],progress:!!r.progress,equipment:r.equipment,text:r.text,log:r.log||[]}));
+   // requests past approval, by RXX-CAMP or RXX-STORE. Capped to stay within the Worker subrequest limit.
+   const by=SITES.slice(1).flatMap(s=>[s+'-CAMP',s+'-STORE']);
+   const names=states=>list('WH Transfer',['name','requested_by'],[['requested_by','in',by],['state','in',states]],'&order_by=creation%20desc');
+   const [live,ended]=await Promise.all([names(['Approved','Picked','In Transit','Disputed']),names(['Received','Closed'])]);
+   const first=l=>[...l].sort((a,b)=>String(b.requested_by).endsWith('-CAMP')-String(a.requested_by).endsWith('-CAMP'));
+   const pick=[...first(live).slice(0,25),...first(ended).slice(0,8)];
+   const docs2=await Promise.all(pick.map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
+   const requests=docs2.filter(t=>String(t.requested_by).endsWith('-CAMP')||t.lines.some(l=>item(l.item).discipline==='CAMP')).map(t=>({name:t.name,rig:t.rig,by:t.requested_by,state:t.state,
+    lines:t.lines.map(l=>({label:label(l.item),asked:l.qty_requested,sent:l.qty_sent??null,got:['Received','Disputed','Closed'].includes(t.state)?l.qty_received??null:null,short:l.qty_short||0,damaged:l.qty_damaged||0}))}));
+   return reply({role:id,today:day,sites,reports,requests,unchecked:live.length+ended.length-pick.length},200,head);
   }
   const prices=Object.fromEntries(of('price').map(p=>[p.code.slice(2),p.price]));
   const emg=(await transfers([['emergency','=',1]],60)).map(t=>{const g=[...String(t.audit_log||'').matchAll(/#EMG:(\S+)/g)].map(m=>m[1]),at=(g.find(x=>x.startsWith('open:'))||'').slice(5);

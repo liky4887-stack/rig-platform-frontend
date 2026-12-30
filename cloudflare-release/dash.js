@@ -128,7 +128,39 @@ if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy
   const clear=el('button',{textContent:'مسح التوقيع',onclick:()=>{x.clearRect(0,0,300,120);drawn=false}});save.style.cssText=clear.style.cssText='padding:9px 12px;margin:4px';a.append(save,clear)}
  return}
 if(d.role==='016'){go('/approve','اعتماد الطلبات');go('/parts','رابش CAMP');
- for(const s of d.sites){const h=el('details'),t=el('summary',{textContent:s.site+' | POB '+s.pob+' | أصناف '+s.stock.length});t.style.padding='10px 0';h.append(t,...s.stock.map(x=>el('div',{textContent:x})));main.append(h)}return}
+ const red=a=>{a.style.borderColor='#B91C1C';a.style.color='#B91C1C'};
+ const line=(a,t)=>a.append(el('div',{textContent:t}));
+ const fold=(title,open)=>{const h=el('details',{open}),t=el('summary',{textContent:title});t.style.cssText='padding:10px 0;font-weight:bold';h.append(t);main.append(h);return h};
+ const send=async(btn,data)=>{btn.disabled=true;
+  try{const res=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},body:JSON.stringify(data)}),j=await res.json();out.textContent=res.ok?j.ok:j.error;window.scrollTo(0,0);if(res.ok)setTimeout(()=>location.reload(),1200);else btn.disabled=false}
+  catch{out.textContent='انقطع الاتصال. حدث الصفحة وراجع السجل';btn.disabled=false}};
+ // per-rig alerts
+ const rigs=d.sites.filter(s=>s.rig),missing=rigs.filter(s=>!s.pobToday).map(s=>s.site);
+ if(missing.length)red(card('🚨 POB اليوم غير مسجل: '+missing.join('، ')));
+ const al=fold('تنبيهات الحفارات '+d.today,true);
+ for(const s of rigs){const m=s.meals,a=card(s.site+' | POB '+(s.pobToday?s.pob:'اليوم غير مسجل'+(s.pob==='-'?'':' (آخر '+s.pob+')')),al);
+  line(a,m?'فطور '+m.breakfast+' | غداء '+m.lunch+' | عشاء '+m.dinner+' | ليل '+m.night+' | مقيمين '+m.residents:'لا يوجد سجل وجبات اليوم');
+  if(s.over)line(a,'⚠ الوجبات أو المقيمين أكثر من POB');
+  for(const x of s.low)line(a,'⚠ تحت حد الطلب: '+x);
+  if(!s.pobToday||s.over||s.low.length)red(a)}
+ // open camp notes and faults
+ const rp=fold('بلاغات وملاحظات المخيم المفتوحة ('+d.reports.length+')',true);if(!d.reports.length)card('لا توجد بلاغات مفتوحة',rp);
+ for(const r of d.reports){const a=card(r.rig+' | '+String(r.at).slice(0,10)+' | '+(r.fault?'عطل ← '+r.to.join('، ')+(r.progress?' | قيد التنفيذ':''):'ملاحظة / احتياج')+' | '+r.equipment+' | '+r.text,rp);
+  for(const l of r.log)a.append(el('small',{textContent:l,style:'display:block'}));
+  const n=el('input',{placeholder:'ملاحظة (إلزامية)'});n.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';a.append(n);
+  for(const [text,action] of [['إضافة ملاحظة','camp-note'],['إغلاق','camp-close']]){const b=el('button',{textContent:text,onclick:()=>{if(!n.value.trim()){out.textContent='اكتب الملاحظة';window.scrollTo(0,0);return}if(confirm(text+'؟'))send(b,{action,code:r.code,note:n.value})}});b.style.cssText='padding:9px 12px;margin:4px';a.append(b)}}
+ // requests after approval
+ const AR={Approved:'معتمد، لم يشحن',Picked:'جُهز، لم يخرج',['In Transit']:'في الطريق',Received:'مستلم',Disputed:'فيه فرق',Closed:'مغلق'};
+ const rq=fold('متابعة طلبات المخيمات ('+d.requests.length+')',false);if(!d.requests.length)card('لا توجد طلبات',rq);
+ if(d.unchecked)line(rq,'لم تفحص '+d.unchecked+' طلبات (الأقدم أو طلبات مخازن)');
+ for(const t of d.requests){const a=card(t.rig+' | '+t.name+' | '+(AR[t.state]||t.state)+' | طلب '+t.by,rq);let diff=t.state==='Disputed';
+  for(const l of t.lines){const unsent=l.sent===null?0:l.asked-l.sent;
+   line(a,l.label+' | مطلوب '+l.asked+' | مشحون '+(l.sent??'-')+' | مستلم '+(l.got??'-'));
+   const gap=[unsent>0?'لم يشحن '+unsent:'',l.short?'ناقص '+l.short:'',l.damaged?'تالف '+l.damaged:''].filter(Boolean).join(' | ');
+   if(gap){line(a,'الفرق: '+gap);diff=true}}
+  if(diff)red(a)}
+ const st=fold('أرصدة CAMP / PPE',false);
+ for(const s of d.sites){const h=el('details'),t=el('summary',{textContent:s.site+' | أصناف '+s.stock.length});t.style.padding='6px 0';h.append(t,...s.stock.map(x=>el('div',{textContent:x})));st.append(h)}return}
 card('قيمة المخزون '+d.value+' د.ل | أوامر شراء مفتوحة '+d.openPo+' د.ل'+(d.unpriced?' | أرصدة بدون سعر: '+d.unpriced:''));
 main.append(el('h3',{textContent:'بانتظار قرارك ('+d.waiting.length+')'}));for(const w of d.waiting)go(w.link,'فتح',card(w.text));
 main.append(el('h3',{textContent:'المواقع'}));
