@@ -8,6 +8,10 @@ const INSPECT={'005':['MECH','FLEET'],'006':['ELEC'],'016':['CAMP'],'014':['FLEE
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
 const clean=(v,n=80)=>String(v??'').trim().slice(0,n);
+// an issued order that is still open after its delivery date (Libya time)
+export const overduePOs=(prs,label)=>{const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
+ return prs.filter(p=>p.po?.date&&p.po.date<today&&(p.status==='ordered'||p.pendingAmend)).map(p=>({code:p.code,no:p.po.no||p.code,supplier:p.po.supplier,date:p.po.date,days:Math.round((Date.parse(today)-Date.parse(p.po.date))/864e5),item:label(p.item),rest:p.qty-p.received-(p.credited||0)}));};
+const TERMS=['cash','net30','net60','transfer'];
 export async function buy(request,env,reply,id,head){
  let releasable=false;
  try{
@@ -23,7 +27,7 @@ export async function buy(request,env,reply,id,head){
   const [items,moves,docs]=await Promise.all([
    list('WH Item',['item_code','name_ar','name_en','discipline','has_serial','has_batch','bin']),
    list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','ref_doc','reverses','reason']),
-   list('WH Doc',['code','kind','status','data'],[['kind','in',['pr','price','cfg','supplier']]])]);
+   list('WH Doc',['code','kind','status','data'],[['kind','in',['pr','price','cfg','supplier','po-no']]])]);
   const item=c=>items.find(i=>i.item_code===c)||bad('صنف غير معروف');
   const label=c=>{const i=items.find(x=>x.item_code===c)||{};return c+' - '+(i.name_ar||i.name_en||'')};
   const kindOf=c=>item(c).discipline==='PPE'?'CAMP':item(c).discipline;
@@ -41,7 +45,7 @@ export async function buy(request,env,reply,id,head){
   const liveQ=p=>(p.quotes||[]).filter(q=>!q.voided);
   if(!post){
    const rows=(tech?[]:prs).map(p=>({...p,label:label(p.item),over:over(p.value)})).reverse();
-   return reply({role:id,rows,cats:CATS,suppliers:pur||boss?sups.map(({log,...s})=>s):[],
+   return reply({role:id,rows,overdue:tech?[]:overduePOs(prs,label),cats:CATS,suppliers:pur||boss?sups.map(({log,...s})=>s):[],
     items:wh?items.map(i=>({code:i.item_code,label:label(i.item_code),serial:!!i.has_serial,batch:!!i.has_batch})):[],
     waiting:waiting.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,label:label(t.lines[0].item),qty:t.lines[0].qty_requested-t.lines[0].qty_sent})),
     qi:wh||INSPECT[id]?qi.map(m=>({name:m.name,label:label(m.item),qty:m.qty,ref:m.ref_doc})):[],
@@ -51,7 +55,11 @@ export async function buy(request,env,reply,id,head){
   const week=(c,value,skip)=>{const rows=prs.filter(p=>p.item===c&&p.code!==skip&&p.status!=='cancelled'&&Date.now()-Number(p.code.slice(3))<7*864e5),total=rows.reduce((n,p)=>n+(p.value||0),value);return rows.length&&total>ceiling?Math.round(total):0;};
   // ledger totals already received against a PR, used to resume a half finished GRN
   const got=code=>moves.reduce((s,m)=>{if(!m.from_location&&m.ref_doc===code)s[String(m.reason).startsWith('GRN|')?1:0]+=m.qty;return s;},[0,0]);
-  const idle=p=>{if(p.grn)bad('يوجد استلام GRN غير مكتمل: سليم '+p.grn.good+' معيب '+p.grn.defect+'. أكمله أولاً');};
+  const idle=p=>{if(p.pendingAmend)bad('تعديل أمر الشراء ينتظر 001 و002');if(p.grn)bad('يوجد استلام GRN غير مكتمل: سليم '+p.grn.good+' معيب '+p.grn.defect+'. أكمله أولاً');};
+  const poNumber=async pr=>{const had=docs.find(d=>d.kind==='po-no'&&json(d).pr===pr);if(had)return had.code;
+   const year=new Date(Date.now()+72e5).getUTCFullYear();let n=docs.filter(d=>d.kind==='po-no'&&d.code.startsWith('PO-'+year+'-')).length;
+   for(let i=0;i<20;i++){const code='PO-'+year+'-'+String(++n).padStart(4,'0');try{await call('POST','WH%20Doc',{code,kind:'po-no',data:JSON.stringify({pr})});return code;}catch(e){if(e.message!=='erp 409')throw e;}}
+   throw Error('po number');};
   const b=await request.json(),done=ok=>reply({ok},200,head),qty=Number(b.qty),note=clean(b.note),now=new Date().toISOString().slice(0,19)+'Z';
   const move=m=>call('POST','WH%20Stock%20Move',{actor:id,...m});
   const load=async code=>{const d=await call('GET','WH%20Doc/'+enc(clean(code)));if(d.kind!=='pr')bad('الطلب غير موجود');return {d,p:JSON.parse(d.data)};};
@@ -80,7 +88,7 @@ export async function buy(request,env,reply,id,head){
    const {log,...was}=JSON.parse(d.data);
    await call('PUT','WH%20Doc/'+enc(d.code),{data:JSON.stringify({...data,...at(),log:[...(log||[]),{was,reason}]}),modified:d.modified});return done('حفظ المورد');
   }
-  const quoting=async()=>{const x=await load(b.code);if(!['approval','open'].includes(x.d.status))bad('العروض قبل أمر الشراء فقط');return x;};
+  const quoting=async()=>{const x=await load(b.code);if(!['approval','open'].includes(x.d.status)||x.p.pendingAmend)bad('العروض قبل أمر الشراء فقط');return x;};
   if(b.action==='rfq-quote'&&pur){
    const x=await quoting(),s=sups.find(s=>s.code===b.sid&&s.status==='active'),unit=Number(b.price),days=Number(b.days);
    if(!s||!(unit>0)||!(Number.isInteger(days)&&days>=0&&days<=730)||clean(b.days)==='')bad('المورد (نشط) والسعر ومدة التوريد إلزامية');
@@ -105,13 +113,14 @@ export async function buy(request,env,reply,id,head){
    await save(x,x.d.status,'اعتماد استثناء RFQ');return done(w.ok?'اعتمد الاستثناء':'يلزم الكود الآخر');
   }
   if(b.action==='pr-approve'&&boss){
-   const x=await load(b.code);if(x.d.status!=='approval')bad('لا ينتظر اعتماداً');
+   const x=await load(b.code);if(x.d.status!=='approval'&&!x.p.pendingAmend)bad('لا ينتظر اعتماداً');
    if(x.p.approvals.includes(id))bad('اعتمدت من قبل');
-   x.p.approvals.push(id);const all=x.p.approvals.length>1;if(all)x.p.approved=x.p.value;
+   x.p.approvals.push(id);const all=x.p.approvals.length>1;if(all){x.p.approved=x.p.value;delete x.p.pendingAmend;}
    await save(x,all?(x.p.po?'ordered':'open'):'approval','اعتماد');return done(all?'اكتمل الاعتماد':'يلزم الكود الآخر');
   }
   if(b.action==='pr-cancel'&&(wh||boss)){
    const x=await load(b.code);if(!['approval','open'].includes(x.d.status))bad('لا يلغى بعد أمر الشراء');
+   if(x.p.pendingAmend)bad('ارفض تعديل أمر الشراء أولاً');
    if(!note)bad('السبب إلزامي');
    // give the backorder back before closing the PR, so a failure never loses it
    const names=x.p.transfer?[{name:x.p.transfer}]:(await list('WH Transfer',['name'],[['state','in',['In Transit','Received','Disputed','Closed']]]));
@@ -132,9 +141,31 @@ export async function buy(request,env,reply,id,head){
     if(win.sid!==sup.code||unit>win.price+0.001)bad('أمر الشراء يطابق العرض الفائز: '+win.supplier+' @ '+win.price);
    }
    const higher=signed&&value>limit+0.001,split=!signed&&week(x.p.item,value,x.d.code),need=higher||(!signed&&(over(value)||!!split));
-   x.p.po={supplier,sid:sup.code,price:unit,date,...at()};x.p.value=value;
+   const terms=clean(b.terms,10);if(terms&&!TERMS.includes(terms))bad('شروط الدفع غير صحيحة');
+   x.p.po={supplier,sid:sup.code,price:unit,date,terms,no:await poNumber(x.d.code),v:1,...at()};x.p.value=value;
    if(higher){x.p.approvals=[];x.p.note+=' | ⚠ PO '+value+' أعلى من المعتمد '+limit;}else if(split){x.p.split=split;x.p.note+=' | ⚠ تجزئة محتملة: مجموع 7 أيام '+split;}
    await save(x,need?'approval':'ordered','PO '+supplier+' @ '+unit);return done(need?(higher?'السعر أعلى من المعتمد':split?'تجزئة محتملة':'تجاوز السقف')+': ينتظر 002 و001':'صدر أمر الشراء');
+  }
+  if(b.action==='po-amend'&&pur){
+   const x=await load(b.code),po=x.p.po;if(x.d.status!=='ordered'||!po)bad('التعديل لأمر شراء مفتوح فقط');
+   idle(x.p);if(x.p.closeReq)bad('يوجد طلب إقفال معلق');
+   const unit=Number(b.price),date=clean(b.date,10),terms=clean(b.terms,10),taken=x.p.received+(x.p.credited||0)+x.p.defective;
+   if(!(unit>0)||!/^\d{4}-\d\d-\d\d$/.test(date)||!TERMS.includes(terms)||!note)bad('السعر وتاريخ التسليم وشروط الدفع وسبب التعديل إلزامية');
+   if(!(qty>0&&qty<=1e6&&qty>=taken))bad('الكمية لا تقل عن المستلم: '+taken);
+   if(unit===po.price&&qty===x.p.qty&&date===po.date&&terms===(po.terms||''))bad('لا يوجد تغيير');
+   const value=unit*qty,higher=unit>po.price+0.001||value>x.p.qty*po.price+0.001;
+   x.p.versions=[...(x.p.versions||[]),{v:po.v||1,qty:x.p.qty,price:po.price,date:po.date,terms:po.terms||'',value:x.p.value,approvals:x.p.approvals,reason:note,...at()}];
+   x.p.qty=qty;x.p.po={...po,no:po.no||await poNumber(x.d.code),price:unit,date,terms,v:(po.v||1)+1};x.p.value=value;
+   if(higher){x.p.pendingAmend=true;x.p.approvals=[];}
+   await save(x,higher?'approval':x.p.received+(x.p.credited||0)>=qty?'closed':'ordered','تعديل PO نسخة '+x.p.po.v+': '+note);
+   return done(higher?'زيادة في السعر أو الإجمالي: ينتظر 001 و002':'حفظ التعديل');
+  }
+  if(b.action==='po-amend-reject'&&boss){
+   const x=await load(b.code);if(!x.p.pendingAmend)bad('لا يوجد تعديل معلق');if(!note)bad('سبب الرفض إلزامي');
+   const was=x.p.versions.at(-1),refused={v:x.p.po.v,qty:x.p.qty,price:x.p.po.price,date:x.p.po.date,terms:x.p.po.terms,value:x.p.value,reason:'مرفوض: '+note,...at()};
+   x.p.qty=was.qty;x.p.value=was.value;x.p.approvals=was.approvals;x.p.po={...x.p.po,price:was.price,date:was.date,terms:was.terms,v:x.p.po.v+1};
+   x.p.versions.push(refused);delete x.p.pendingAmend;
+   await save(x,'ordered','رفض تعديل PO: '+note);return done('رجع أمر الشراء لنسخته السابقة');
   }
   if(b.action==='pr-close'&&pur){
    const x=await load(b.code);if(x.d.status!=='ordered'||x.p.closeReq)bad('لا يمكن طلب الإقفال');
@@ -146,7 +177,7 @@ export async function buy(request,env,reply,id,head){
    await save(x,b.pass?'closed':'ordered',(b.pass?'وافق على الإقفال: ':'رفض الإقفال: ')+why);return done(b.pass?'أقفل أمر الشراء':'رفض الإقفال');
   }
   if(b.action==='pr-grn'&&wh){
-   const x=await load(b.code);if(x.d.status!=='ordered')bad('أمر الشراء غير مفتوح');
+   const x=await load(b.code);if(x.d.status!=='ordered'||x.p.pendingAmend)bad('أمر الشراء غير مفتوح');
    const good=Number(b.good)||0,defect=Number(b.defect)||0,rest=x.p.qty-x.p.received-(x.p.credited||0)-x.p.defective;
    if(!(good>=0&&defect>=0&&good+defect>0&&good+defect<=rest))bad('المتبقي للاستلام '+rest);
    if(defect&&!note)bad('صف العيب');

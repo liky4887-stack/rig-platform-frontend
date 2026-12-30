@@ -1,3 +1,4 @@
+import {overduePOs} from './rig-buy.mjs';
 // Central boards: fleet (014), camp (016), admin (001, 002).
 import {stamps} from './rig-time.mjs';
 import {opFailed} from './rig-ops.mjs';
@@ -229,8 +230,18 @@ export async function dash(request,env,reply,id,head){
  const mode=new URL(request.url).searchParams.get('dash');
  if(mode==='notes')return roleNotes(request,env,reply,id,head);
  if(mode==='supply')return supply(request,env,reply,id,head);
+ if(mode==='po'){
+  if(!['013','015','001','002'].includes(id))return reply({error:'not_allowed'},403);
+  if(!env.RIG_WH_KEY)return reply({error:'erp_key_missing'},503);
+  try{
+   const get=async path=>{const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{redirect:'manual',headers:{Authorization:'token '+env.RIG_WH_KEY,Accept:'application/json'}});if(!r.ok)throw Error('erp '+r.status);return (await r.json()).data;};
+   const [docs,items]=await Promise.all([get('WH%20Doc?limit_page_length=0&fields='+enc('["code","status","data"]')+'&filters='+enc('[["kind","=","pr"]]')),get('WH%20Item?limit_page_length=0&fields='+enc('["item_code","name_ar"]'))]);
+   const label=c=>c+' - '+(items.find(i=>i.item_code===c)?.name_ar||'');
+   return reply({overdue:overduePOs(docs.map(d=>({code:d.code,status:d.status,...JSON.parse(d.data)})),label)},200,head);
+  }catch{return reply({error:'erp_unavailable'},503);}
+ }
  // lets the desk show the board link to the roles that only have notes there (006 already has its own link)
- if(mode==='probe'&&(['003','005','013'].includes(id)||/^b\d\dc$/.test(id)))return reply({role:id},200,head);
+ if(mode==='probe'&&(['003','005','013','015'].includes(id)||/^b\d\dc$/.test(id)))return reply({role:id},200,head);
  try{
   const post=request.method==='POST',fleet=id==='014',camp=id==='016',admin=id==='001'||id==='002';
   if((!fleet&&!camp&&!admin)||(post&&!fleet&&!camp&&!admin))return reply({error:'not_allowed'},403);

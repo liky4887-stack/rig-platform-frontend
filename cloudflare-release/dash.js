@@ -16,8 +16,11 @@ const moveCard=async()=>{try{if(!d.role&&!r.ok)return false;const res=await fetc
  const act=j.moves.filter(m=>m.state==='active');if(!act.length)return false;const a=card('🚚 خطط نقل حفارات نشطة: '+act.length);
  for(const m of act)a.append(el('div',{textContent:(m.late?'⚠ ':'')+m.rig+' | '+m.from+' → '+m.to+' | الهدف '+m.target}));go('/crew','فتح خطط النقل',a);return true}catch{return false}};
 await moveCard();
+const poCard=async()=>{try{const res=await fetch('/api/rig-records/wh?dash=po',{credentials:'same-origin',cache:'no-store'});if(!res.ok)return false;const list=(await res.json()).overdue;if(!list.length)return false;
+ const a=card('⚠ أوامر شراء متأخرة التوريد: '+list.length);a.style.borderColor='#B91C1C';for(const o of list)a.append(el('div',{textContent:o.no+' | '+o.supplier+' | '+o.item+' | متأخر '+o.days+' يوم'}));go('/buy','فتح المشتريات',a);return true}catch{return false}};
+const poShown=await poCard();
 const hseShown=await hseCard();
-if(!r.ok){if(!await elecCard()&&!hseShown&&!(await fetch('/api/rig-records/wh?dash=notes',{credentials:'same-origin',cache:'no-store'})).ok&&!(await fetch('/api/rig-records/wh?dash=supply',{credentials:'same-origin',cache:'no-store'})).ok)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
+if(!r.ok){if(!await elecCard()&&!hseShown&&!poShown&&!(await fetch('/api/rig-records/wh?dash=notes',{credentials:'same-origin',cache:'no-store'})).ok&&!(await fetch('/api/rig-records/wh?dash=supply',{credentials:'same-origin',cache:'no-store'})).ok)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
 if(!['014','016'].includes(d.role))await elecCard();
 if(d.vehicles){
  for(const x of d.vehAlerts){const a=card((x.late?'🚨 ':'⚠ ')+x.text);if(x.late){a.style.borderColor='#B91C1C';a.style.color='#B91C1C'}}
