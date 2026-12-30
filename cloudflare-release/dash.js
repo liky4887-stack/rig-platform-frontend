@@ -127,7 +127,7 @@ if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy
    catch{out.textContent='انقطع الاتصال';save.disabled=false}}});
   const clear=el('button',{textContent:'مسح التوقيع',onclick:()=>{x.clearRect(0,0,300,120);drawn=false}});save.style.cssText=clear.style.cssText='padding:9px 12px;margin:4px';a.append(save,clear)}
  return}
-if(d.role==='016'){go('/approve','اعتماد الطلبات');go('/parts','رابش CAMP');
+if(d.role==='016'){go('/approve','اعتماد الطلبات');go('/parts','رابش CAMP');go('/crew','النظافة والأسرّة');
  const red=a=>{a.style.borderColor='#B91C1C';a.style.color='#B91C1C'};
  const line=(a,t)=>a.append(el('div',{textContent:t}));
  const fold=(title,open)=>{const h=el('details',{open}),t=el('summary',{textContent:title});t.style.cssText='padding:10px 0;font-weight:bold';h.append(t);main.append(h);return h};

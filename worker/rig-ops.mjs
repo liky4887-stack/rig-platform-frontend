@@ -11,7 +11,7 @@ function erp(env,key){return async(method,path,body)=>{
 const q=(type,fields,filters=[])=>enc(type)+'?limit_page_length=0&fields='+enc(JSON.stringify(fields))+'&filters='+enc(JSON.stringify(filters));
 const openCounts=async call=>(await call('GET',q('WH Doc',['code','site','status','data'],[['kind','=','count'],['status','in',['open','review']]]))).map(d=>({...d,data:JSON.parse(d.data)}));
 // A failed mechanic write releases its operation id for resend. Stock actions are never released.
-const RETRY=/^(mech-(?!part)|ho-|oil-step)/;
+const RETRY=/^(mech-(?!part)|ho-|oil-step|camp-(supply|loss|note|close)$)/;
 export async function opFailed(env,request,id){
  try{
   const op=String(request.headers.get('X-Op-Id')||'');if(!/^[\w-]{8,60}$/.test(op))return;

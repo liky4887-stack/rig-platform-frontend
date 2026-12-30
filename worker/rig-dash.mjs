@@ -1,5 +1,6 @@
 // Central boards: fleet (014), camp (016), admin (001, 002).
 import {stamps} from './rig-time.mjs';
+import {opFailed} from './rig-ops.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const VTYPE={truck:'شاحنة',pickup:'بيك أب',crane:'رافعة',tanker:'ناقلة'},VSTAT={active:'نشطة',service:'صيانة',stopped:'متوقفة'};
 const iso=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v+'T00:00:00Z').toJSON()?.slice(0,10)===v;
@@ -169,7 +170,7 @@ export function coverage(readings,pobOf){
  return Object.values(groups).map(g=>{
   g.sort((a,b)=>a.date.localeCompare(b.date));
   const x=g.at(-1),each=percap(x),before=g.slice(0,-1).slice(-30).map(percap).filter(v=>v!==null);
-  const avg=before.length>=3?mean(before):null,daily=mean(g.slice(-30).map(r=>r.qty)),days=daily>0?x.balance/daily:null;
+  const avg=before.length>=3?mean(before):null,daily=mean(g.slice(-30).map(r=>r.qty)),days=x.balance===0?0:daily>0?x.balance/daily:null;
   return {rig:x.rig,cat:x.cat,date:x.date,qty:x.qty,balance:x.balance,pob:pobOf(x.rig,x.date),percap:each===null?null:round(each),avg:avg===null?null:round(avg),readings:g.length,
    days:days===null?null:Math.floor(days*10)/10,spike:each!==null&&avg>0&&each>1.3*avg,low:days!==null&&days<7};
  }).sort((a,b)=>a.rig.localeCompare(b.rig)||a.cat.localeCompare(b.cat));
@@ -222,7 +223,7 @@ async function supply(request,env,reply,id,head){
   const losses=of('camp-loss').sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at)).slice(0,rig?60:200)
    .map(x=>({rig:x.rig,date:x.date,cat:x.cat,name:x.name,qty:x.qty,reason:x.reason,note:x.note,by:x.by}));
   return reply({role:id,rig,today,cats:SUPPLY,reasons:LOSS,alerts,cover,losses},200,head);
- }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
+ }catch(e){if(post&&!e.user)await opFailed(env,request,id);return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
 }
 export async function dash(request,env,reply,id,head){
  const mode=new URL(request.url).searchParams.get('dash');
@@ -492,5 +493,5 @@ export async function dash(request,env,reply,id,head){
   const openPo=Math.round(prs.filter(p=>p.status==='ordered'&&p.po).reduce((n,p)=>n+(p.qty-p.received-(p.credited||0))*p.po.price,0));
   waiting.push({text:'استثناءات الصلاحية والاستلام',link:'/gate'});
   return reply({role:id,sites,waiting,value:Math.round(value),openPo,unpriced,...fleetView},200,head);
- }catch(e){return e.user?reply({error:e.message},409):reply({error:request.method==='POST'?'write_failed_check_log':'erp_unavailable'},503);}
+ }catch(e){if(request.method==='POST'&&!e.user&&id==='016')await opFailed(env,request,id);return e.user?reply({error:e.message},409):reply({error:request.method==='POST'?'write_failed_check_log':'erp_unavailable'},503);}
 }
