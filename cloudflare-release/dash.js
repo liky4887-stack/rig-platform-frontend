@@ -8,7 +8,11 @@ const elecCard=async()=>{try{const res=await fetch('/api/rig-records/wh?elec=ale
  const a=card(open.length?'🚨 بلاغ Blackout / Rig-Down نشط: '+open.length:'الكهرباء: لا يوجد Blackout أو Rig-Down نشط');
  for(const e of open)a.append(el('div',{textContent:'🚨 '+e.rig+' | '+(e.type==='blackout'?'Blackout':'Rig-Down')+' | '+(e.eq||'')+' '+e.text+' | '+new Date(e.at).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'})}));
  go('/elec#alerts','فتح الكهرباء',a);return true}catch{return false}};
-if(!r.ok){if(!await elecCard())main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
+// open serious incidents for 001, 002 and the HSE office (003)
+const hseCard=async()=>{try{const res=await fetch('/api/rig-records/wh?site=1&hse=alerts',{credentials:'same-origin',cache:'no-store'});if(!res.ok)return false;const open=(await res.json()).alerts;
+ const a=card(open.length?'🚨 حوادث مفتوحة: '+open.length:'السلامة: لا توجد حوادث مفتوحة');for(const x of open)a.append(el('div',{textContent:'🚨 '+x.rig+' | '+x.cls+' | '+x.desc}));go('/site','فتح سجلات السلامة',a);return true}catch{return false}};
+const hseShown=await hseCard();
+if(!r.ok){if(!await elecCard()&&!hseShown)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
 if(!['014','016'].includes(d.role))await elecCard();
 if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy','فحص QI لأصناف FLEET');
  const AR={waiting:'بانتظار التحميل',road:'في الطريق',delivered:'تم التسليم'};

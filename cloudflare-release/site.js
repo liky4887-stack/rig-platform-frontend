@@ -10,5 +10,73 @@ const button=(box,text,body)=>{const b=el('button',{textContent:text,onclick:asy
 if(d.hes){const a=card('POB اليوم '+d.today+' | '+d.rig),n=input(a,'عدد المتواجدين','number');button(a,'حفظ POB',()=>({action:'site-pob',count:n.value}))}
 if(d.hes||d.camp){const a=card('طلب '+(d.hes?'PPE':'إعاشة / تموين / PPE')),s=el('select');s.append(...d.items.map(i=>new Option(i.label,i.code)));a.append(s);const q=input(a,'الكمية','number'),why=input(a,'السبب');button(a,'رفع الطلب',()=>({action:'site-request',item:s.value,qty:q.value,reason:why.value}))}
 for(const t of d.requests){const a=card('طلب PPE من '+t.by+' | '+t.text+' | '+t.reason);button(a,'اعتماد',()=>({action:'site-approve',transfer:t.name,pass:true}));button(a,'رفض',()=>({action:'site-approve',transfer:t.name,pass:false}))}
-main.append(el('h3',{textContent:'سجل POB'}));for(const p of d.pobs)card(p.rig+' | '+p.date+' | '+p.count);
+if(d.role!=='003')main.append(el('h3',{textContent:'سجل POB'}));for(const p of d.pobs)card(p.rig+' | '+p.date+' | '+p.count);
+})();
+// HSE: Stop Cards and incidents
+(async()=>{
+const url='/api/rig-records/wh?site=1&hse=1',KEY='hseQueue',main=document.querySelector('main');
+const el=(t,p={})=>Object.assign(document.createElement(t),p);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/offline-sw.js',{scope:'/site'}).catch(()=>{});
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;d=await r.json()}catch{return}
+const box=el('section'),out=el('p'),status=el('p');main.prepend(box);
+const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return []}},write=q=>localStorage.setItem(KEY,JSON.stringify(q));
+const mine=()=>read().filter(x=>x.body.rig===d.rig);
+const post=body=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+const paint=()=>{const q=d.rig?mine():[];status.textContent=q.length?'محفوظة على الجهاز ولم ترسل: '+q.length+q.filter(x=>x.error).map(x=>' | '+x.error).join(''):''};
+let busy=false;
+const sync=async()=>{if(busy||!d.rig)return 0;busy=true;let sent=0;
+ for(const x of mine()){try{const r=await post(x.body),j=await r.json();
+   if(r.ok){write(read().filter(y=>y.body.op!==x.body.op));sent++;out.textContent=j.ok}
+   else if(r.status===409){write(read().map(y=>y.body.op===x.body.op?{...y,error:j.error}:y));out.textContent=j.error}
+   else break}catch{break}}
+ busy=false;paint();return sent};
+const reload=()=>setTimeout(()=>location.reload(),1500);
+const when=v=>new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'});
+const block=(parent,text)=>{const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';if(text)a.append(el('div',{textContent:text}));parent.append(a);return a};
+const put=(p,node)=>{node.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';p.append(node);return node};
+const field=(p,hint,type)=>{put(p,el('small',{textContent:hint}));return put(p,el('input',{type:type||'text'}))};
+const select=(p,hint,map)=>{const s=el('select');s.append(new Option(hint,''),...Object.entries(map).map(([v,t])=>new Option(t,v)));return put(p,s)};
+const button=(p,text,fn)=>{const b=el('button',{textContent:text,onclick:fn});b.style.cssText='padding:9px 12px;margin:4px';p.append(b);return b};
+const TYPE={safe:'تصرف آمن (Safe)',act:'تصرف غير آمن (Unsafe Act)',condition:'ظرف غير آمن (Unsafe Condition)'};
+const CLS={near:'Near Miss',aid:'First Aid',medical:'Medical',property:'Property',env:'Environmental',lti:'LTI'};
+const SEV={low:'منخفضة',medium:'متوسطة',high:'عالية',critical:'حرجة'};
+if(d.alerts.length){const a=block(box,'🚨 حوادث مفتوحة: '+d.alerts.length);for(const x of d.alerts)a.append(el('div',{textContent:x.rig+' | '+CLS[x.cls]+' | '+SEV[x.sev]+' | '+x.desc}))}
+box.append(status,out);
+const tabs=el('div'),filter=el('select'),pages={stop:el('div'),inc:el('div')},lists={stop:el('div'),inc:el('div')};
+let current='stop';
+const show=k=>{current=k;for(const n in pages)pages[n].hidden=n!==k};
+button(tabs,'Stop Cards',()=>show('stop'));button(tabs,'الحوادث وشبه الحوادث',()=>show('inc'));
+filter.append(new Option('المفتوحة','open'),new Option('المغلقة','closed'),new Option('الكل','all'));
+box.append(tabs);put(box,filter);box.append(pages.stop,pages.inc);
+const queue=async body=>{try{write([...read(),{body:{...body,rig:d.rig,op:crypto.randomUUID(),recorded_at:new Date().toISOString()}}])}catch{out.textContent='تعذر الحفظ على الجهاز. اتصل بالراديو/الهاتف';return false}
+ paint();out.textContent='حفظت على الجهاز، ترسل عند توفر الشبكة';if(await sync())reload();return true};
+const send=async(body,b)=>{b.disabled=true;try{const r=await post({...body,op:crypto.randomUUID(),recorded_at:new Date().toISOString()}),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok)reload();else b.disabled=false}catch{out.textContent='يحتاج إنترنت';b.disabled=false}};
+if(d.canAdd){
+ let f=block(pages.stop,'بطاقة توقف جديدة');
+ const type=select(f,'النوع',TYPE),place=field(f,'الموقع على الحفارة'),desc=field(f,'الوصف'),fix=field(f,'الإجراء الفوري');
+ button(f,'حفظ البطاقة',async()=>{if(!type.value||!place.value.trim()||!desc.value.trim()||!fix.value.trim()){alert('أكمل النوع والموقع والوصف والإجراء الفوري');return}
+  if(await queue({action:'site-hse-stop',type:type.value,place:place.value,desc:desc.value,fix:fix.value}))for(const i of [type,place,desc,fix])i.value=''});
+ f=block(pages.inc,'بلاغ حادث / شبه حادث');
+ const cls=select(f,'التصنيف',CLS),sev=select(f,'الشدة',SEV),where=field(f,'الموقع على الحفارة'),what=field(f,'الوصف'),rca=field(f,'السبب المبدئي (RCA)'),act=field(f,'الإجراء التصحيحي (CAPA)'),owner=field(f,'المسؤول'),due=field(f,'تاريخ الاستحقاق','date');
+ button(f,'حفظ البلاغ',async()=>{if(!cls.value||!sev.value||!where.value.trim()||!what.value.trim()){alert('أكمل التصنيف والشدة والموقع والوصف');return}
+  const n=[act,owner,due].filter(i=>i.value.trim()).length;if(n&&n<3){alert('الإجراء التصحيحي يحتاج: الإجراء والمسؤول وتاريخ الاستحقاق');return}
+  if(await queue({action:'site-hse-inc',cls:cls.value,sev:sev.value,place:where.value,desc:what.value,rca:rca.value,action_text:act.value,owner:owner.value,due:due.value}))for(const i of [cls,sev,where,what,rca,act,owner,due])i.value=''});
+}
+pages.stop.append(lists.stop);pages.inc.append(lists.inc);
+const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
+const render=()=>{for(const [k,rows] of [['stop',d.stops],['inc',d.incidents]]){
+ lists[k].replaceChildren();const shown=rows.filter(x=>filter.value==='all'||(filter.value==='closed')===!!x.closed);
+ if(!shown.length)block(lists[k],'لا توجد سجلات');
+ for(const x of shown){const a=block(lists[k],x.rig+' | '+(k==='stop'?TYPE[x.type]:(x.serious?'🚨 ':'')+CLS[x.cls]+' | شدة '+SEV[x.sev])+' | '+x.place);
+  const line=t=>a.append(el('div',{textContent:t}));
+  line(x.desc);if(k==='stop')line('إجراء فوري: '+x.fix);else{line('RCA: '+((x.closed&&x.closed.rca)||x.rca||'-'));for(const c of x.capa)line('CAPA: '+c.action+' | '+c.owner+' | '+c.due+(!x.closed&&c.due<today?' ⚠ متأخر':''))}
+  line('سجل: '+x.by+' '+when(x.recorded_at)+' | وصل '+when(x.synced_at));
+  if(x.closed){line('مغلق: '+x.closed.by+' '+when(x.closed.recorded_at)+' | '+x.closed.note);continue}
+  line('الحالة: مفتوح');if(!d.canClose)continue;
+  if(k==='inc'){const h=el('details');h.append(el('summary',{textContent:'إضافة إجراء تصحيحي'}));a.append(h);const t=field(h,'الإجراء'),o=field(h,'المسؤول'),u=field(h,'تاريخ الاستحقاق','date');
+   const b=button(h,'إضافة',()=>send({action:'site-hse-capa',ref:x.code,action_text:t.value,owner:o.value,due:u.value},b))}
+  const note=field(a,'ما تم (للإغلاق)'),cause=k==='inc'?field(a,x.serious?'RCA (إلزامي للإغلاق)':'RCA'):null;if(cause)cause.value=x.rca||'';
+  const b=button(a,'إغلاق',()=>{if(!note.value.trim()){alert('اكتب ما تم قبل الإغلاق');return}if(cause&&x.serious&&!cause.value.trim()){alert('RCA إلزامي قبل إغلاق الحادث');return}if(confirm('إغلاق السجل؟'))send({action:'site-hse-close',ref:x.code,note:note.value,rca:cause?cause.value:''},b)})}}};
+filter.onchange=render;render();show(current);paint();
+addEventListener('online',async()=>{if(await sync())reload()});if(await sync())reload();
 })();

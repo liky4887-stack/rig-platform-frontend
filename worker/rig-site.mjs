@@ -4,8 +4,73 @@ const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
 const clean=(v,n=80)=>String(v??'').replace(/\|/g,' ').trim().slice(0,n);
 const day=(add=0)=>new Date(Date.now()+72e5+add*864e5).toISOString().slice(0,10);
+// HSE: Stop Cards and incidents. Add-only records; a closure is a second record with a unique code.
+const CLS={near:'Near Miss',aid:'First Aid',medical:'Medical',property:'Property',env:'Environmental',lti:'LTI'};
+const SEV=['low','medium','high','critical'],STOP=['safe','act','condition'];
+const serious=x=>x.cls!=='near'||x.sev==='high'||x.sev==='critical';
+async function hse(request,env,reply,id,head){
+ const post=request.method==='POST',rig=id[0]==='b'&&id[3]==='h'?'R'+id.slice(1,3):null,office=id==='003',boss=id==='001'||id==='002';
+ if(!rig&&!office&&!boss)return reply({error:'not_allowed'},403);
+ const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
+ const call=async(method,path,body)=>{
+  const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
+  if(!r.ok){const e=Error('erp '+r.status);e.status=r.status;throw e;}
+  return (await r.json()).data;
+ };
+ const add=async(code,kind,site,data)=>{try{await call('POST','WH%20Doc',{code,kind,site,data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
+ const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['hse-stop','hse-inc','hse-close','hse-capa']],...(rig?[['site','=',rig]]:[])]))))
+  .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
+ const shape=d=>({...d,closed:docs.find(c=>c.code==='HSX-'+d.code)||null,
+  ...(d.kind==='hse-inc'?{serious:serious(d),capa:[...(d.capa?[d.capa]:[]),...docs.filter(c=>c.kind==='hse-capa'&&c.ref===d.code)]}:{})});
+ const all=docs.filter(d=>d.kind==='hse-stop'||d.kind==='hse-inc').sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at)).map(shape);
+ const alerts=all.filter(d=>d.kind==='hse-inc'&&d.serious&&!d.closed);
+ if(!post){
+  if(new URL(request.url).searchParams.get('hse')==='alerts')return rig?reply({error:'not_allowed'},403):reply({alerts},200,head);
+  const cut=kind=>{const x=all.filter(d=>d.kind===kind);return [...x.filter(d=>!d.closed),...x.filter(d=>d.closed).slice(0,40)];};
+  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),alerts:rig?[]:alerts},200,head);
+ }
+ if(boss)return reply({error:'read_only_code'},403);
+ const b=await request.json(),now=new Date().toISOString(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig?rig+'-HES':id;
+ if(!/^[A-Za-z0-9-]{8,40}$/.test(op))bad('معرف العملية ناقص');
+ const t=Date.parse(b.recorded_at);
+ if(!(t<=Date.now()+3e5&&t>Date.now()-30*864e5))bad('وقت التسجيل غير مقبول، راجع ساعة الجهاز');
+ const stamp={by,recorded_at:new Date(t).toISOString(),synced_at:now};
+ const date=v=>/^\d{4}-\d\d-\d\d$/.test(v);
+ const capaOf=()=>{const action=clean(b.action_text,200),owner=clean(b.owner,60),due=clean(b.due,10);
+  if(!action&&!owner&&!due)return null;if(!action||!owner||!date(due))bad('الإجراء التصحيحي يحتاج: الإجراء والمسؤول وتاريخ الاستحقاق');return {action,owner,due};};
+ if(b.action==='site-hse-stop'||b.action==='site-hse-inc'){
+  if(!rig||b.rig!==rig)bad('الإضافة لضابط سلامة الحفارة نفسها فقط');
+  const place=clean(b.place,60),desc=clean(b.desc,400);if(!place||!desc)bad('الموقع على الحفارة والوصف إلزاميان');
+  if(b.action==='site-hse-stop'){
+   const now_=clean(b.fix,300);if(!STOP.includes(b.type)||!now_)bad('النوع والإجراء الفوري إلزاميان');
+   const fresh=await add('HSS-'+rig+'-'+op,'hse-stop',rig,{type:b.type,place,desc,fix:now_,...stamp});
+   return done(fresh?'سجلت بطاقة التوقف':'مسجلة من قبل');
+  }
+  if(!CLS[b.cls]||!SEV.includes(b.sev))bad('التصنيف والشدة إلزاميان');
+  const capa=capaOf(),fresh=await add('HSI-'+rig+'-'+op,'hse-inc',rig,{cls:b.cls,sev:b.sev,place,desc,rca:clean(b.rca,400),capa,...stamp});
+  return done(!fresh?'مسجل من قبل':serious(b)?'سجل الحادث وظهر تنبيه للإدارة. اتصل بالراديو/الهاتف أيضاً':'سجل البلاغ');
+ }
+ if(!rig&&!office)bad('الإجراء غير متاح');
+ const x=all.find(d=>d.code===b.ref);if(!x)bad('السجل غير متاح لك');
+ if(b.action==='site-hse-capa'&&x.kind==='hse-inc'){
+  if(x.closed)bad('السجل مغلق');const capa=capaOf();if(!capa)bad('اكتب الإجراء والمسؤول والتاريخ');
+  await add('HSC-'+x.rig+'-'+op,'hse-capa',x.rig,{ref:x.code,...capa,...stamp});return done('أضيف الإجراء التصحيحي');
+ }
+ if(b.action==='site-hse-close'){
+  const note=clean(b.note,300),rca=clean(b.rca,400)||x.rca||'';
+  if(!note)bad('اكتب ما تم قبل الإغلاق');
+  if(x.kind==='hse-inc'&&x.serious&&!rca)bad('RCA إلزامي قبل إغلاق الحادث');
+  if(!await add('HSX-'+x.code,'hse-close',x.rig,{ref:x.code,note,rca,...stamp}))bad('مغلق من قبل');
+  return done('تم الإغلاق');
+ }
+ bad('الإجراء غير متاح');
+}
+
 export async function site(request,env,reply,id,head){
  try{
+  if(new URL(request.url).searchParams.has('hse'))return await hse(request,env,reply,id,head);
+  // 003 sees the safety records only, never POB, stock or forms
+  if(id==='003')return request.method==='GET'?reply({role:id,rig:null,hes:false,camp:false,today:day(),pobs:[],items:[],requests:[]},200,head):reply({error:'not_allowed'},403);
   const url=new URL(request.url),post=request.method==='POST';
   const rig=id[0]==='s'?'R'+id.slice(1):id[0]==='b'?'R'+id.slice(1,3):null;
   const hes=id[0]==='b'&&id[3]==='h',camp=id[0]==='b'&&id[3]==='c',store=id[0]==='s',boss=id==='001'||id==='002',wh=id==='013';
