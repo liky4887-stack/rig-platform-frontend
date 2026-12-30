@@ -19,6 +19,26 @@ await moveCard();
 const hseShown=await hseCard();
 if(!r.ok){if(!await elecCard()&&!hseShown)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
 if(!['014','016'].includes(d.role))await elecCard();
+if(d.vehicles){
+ for(const x of d.vehAlerts){const a=card((x.late?'🚨 ':'⚠ ')+x.text);if(x.late){a.style.borderColor='#B91C1C';a.style.color='#B91C1C'}}
+ const box=el('details');box.append(el('summary',{textContent:'سجل المركبات ('+d.vehicles.length+')'}));box.style.padding='10px 0';main.append(box);
+ const inputs={},form=el('div');let opId='',sent='';
+ const add=(key,label,node)=>{const w=el('label',{textContent:label});w.style.display='block';node.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';w.append(node);form.append(w);inputs[key]=node};
+ const pick=map=>{const s=el('select');for(const [k,n] of Object.entries(map))s.append(new Option(n,k));return s};
+ if(d.role==='014'){
+  add('plate','رقم اللوحة / الكود',el('input'));add('type','النوع',pick(d.vtype));add('status','الحالة',pick(d.vstat));add('location','الموقع الحالي',el('input'));
+  add('licExp','انتهاء الرخصة',el('input',{type:'date'}));add('insExp','انتهاء التأمين',el('input',{type:'date'}));add('km','قراءة العداد (km)',el('input',{type:'number'}));
+  add('svcDate','الصيانة القادمة (تاريخ)',el('input',{type:'date'}));add('svcKm','أو الصيانة القادمة عند (km)',el('input',{type:'number'}));add('note','سبب التعديل (للمركبة المسجلة)',el('input'));
+  const save=el('button',{textContent:'حفظ المركبة',onclick:async()=>{save.disabled=true;
+   const body=JSON.stringify({action:'fleet-vehicle',...Object.fromEntries(Object.entries(inputs).map(([k,n])=>[k,n.value]))});
+   if(body!==sent){sent=body;opId=crypto.randomUUID()} // same id only when the same request got no answer
+   try{const res=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Op-Id':opId,'X-Recorded-At':new Date().toISOString()},body}),j=await res.json();sent='';out.textContent=res.ok?j.ok:j.error;window.scrollTo(0,0);if(res.ok)setTimeout(()=>location.reload(),1200);else save.disabled=false}
+   catch{out.textContent='انقطع الاتصال. أعد الضغط على حفظ';save.disabled=false}}});
+  save.style.cssText='padding:9px 12px;margin:4px';form.append(save);box.append(form);
+ }
+ for(const v of d.vehicles){const a=card(v.plate+' | '+d.vtype[v.type]+' | '+d.vstat[v.status]+' | '+v.location+' | '+v.km+' km | رخصة '+v.licExp+' | تأمين '+v.insExp+' | صيانة '+[v.svcDate,v.svcKm?v.svcKm+' km':''].filter(Boolean).join(' / '),box);
+  if(d.role==='014'){const b=el('button',{textContent:'تعديل',onclick:()=>{for(const [k,n] of Object.entries(inputs))n.value=k==='note'?'':k==='svcKm'&&!v.svcKm?'':v[k];form.scrollIntoView()}});a.append(b)}}
+}
 if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy','فحص QI لأصناف FLEET');
  const AR={waiting:'بانتظار التحميل',road:'في الطريق',delivered:'تم التسليم'};
  if(!d.rows.length)card('لا توجد أوامر نقل');

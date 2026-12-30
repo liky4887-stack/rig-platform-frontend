@@ -1,5 +1,17 @@
 // Central boards: fleet (014), camp (016), admin (001, 002).
+import {stamps} from './rig-time.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
+const VTYPE={truck:'شاحنة',pickup:'بيك أب',crane:'رافعة',tanker:'ناقلة'},VSTAT={active:'نشطة',service:'صيانة',stopped:'متوقفة'};
+const iso=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v+'T00:00:00Z').toJSON()?.slice(0,10)===v;
+// Licence, insurance and service: expired, or due within 14 days (500 km for odometer-based service).
+export function fleetAlerts(list,today){
+ const limit=new Date(Date.parse(today)+14*864e5).toISOString().slice(0,10),out=[];
+ for(const v of list){
+  for(const [k,name] of [['licExp','الرخصة'],['insExp','التأمين'],['svcDate','الصيانة']])if(v[k]&&v[k]<=limit)out.push({late:v[k]<today,text:v.plate+' | '+name+(v[k]<today?' منتهية منذ ':' تنتهي ')+v[k]});
+  if(v.svcKm&&v.svcKm-v.km<=500)out.push({late:v.km>v.svcKm,text:v.plate+' | صيانة العداد '+v.svcKm+' km | '+(v.km>v.svcKm?'متجاوزة':'باقي '+(v.svcKm-v.km)+' km')});
+ }
+ return out;
+}
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
 const clean=(v,n=60)=>String(v??'').trim().slice(0,n);
@@ -19,7 +31,7 @@ export async function dash(request,env,reply,id,head){
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
-  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg']]]);
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh']]]);
   const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
   const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
@@ -27,6 +39,9 @@ export async function dash(request,env,reply,id,head){
    const last=moves.filter(m=>m.ref_doc==='SCRAP:'+r.name).sort((a,b)=>String(a.creation).localeCompare(String(b.creation))).at(-1);
    return {r,tag:last?String(last.reason).split('|')[0]:''};
   });
+
+  const vehicles=of('veh').map(({log,...v})=>v).sort((a,b)=>String(a.plate).localeCompare(String(b.plate)));
+  const fleetView={vehicles,vehAlerts:fleetAlerts(vehicles,new Date(Date.now()+72e5).toISOString().slice(0,10)),vtype:VTYPE,vstat:VSTAT}; // Tripoli date
 
   if(fleet){
    const orders=[];
@@ -42,9 +57,25 @@ export async function dash(request,env,reply,id,head){
    if(!post){
     // no balances or prices: cargo and route only
     const rows=orders.map(o=>{const t=trip(o.ref)||{};return {...o,status:t.status||'waiting',truck:t.truck||'',driver:t.driver||'',signer:t.signer||'',sign:t.sign||''};}).filter(o=>o.open||o.status!=='delivered').filter(o=>o.open||trip(o.ref));
-    return reply({role:id,rows},200,head);
+    return reply({role:id,rows,...fleetView},200,head);
    }
-   const b=await request.json(),o=orders.find(o=>o.ref===b.ref);if(b.action!=='fleet-update'||!o)bad('الأمر غير موجود');
+   const b=await request.json();
+   if(b.action==='fleet-vehicle'){
+    const plate=clean(b.plate,30).toUpperCase(),location=clean(b.location),licExp=clean(b.licExp,10),insExp=clean(b.insExp,10),svcDate=clean(b.svcDate,10),km=Number(clean(b.km)||NaN),svcKm=clean(b.svcKm)?Number(b.svcKm):0,note=clean(b.note,200);
+    if(!plate||/[\/\\?#%<>]/.test(plate))bad('رقم اللوحة إلزامي وبدون رموز خاصة');
+    if(!Object.hasOwn(VTYPE,b.type)||!Object.hasOwn(VSTAT,b.status)||!location)bad('النوع والحالة والموقع إلزامية');
+    if(!iso(licExp)||!iso(insExp)||(svcDate&&!iso(svcDate)))bad('تاريخ غير صالح');
+    if(!(km>=0&&km<=1e7)||!(svcKm>=0&&svcKm<=1e7)||(!svcDate&&!svcKm))bad('أدخل قراءة العداد، وموعد الصيانة بالتاريخ أو km');
+    const code='VEH-'+plate,have=docs.find(d=>d.kind==='veh'&&d.code===code),path='WH%20Doc/'+enc(code);
+    const doc=have?await call('GET',path):null,old=doc?JSON.parse(doc.data):null,next={plate,type:b.type,status:b.status,location,licExp,insExp,svcDate,svcKm,km};
+    const was=old?Object.fromEntries(Object.keys(next).filter(k=>old[k]!==next[k]).map(k=>[k,old[k]])):null;
+    if(was&&!Object.keys(was).length)return reply({ok:'لا يوجد تغيير'},200,head);
+    if(was&&!note)bad('سبب التعديل إلزامي');
+    const at=stamps(request),data=JSON.stringify({...next,...at,log:[...(old?.log||[]),{by:id,...at,note,was}]});
+    if(doc)await call('PUT',path,{status:b.status,data,modified:doc.modified});else await call('POST','WH%20Doc',{code,kind:'veh',site:'LAHIB',status:b.status,data});
+    return reply({ok:'حفظت المركبة'},200,head);
+   }
+   const o=orders.find(o=>o.ref===b.ref);if(b.action!=='fleet-update'||!o)bad('الأمر غير موجود');
    const old=trip(o.ref),truck=clean(b.truck,30),driver=clean(b.driver),signer=clean(b.signer),sign=String(b.sign||''),order=['waiting','road','delivered'];
    if(old?.status==='delivered')bad('تم التسليم والتوقيع من قبل');
    if(!order.includes(b.status)||order.indexOf(b.status)<order.indexOf(old?.status||'waiting'))bad('لا ترجع الحالة للخلف');
@@ -96,6 +127,6 @@ export async function dash(request,env,reply,id,head){
    ...(cfg.pending?[{text:'تعديل سقف مقترح من '+cfg.pending.by,link:'/count'}]:[])];
   const openPo=Math.round(prs.filter(p=>p.status==='ordered'&&p.po).reduce((n,p)=>n+(p.qty-p.received-(p.credited||0))*p.po.price,0));
   waiting.push({text:'استثناءات الصلاحية والاستلام',link:'/gate'});
-  return reply({role:id,sites,waiting,value:Math.round(value),openPo,unpriced},200,head);
+  return reply({role:id,sites,waiting,value:Math.round(value),openPo,unpriced,...fleetView},200,head);
  }catch(e){return e.user?reply({error:e.message},409):reply({error:post?'write_failed_check_log':'erp_unavailable'},503);}
 }
