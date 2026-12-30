@@ -13,7 +13,7 @@ export async function crew(request,env,reply,id,head){
   // camp calls also carry drl=1 so the router skips the op guard: they keep their own idempotency
   if(new URL(request.url).searchParams.has('camp'))return camp(request,env,reply,id,head);
   if(new URL(request.url).searchParams.has('drl'))return drl(request,env,reply,id,head);
-  if(['001','002','016'].includes(id)&&new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
+  if(['001','002','003','016'].includes(id)&&new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
   if(!who&&!office)return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('crew')==='probe')return reply({ok:true},200,head);
   const post=request.method==='POST',key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
@@ -91,10 +91,12 @@ export async function crew(request,env,reply,id,head){
 // Camp daily meals / occupancy and camp fault reports. Daily records are add-only: a correction is a void plus a new record.
 const MEALS=['breakfast','lunch','dinner','night','residents'];
 const CATS={ac:'تكييف',power:'كهرباء',water:'مياه',plumbing:'سباكة',kitchen:'مطبخ'};
+const HYG={storage:'التخزين',cooling:'التبريد',expiry:'تواريخ الصلاحية',kitchen:'نظافة المطبخ والمطعم',water:'المياه'};
+const RESULT={pass:'مقبول',notes:'ملاحظات',fail:'مرفوض'};
 async function camp(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
-  const rig=id[0]==='b'&&id[3]==='c'?'R'+id.slice(1,3):null,viewer=['001','002','016'].includes(id);
+  const rig=id[0]==='b'&&id[3]==='c'?'R'+id.slice(1,3):null,viewer=['001','002','003','016'].includes(id);
   if(!rig&&!viewer)return reply({error:'not_allowed'},403);
   if(post&&!rig)return reply({error:'read_only_code'},403);
   const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
@@ -104,12 +106,24 @@ async function camp(request,env,reply,id,head){
    return (await r.json()).data;
   };
   const add=async(code,kind,data,status)=>{try{await call('POST','WH%20Doc',{code,kind,site:rig,...(status?{status}:{}),data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
-  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","status","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['camp-day','camp-void','crew']],...(rig?[['site','=',rig]]:[])]))))
+  const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","status","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['camp-day','camp-void','crew','camp-hyg','camp-beds','pob']],...(rig?[['site','=',rig]]:[])]))))
    .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site,status:d.status}));
   const days=docs.filter(d=>d.kind==='camp-day').map(d=>({...d,voided:docs.find(v=>v.code==='CMV-'+d.code)||null})).sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at));
   const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
-  if(!post)return reply({role:id,rig,today,days:days.slice(0,rig?60:300),
-   faults:rig?[]:docs.filter(d=>d.kind==='crew'&&d.type==='campfault').sort((a,b)=>(a.status==='closed')-(b.status==='closed')||b.at.localeCompare(a.at)).slice(0,100)},200,head);
+  const hyg=docs.filter(d=>d.kind==='camp-hyg').sort((a,b)=>b.date.localeCompare(a.date)||b.recorded_at.localeCompare(a.recorded_at));
+  const beds=docs.filter(d=>d.kind==='camp-beds').sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at));
+  if(!post){
+   // latest record of each rig wins; older ones stay as the history
+   const latest=rows=>[...new Map([...rows].reverse().map(x=>[x.rig,x])).values()].sort((a,b)=>a.rig.localeCompare(b.rig));
+   const office=id==='003';
+   const occupancy=office?[]:latest(beds).map(x=>{const p=docs.find(d=>d.code==='POB-'+x.rig+'-'+today),pob=p?p.count:null;
+    return {rig:x.rig,date:x.date,beds:x.beds,occupied:x.occupied,maint:x.maint,cleaning:x.cleaning,note:x.note,by:x.by,pob,short:pob!==null&&pob>x.beds?pob-x.beds:0};});
+   const alerts=[...latest(hyg).filter(x=>x.result==='fail').map(x=>x.rig+' | نظافة المطبخ مرفوضة ('+x.date+')'+(x.note?' | '+x.note:'')),
+    ...occupancy.filter(x=>x.short).map(x=>x.rig+' | عجز أسرّة '+x.short+' (POB اليوم '+x.pob+'، المتاح '+x.beds+')')];
+   return reply({role:id,rig,today,days:office?[]:days.slice(0,rig?60:300),
+    faults:rig||office?[]:docs.filter(d=>d.kind==='crew'&&d.type==='campfault').sort((a,b)=>(a.status==='closed')-(b.status==='closed')||b.at.localeCompare(a.at)).slice(0,100),
+    checks:HYG,results:RESULT,hyg:hyg.slice(0,rig?60:300),occupancy,alerts},200,head);
+  }
   const b=await request.json(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig+'-CAMP';
   if(!/^[A-Za-z0-9-]{8,40}$/.test(op))bad('معرف العملية ناقص');
   if(b.rig!==rig)bad('هذا السجل لحفارة أخرى');
@@ -124,6 +138,23 @@ async function camp(request,env,reply,id,head){
    // numbered code: two entries for the same day cannot both be created
    if(!await add('CMD-'+rig+'-'+date+'-'+(same.length+1),'camp-day',{date,...n,note:clean(b.note,200),...stamp}))bad('تغير السجل، حدث الصفحة');
    return done('سجل يوم '+date);
+  }
+  if(b.action==='camp-hyg'){
+   if(hyg.some(d=>d.op===op))return done('مسجل من قبل');
+   const date=clean(b.date,10),t=Date.parse(date+'T00:00:00Z'),note=clean(b.note,300);
+   if(!/^\d{4}-\d\d-\d\d$/.test(date)||!(t<=Date.parse(today)&&t>=Date.parse(today)-30*864e5))bad('التاريخ: اليوم أو خلال 30 يوماً مضت');
+   const items={};for(const k of Object.keys(HYG)){if(!['ok','bad'].includes(b.items?.[k]))bad('أكمل كل بنود الفحص');items[k]=b.items[k];}
+   if(!Object.hasOwn(RESULT,b.result))bad('اختر النتيجة');
+   if(b.result==='pass'&&Object.values(items).includes('bad'))bad('يوجد بند غير سليم، النتيجة لا تكون مقبول');
+   if(b.result!=='pass'&&!note)bad('اكتب الملاحظات');
+   return done(await add('CMH-'+rig+'-'+op,'camp-hyg',{date,items,result:b.result,note,...stamp})?'سجل فحص '+date:'مسجل من قبل');
+  }
+  if(b.action==='camp-beds'){
+   if(beds.some(d=>d.op===op))return done('مسجل من قبل');
+   const n={};for(const [k,max] of [['beds',5000],['occupied',5000],['maint',500],['cleaning',500]]){n[k]=Number(b[k]);if(b[k]===''||b[k]===undefined||!Number.isInteger(n[k])||n[k]<0||n[k]>max)bad('أكمل كل الأعداد (أرقام صحيحة، 0 لو لا يوجد)');}
+   if(n.occupied>n.beds)bad('الأسرّة المشغولة أكثر من المتاحة');
+   const date=new Date(Date.parse(stamp.recorded_at)+72e5).toISOString().slice(0,10);
+   return done(await add('CMB-'+rig+'-'+op,'camp-beds',{date,...n,note:clean(b.note,200),...stamp})?'سجل الإشغال':'مسجل من قبل');
   }
   if(b.action==='camp-void'){
    const x=days.find(d=>d.code===b.ref),why=clean(b.why,200);

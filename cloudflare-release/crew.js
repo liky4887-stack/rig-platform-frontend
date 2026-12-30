@@ -42,7 +42,7 @@ const mine=()=>read().filter(x=>x.body.rig===d.rig),drop=op=>write(read().filter
 const post=(body,at)=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':at},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
 const button=(p,text,fn)=>{const b=el('button',{type:'button',textContent:text,onclick:()=>fn(b)});b.style.cssText='padding:9px 12px;margin:4px';p.append(b);return b};
 const paint=()=>{const q=d.rig?mine():[];status.replaceChildren();if(!q.length)return;status.append(el('p',{textContent:'محفوظة على الجهاز ولم ترسل: '+q.length}));
- for(const x of q.filter(x=>x.error)){status.append(el('div',{textContent:(x.body.date||x.body.place)+': '+x.error}));button(status,'تجاهل هذا الإدخال (لم يرسل)',()=>{if(confirm('إزالة الإدخال من الجهاز؟')){drop(x.body.op);paint()}})}};
+ for(const x of q.filter(x=>x.error)){status.append(el('div',{textContent:(x.body.date||x.body.place||'الأسرّة')+': '+x.error}));button(status,'تجاهل هذا الإدخال (لم يرسل)',()=>{if(confirm('إزالة الإدخال من الجهاز؟')){drop(x.body.op);paint()}})}};
 const reload=()=>setTimeout(()=>location.reload(),1500);
 let busy=false;
 const sync=async()=>{if(busy||!d.rig)return 0;busy=true;let sent=0;
@@ -70,12 +70,35 @@ if(d.rig){
  button(t,'إرسال البلاغ',async()=>{if(!cat.value||!route.value||!sev.value||!place.value.trim()||!text.value.trim()){alert('أكمل نوع العطل والتوجيه والشدة والمكان والوصف');return}
   if(await queue({action:'camp-fault',cat:cat.value,route:route.value,severity:sev.value,place:place.value,text:text.value}))for(const i of [cat,route,sev,place,text])i.value=''});
 }
-const log=tab('سجلات المخيم اليومية ('+d.days.length+')');log.open=true;if(!d.days.length)block(log,'لا توجد سجلات');
+for(const x of d.alerts){const a=block(box,'🚨 '+x);a.style.borderColor=a.style.color='#B91C1C'}
+if(d.rig){
+ let t=tab('فحص نظافة المطبخ والسلامة الغذائية');const date=field(t,'التاريخ','date');date.value=d.today;date.max=d.today;
+ const checks=Object.entries(d.checks).map(([k,n])=>[k,select(t,n,[['ok','سليم'],['bad','غير سليم']])]),result=select(t,'النتيجة',Object.entries(d.results)),note=field(t,'ملاحظات (إلزامية لغير المقبول)');
+ button(t,'حفظ الفحص',async()=>{if(!date.value||!result.value||checks.some(([,s])=>!s.value)){alert('أكمل التاريخ وكل البنود والنتيجة');return}
+  if(await queue({action:'camp-hyg',date:date.value,items:Object.fromEntries(checks.map(([k,s])=>[k,s.value])),result:result.value,note:note.value})){for(const [,s] of checks)s.value='';result.value=note.value=''}});
+ t=tab('سجل الغرف والأسرّة');
+ const nums=[['beds','الأسرّة المتاحة (بدون الغرف الخارجة عن الخدمة)'],['occupied','الأسرّة المشغولة'],['maint','غرف خارج الخدمة: صيانة'],['cleaning','غرف خارج الخدمة: تنظيف']].map(([k,n])=>{const i=field(t,n,'number');i.min=0;return [k,i]}),why=field(t,'ملاحظة');
+ button(t,'حفظ الإشغال',async()=>{if(nums.some(([,i])=>i.value==='')){alert('أكمل كل الأعداد (0 لو لا يوجد)');return}
+  if(await queue({action:'camp-beds',...Object.fromEntries(nums.map(([k,i])=>[k,i.value])),note:why.value})){for(const [,i] of nums)i.value='';why.value=''}});
+}
+const hygText=x=>x.rig+' | '+x.date+' | '+d.results[x.result]+' | '+Object.entries(d.checks).map(([k,n])=>n+': '+(x.items[k]==='ok'?'سليم':'غير سليم')).join('، ')+(x.note?' | '+x.note:'')+' | '+x.by;
+const bedText=x=>x.rig+' | '+x.date+' | متاحة '+x.beds+' | مشغولة '+x.occupied+' | شاغرة '+(x.beds-x.occupied)+' | خارج الخدمة: صيانة '+x.maint+'، تنظيف '+x.cleaning+' | '+(x.pob===null?'POB اليوم غير مسجل':'POB اليوم '+x.pob+(x.short?' | عجز '+x.short:' | لا عجز'))+(x.note?' | '+x.note:'');
+const hy=tab('فحوصات النظافة ('+d.hyg.length+')');if(!d.hyg.length)block(hy,'لا توجد سجلات');for(const x of d.hyg){const a=block(hy,hygText(x));if(x.result==='fail')a.style.borderColor='#B91C1C'}
+if(d.role!=='003'){const oc=tab('الإشغال الحالي ('+d.occupancy.length+')');if(!d.occupancy.length)block(oc,'لا توجد سجلات');for(const x of d.occupancy){const a=block(oc,bedText(x));if(x.short)a.style.borderColor='#B91C1C'}}
+button(box,'🖨 طباعة تقرير النظافة والإشغال',()=>{
+ const latest=[...new Map([...d.hyg].reverse().map(x=>[x.rig,x])).values()].sort((a,b)=>a.rig.localeCompare(b.rig));
+ const lines=['تقرير النظافة والإشغال | '+(d.rig||'كل الحفارات')+' | '+d.today,'','== آخر فحص نظافة لكل حفارة ==',...(latest.length?latest.map(hygText):['لا توجد سجلات']),
+  ...(d.role==='003'?[]:['','== الإشغال ==',...(d.occupancy.length?d.occupancy.map(bedText):['لا توجد سجلات'])]),'','الاسم: ................   التوقيع: ................   التاريخ: ................'];
+ const page=el('div',{className:'print',dir:'rtl'}),bar=el('p',{className:'noprint'}),css=el('style',{textContent:'@media print{body>*:not(.print),.noprint{display:none!important}}'}),text=el('pre',{textContent:lines.join('\n')}),hidden=[...document.body.children].filter(x=>!x.hidden);
+ text.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.9 sans-serif;text-align:right';
+ button(bar,'طباعة الآن',()=>window.print());button(bar,'رجوع',()=>{page.remove();for(const x of hidden)x.hidden=false});
+ page.append(bar,text,css);for(const x of hidden)x.hidden=true;document.body.append(page);window.scrollTo(0,0)});
+const log=tab('سجلات المخيم اليومية ('+d.days.length+')');log.open=true;log.hidden=d.role==='003';if(!d.days.length)block(log,'لا توجد سجلات');
 for(const x of d.days){const a=block(log,x.rig+' | '+x.date+(x.voided?' | معكوس: '+x.voided.why:''));
  line(a,NUM.map(([k,n])=>n+' '+x[k]).join(' | ')+(x.note?' | '+x.note:''));
  if(d.rig&&!x.voided){const why=field(a,'سبب العكس (للتصحيح)');button(a,'عكس السجل',async b=>{if(!why.value.trim()){alert('اكتب سبب العكس');return}if(!confirm('عكس سجل '+x.date+'؟'))return;b.disabled=true;
   try{const r=await post({action:'camp-void',ref:x.code,why:why.value,rig:d.rig,op:crypto.randomUUID()},new Date().toISOString()),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok){await sync();reload()}else b.disabled=false}catch{out.textContent='العكس يحتاج إنترنت';b.disabled=false}})}}
-if(!d.rig){const f=tab('بلاغات أعطال المخيمات ('+d.faults.length+')');for(const x of d.faults)block(f,x.rig+' | '+x.at.slice(0,10)+' | '+x.to.join('، ')+' | '+x.equipment+' | '+x.text+' | '+(x.status==='closed'?'مغلق':x.progress?'قيد التنفيذ':'مفتوح'))}
+if(!d.rig&&d.role!=='003'){const f=tab('بلاغات أعطال المخيمات ('+d.faults.length+')');for(const x of d.faults)block(f,x.rig+' | '+x.at.slice(0,10)+' | '+x.to.join('، ')+' | '+x.equipment+' | '+x.text+' | '+(x.status==='closed'?'مغلق':x.progress?'قيد التنفيذ':'مفتوح'))}
 paint();addEventListener('online',async()=>{if(await sync())reload()});if(await sync())reload();
 })();
 // DDR, drilling summary, timesheet
