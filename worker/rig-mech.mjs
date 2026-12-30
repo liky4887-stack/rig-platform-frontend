@@ -52,11 +52,12 @@ export async function mech(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
   const base=id[0]==='x',mine=id[0]==='b'&&'mh'.includes(id[3]),lead=id[0]==='b'&&'tn'.includes(id[3]);
-  const role=base?(id[1]==='m'?'MECH':'ELEC'):mine?(id[3]==='m'?'MECH':'HES'):lead?'LEAD':['001','002','005','006'].includes(id)?'VIEW':null;
+  const q=new URL(request.url).searchParams,elecRef=!post&&id[0]==='b'&&id[3]==='e'&&q.has('photo')&&[...q.keys()].every(k=>k==='mech'||k==='photo');
+  const role=elecRef?'REF':base?(id[1]==='m'?'MECH':'ELEC'):mine?(id[3]==='m'?'MECH':'HES'):lead?'LEAD':['001','002','005','006'].includes(id)?'VIEW':null;
   const worker=role==='MECH'||role==='ELEC';
   if(!role)return reply({error:'not_allowed'},403);
   if(new URL(request.url).searchParams.get('mech')==='probe')return reply({ok:true},200,head);
-  const rig=base?'BASE':mine||lead?'R'+id.slice(1,3):null,key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
+  const rig=base?'BASE':mine||lead||elecRef?'R'+id.slice(1,3):null,key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;
   if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
    const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});

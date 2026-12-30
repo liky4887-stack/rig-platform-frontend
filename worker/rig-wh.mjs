@@ -36,7 +36,7 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  if(new URL(request.url).searchParams.has('dash'))return dash(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('mechb'))return mechb(request,env,reply,c[1],head);
  if(c[1]==='014'&&!new URL(request.url).searchParams.has('buy'))return reply({error:'not_allowed'},403);
- if(new URL(request.url).searchParams.has('photo'))return photo(request,env,reply,c[1],head);
+ if(new URL(request.url).searchParams.has('photo')&&!new URL(request.url).searchParams.has('mech'))return photo(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('mech'))return mech(request,env,reply,c[1],head);
  if(new URL(request.url).searchParams.has('crew'))return crew(request,env,reply,c[1],head);
  if(['site','alerts','print'].some(k=>new URL(request.url).searchParams.has(k)))return site(request,env,reply,c[1],head);
