@@ -16,8 +16,15 @@ const tr=(v,n)=>{const e=document.createElement('tr');e.append(...v.map(x=>el(n,
 $('b').replaceChildren(...(data.cols.length?[tr(data.cols.map(c=>L[c]||c),'th'),...rows.slice(page*20,page*20+20).map(r=>tr(r.map((x,i)=>x||(data.cols[i]==='rig'?'غير محدد':'—')),'td'))]:[]));
 const go=(x,d)=>el('button',x,()=>{page=Math.min(last,Math.max(0,page+d));draw()});
 $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.length} سجل `,go('التالي',1))}
-$('q').oninput=()=>{page=0;draw()};load();
-fetch('/api/rig-records/wh?mech=probe',{credentials:'same-origin'}).then(r=>{if(r.ok&&(r.headers.get('X-Wh-Role')||'')[0]==='x')location.replace('/mech')}).catch(()=>{});
+$('q').oninput=()=>{page=0;draw()};
+// BASE codes get their own entry buttons only: the rig screen is never loaded for them.
+function baseDesk(role){const box=document.createElement('main');
+ const go=(href,text)=>{const p=document.createElement('p'),a=el('a',text);a.href=href;p.append(a);box.append(p)};
+ if(role==='xe'){go('/elec','دخول الكهرباء (BASE-ELEC)');go('/mech','شغل الورشة')}else go('/mech','دخول الميكانيكا (BASE-MECH)');
+ box.append($('o'));const own=[...box.childNodes];
+ const only=()=>{if(document.body.childNodes.length!==1||document.body.firstChild!==box)document.body.replaceChildren(box);if(box.childNodes.length!==own.length)box.replaceChildren(...own)};
+ only();new MutationObserver(only).observe(document.body,{childList:true,subtree:true})}
+fetch('/api/rig-records/wh?mech=probe',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w[0]==='x')baseDesk(w);else load()}).catch(()=>load());
 $('o').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};
 
 fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w==='013')location.replace('/wh');if(r.ok&&w[0]==='s')location.replace('/store')}).catch(()=>{});

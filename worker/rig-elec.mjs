@@ -96,7 +96,7 @@ export async function elec(request,env,reply,id,head){
      if(i.t==='num'?x.v<i.min||x.v>i.max:x.v==='bad')alerts.push(site+' | '+label+' = '+x.v);
      if(['relay','ats','ups'].includes(k)&&late.some(([l])=>l===x.r.list))alerts.push(site+' | تأخر فحص '+label);
     }
-    for(const [item,min] of Object.entries(cfg.mins||{})){const have=onHand(item,(site==='BASE'?'LAHIB':site)+'-ELEC');if(elecItems.has(item)&&have<min)alerts.push(site+' | نقص قطعة حرجة '+item+': '+have+' من '+min);}
+    for(const [item,min] of Object.entries({...cfg.mins,...cfg.siteMins?.[site]})){const have=onHand(item,(site==='BASE'?'LAHIB':site)+'-ELEC');if(elecItems.has(item)&&have<min)alerts.push(site+' | نقص قطعة حرجة '+item+': '+have+' من '+min);}
     const seen=docs.filter(d=>d.rig===site).map(d=>d.synced_at||d.at).sort().at(-1);
     return {site,blackouts:events.filter(e=>e.rig===site&&e.type==='blackout').length,rigdowns:events.filter(e=>e.rig===site&&e.type==='rigdown').length,overdue:late.length,mttr:avg('work'),waiting:avg('wait'),sync:seen||null};
    });
@@ -109,7 +109,7 @@ export async function elec(request,env,reply,id,head){
     ...live.filter(o=>o.state==='pending006').map(o=>({ref:o.code,kind:'waive',at:o.events.at(-1).at,text:o.rig+' | إغلاق ينتظرك | '+o.text+(o.part?.why?' | '+o.part.why:'')})),
     ...live.filter(o=>o.rig==='BASE'&&o.loto&&!o.hes).map(o=>({ref:o.code,kind:'base',at:o.loto.at,text:'BASE | تصريح عمل وعزل | قفل '+o.loto.lock+' | '+o.text}))
    ].sort((a,b)=>a.at.localeCompare(b.at));
-   return {sites,alerts,priority,approvals:approvals.slice(0,80),mins:cfg.mins||{}};
+   return {sites,alerts,priority,approvals:approvals.slice(0,80),mins:cfg.mins||{},siteMins:cfg.siteMins||{}};
   };
   if(!post){
    const items=(await call('GET','WH%20Item?limit_page_length=0&fields='+enc('["item_code","name_ar","discipline"]'))).filter(i=>i.discipline==='ELEC').map(i=>[i.item_code,i.item_code+' - '+(i.name_ar||'')]);
@@ -165,7 +165,7 @@ export async function elec(request,env,reply,id,head){
   }
   if(b.action==='elec-limit'&&boss){
    const [l,k]=clean(b.item).split('.'),i=lists[l]?.items.find(i=>i.k===k),hours=Number(b.hours);
-   const next={limits:{...cfg.limits},hours:{...cfg.hours},mins:cfg.mins,by:id,at:now};
+   const next={limits:{...cfg.limits},hours:{...cfg.hours},mins:cfg.mins,siteMins:cfg.siteMins,by:id,at:now};
    if(b.hours){if(!lists[l]||!(hours>=1&&hours<=2160))bad('فترة غير صحيحة');next.hours[l]=hours;}
    else{const min=Number(b.min),max=Number(b.max);if(i?.t!=='num'||b.min===''||b.max===''||!(min<=max))bad('حد غير صحيح');next.limits[l+'.'+k]={min,max};}
    await add('ELCFG-'+op,'elec-cfg','ALL',next);return done('حفظ الإعداد');
@@ -189,8 +189,8 @@ export async function elec(request,env,reply,id,head){
    await add('ELB-'+r+'-'+op,'elec-bom',r,{eq,item,qty,by:id,at:now});return done('حفظ BOM');
   }
   if(b.action==='elec-min'&&boss){
-   const item=clean(b.item,60),min=Number(b.min);if(!item||b.min===''||!(min>=0))bad('الصنف والحد إلزامية');
-   await add('ELCFG-'+op,'elec-cfg','ALL',{limits:cfg.limits,hours:cfg.hours,mins:{...cfg.mins,[item]:min},by:id,at:now});return done('حفظ حد القطعة');
+   const site=clean(b.site,4),item=clean(b.item,60),min=Number(b.min);if(![...RIGS,'BASE'].includes(site)||!item||b.min===''||!(min>=0))bad('الموقع والصنف والحد إلزامية');
+   await add('ELCFG-'+op,'elec-cfg','ALL',{limits:cfg.limits,hours:cfg.hours,mins:cfg.mins,siteMins:{...cfg.siteMins,[site]:{...cfg.siteMins?.[site],[item]:min}},by:id,at:now});return done('حفظ حد القطعة');
   }
   if(b.action==='elec-ho'&&worker){
    const from=clean(b.name,40);if(!from)bad('اسم المسلم إلزامي');

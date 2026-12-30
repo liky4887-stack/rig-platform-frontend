@@ -2,12 +2,16 @@
 const url='/api/rig-records/wh?elec=1',KEY='elecQueue',main=document.querySelector('main');
 const el=(t,p={})=>Object.assign(document.createElement(t),p);
 const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return []}},write=q=>localStorage.setItem(KEY,JSON.stringify(q));
-const status=el('p'),out=el('p');
-const paint=()=>{const q=read();status.textContent=(navigator.onLine?'متصل':'بدون إنترنت')+' | غير مرسلة: '+q.length+q.filter(x=>x.error).map(x=>' | '+(x.body.rig||'')+': '+x.error).join('')+(q.some(x=>x.body.action==='elec-event')?' | البلاغ لم يُرسل، اتصل بالراديو/الهاتف':'')};
+const status=el('p'),out=el('p'),conflicts=el('div');
+const paint=()=>{const q=read();status.textContent=(navigator.onLine?'متصل':'بدون إنترنت')+' | غير مرسلة: '+q.length+q.filter(x=>x.error).map(x=>' | '+(x.body.rig||'')+': '+x.error).join('')+(q.some(x=>x.body.action==='elec-event')?' | البلاغ لم يُرسل، اتصل بالراديو/الهاتف':'');
+ conflicts.replaceChildren(...q.filter(x=>x.error).map(x=>el('button',{textContent:(x.raised?'رفع للإدارة ✓ | ':'رفع التعارض للإدارة | ')+x.error,disabled:!!x.raised,onclick:e=>raise(x,e.target)})))};
+const raise=async(x,button)=>{button.disabled=true;const {photo,...body}=x.body;
+ try{const r=await fetch('/api/rig-records/wh?gate=1',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'gate-conflict',opId:body.op,error:x.error,body:JSON.stringify(body),at:body.recorded_at||''}),signal:AbortSignal.timeout(20000)});if(!r.ok)throw 0;
+  write(read().map(y=>y.body.op===body.op?{...y,raised:true}:y));paint()}catch{button.disabled=false;out.textContent='فشل الرفع، أعد المحاولة'}};
 const post=body=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
 let busy=false;
 const sync=async()=>{if(busy)return;busy=true;let sent=0;
- for(const x of read()){try{const r=await post(x.body),j=await r.json();
+ for(const x of read().filter(y=>!y.raised)){try{const r=await post(x.body),j=await r.json();
    if(r.ok){write(read().filter(y=>y.body.op!==x.body.op));sent++;out.textContent=j.ok}
    else if(r.status===409){write(read().map(y=>y.body.op===x.body.op?{...y,error:j.error}:y));out.textContent=j.error}
    else{out.textContent=j.error;break}
@@ -15,9 +19,9 @@ const sync=async()=>{if(busy)return;busy=true;let sent=0;
  busy=false;paint();return sent};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/offline-sw.js',{scope:'/elec'}).catch(()=>{});
 addEventListener('online',sync);addEventListener('offline',paint);setInterval(sync,30000);
-addEventListener('beforeunload',e=>{if(read().length){e.preventDefault();e.returnValue=''}});
+addEventListener('beforeunload',e=>{if(read().some(x=>!x.raised)){e.preventDefault();e.returnValue=''}});
 let d;try{const r=await fetch(url,{credentials:'same-origin'});if(!r.ok)throw 0;d=await r.json()}catch{main.textContent='لا توجد صلاحية أو لا يوجد اتصال';return}
-main.append(status,out);paint();sync();
+main.append(status,out,conflicts);paint();sync();
 const focus=decodeURIComponent((location.hash.match(/^#eq=(.+)$/)||[])[1]||''),[fsite,feq]=focus.split(':');addEventListener('hashchange',()=>location.reload());
 const line=(box,text)=>box.append(el('div',{textContent:text}));
 const tab=title=>{const h=el('details');h.append(el('summary',{textContent:title}));main.append(h);return h};
@@ -41,7 +45,9 @@ if(d.board){const b=d.board,top=tab('لوحة 006: الأولوية ('+b.priorit
   else act(a,x.kind==='base'?'تصريح BASE':'اعتماد الإغلاق',()=>({action:'elec-wo',ref:x.ref,step:x.kind==='base'?'base-ok':'waive'}))}
  const cmp=tab('مقارنة المواقع');for(const s of b.sites){const a=el('details');a.append(el('summary',{textContent:s.site+' | Blackout '+s.blackouts+' | Rig-Down '+s.rigdowns+' | متأخر '+s.overdue+' | MTTR '+(s.mttr??'-')+' | انتظار '+(s.waiting??'-')+' | مزامنة '+(s.sync?s.sync.slice(0,16):'-')}));cmp.append(a);
   for(const x of d.orders.filter(o=>o.rig===s.site))line(a,'أمر: '+(x.eq||'')+' '+x.text+' | '+x.state);for(const x of d.records.filter(r=>r.rig===s.site).slice(0,10))line(a,'سجل: '+x.recorded_at.slice(0,16)+(x.flags.length?' | '+x.flags.join('، '):' | سليم'))}
- const m=tab('حدود القطع الحرجة'),item=select(m,d.items),min=field(m,'الحد الأدنى بالموقع','number');for(const [k,v] of Object.entries(b.mins))line(m,k+' = '+v);m.append(el('br'));act(m,'حفظ',()=>({action:'elec-min',item:item.value,min:min.value}))}
+ const m=tab('حدود القطع الحرجة'),site=select(m,[...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0')),'BASE'].map(v=>[v,v])),item=select(m,d.items),min=field(m,'الحد الأدنى بالموقع (0 = بدون حد)','number'),list=el('div');
+ const show=()=>{const own=b.siteMins[site.value]||{};list.replaceChildren(...Object.entries({...b.mins,...own}).map(([k,v])=>el('div',{textContent:k+' = '+v+(k in own?'':' (عام)')})))};site.onchange=show;show();
+ m.append(list);act(m,'حفظ للموقع',()=>({action:'elec-min',site:site.value,item:item.value,min:min.value}))}
 if(d.role==='ELEC'){for(const [type,label] of [['blackout','Blackout / Power Trip'],['rigdown','Rig-Down']]){const t=tab('🚨 '+label),eq=field(t,'المعدة (اختياري)'),n=field(t,'وصف قصير');t.append(el('br'),el('button',{textContent:'إرسال بلاغ '+label,onclick:()=>{if(confirm('تأكيد بلاغ '+label+'؟'))queue({action:'elec-event',type,rig:d.rig,equipment:eq.value,note:n.value,recorded_at:new Date().toISOString()})}}))}
  const t=tab('أمر شغل جديد'),eq=field(t,'المعدة'),ty=select(t,[['CM','CM'],['PM','PM']]),n=field(t,'الوصف'),hz=el('input',{type:'checkbox',checked:true}),l=el('label',{textContent:'HV / منطقة خطرة '});l.append(hz);t.append(el('br'),l,el('br'));act(t,'فتح',()=>({action:'elec-open',equipment:eq.value,type:ty.value,note:n.value,hazard:hz.checked}))}
 const events=tab('بلاغات Blackout / Rig-Down ('+d.events.filter(e=>!e.closed).length+' مفتوحة)');events.open=d.events.some(e=>!e.closed);
