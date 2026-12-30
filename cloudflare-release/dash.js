@@ -39,6 +39,43 @@ if(d.vehicles){
  for(const v of d.vehicles){const a=card(v.plate+' | '+d.vtype[v.type]+' | '+d.vstat[v.status]+' | '+v.location+' | '+v.km+' km | رخصة '+v.licExp+' | تأمين '+v.insExp+' | صيانة '+[v.svcDate,v.svcKm?v.svcKm+' km':''].filter(Boolean).join(' / '),box);
   if(d.role==='014'){const b=el('button',{textContent:'تعديل',onclick:()=>{for(const [k,n] of Object.entries(inputs))n.value=k==='note'?'':k==='svcKm'&&!v.svcKm?'':v[k];form.scrollIntoView()}});a.append(b)}}
 }
+if(d.vehicles){
+ const write=d.role==='014',nowT=()=>new Date(Date.now()+72e5).toISOString().slice(0,16);let opId='',sent='';
+ const send=async(btn,data)=>{btn.disabled=true;const body=JSON.stringify(data);if(body!==sent){sent=body;opId=crypto.randomUUID()}
+  try{const res=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Op-Id':opId,'X-Recorded-At':new Date().toISOString()},body}),j=await res.json();if(res.status<500)sent='';out.textContent=res.ok?j.ok:j.error;window.scrollTo(0,0);if(res.ok)setTimeout(()=>location.reload(),1800);else btn.disabled=false}
+  catch{out.textContent='انقطع الاتصال. أعد الضغط';btn.disabled=false}};
+ const node=(box,label,n)=>{const w=el('label',{textContent:label});w.style.display='block';n.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';w.append(n);box.append(w);return n};
+ const inp=(box,label,type='text',value='')=>node(box,label,el('input',{type,value}));
+ const sel=(box,label,pairs)=>{const s=el('select');for(const [k,n] of pairs)s.append(new Option(n,k));return node(box,label,s)};
+ const btn=(box,text,fn)=>{const b=el('button',{textContent:text});b.style.cssText='padding:9px 12px;margin:4px';b.onclick=()=>fn(b);box.append(b)};
+ const sect=title=>{const h=el('details');h.style.padding='10px 0';h.append(el('summary',{textContent:title}));main.append(h);return h};
+ const plates=d.vehicles.map(v=>[v.plate,v.plate+' | '+d.vtype[v.type]]);
+ const fb=sect('سجل الوقود والصيانة ('+d.fuel.length+')');
+ if(write){const p=sel(fb,'المركبة',plates),dt=inp(fb,'التاريخ','date',nowT().slice(0,10)),ty=sel(fb,'النوع',Object.entries(d.ltype)),km=inp(fb,'قراءة العداد (km)','number'),l=inp(fb,'كمية الوقود (L)','number'),n=inp(fb,'ملاحظات');
+  btn(fb,'تسجيل القيد',b=>send(b,{action:'fleet-log',plate:p.value,date:dt.value,type:ty.value,km:km.value,litres:l.value,note:n.value}))}
+ const ftext=x=>[x.date,x.plate,d.ltype[x.type],x.km+' km',x.litres?x.litres+' L':'',x.note,x.voided?'ملغى: '+x.voided:''];
+ for(const x of d.fuel){const a=card(ftext(x).filter(Boolean).join(' | '),fb);if(write&&!x.voided){const n=inp(a,'سبب الإلغاء');btn(a,'قيد عكسي',b=>send(b,{action:'fleet-log-void',code:x.code,note:n.value}))}}
+ const tb=sect('الرحلات ('+d.trips.filter(t=>t.state==='scheduled'||t.state==='enroute').length+' مفتوحة)');
+ if(write){const p=sel(tb,'المركبة',plates),dr=inp(tb,'السائق'),f=inp(tb,'من'),t=inp(tb,'إلى'),mv=sel(tb,'خطة Rig Move (اختياري)',[['','بدون'],...d.rmoves.map(m=>[m.code,m.text])]),dp=inp(tb,'موعد المغادرة','datetime-local'),n=inp(tb,'ملاحظات');
+  btn(tb,'جدولة الرحلة',b=>send(b,{action:'fleet-trip',plate:p.value,driver:dr.value,from:f.value,to:t.value,move:mv.value,departAt:dp.value,note:n.value}))}
+ const move=c=>c?(d.rmoves.find(m=>m.code===c)?.text||c):'';
+ const ttext=t=>[t.plate,t.driver,t.from+' ← '+t.to,d.tstat[t.state],'مغادرة '+t.departAt.replace('T',' '),t.arriveAt?'وصول '+t.arriveAt.replace('T',' '):'',t.km?t.km+' km':'',move(t.move),t.note];
+ for(const t of d.trips){const a=card(ttext(t).filter(Boolean).join(' | '),tb);if(!write||t.state==='completed'||t.state==='cancelled')continue;
+  const n=inp(a,'ملاحظة / سبب الإلغاء'),up=(b,extra)=>send(b,{action:'fleet-trip-update',code:t.code,note:n.value,...extra});
+  if(t.state==='scheduled'){const dp=inp(a,'وقت المغادرة الفعلي','datetime-local',nowT());btn(a,'انطلقت',b=>up(b,{state:'enroute',departAt:dp.value}))}
+  else{const ar=inp(a,'وقت الوصول','datetime-local',nowT()),km=inp(a,'المسافة (km)','number');btn(a,'وصلت',b=>up(b,{state:'completed',arriveAt:ar.value,km:km.value}))}
+  btn(a,'إلغاء الرحلة',b=>up(b,{state:'cancelled'}))}
+ // print report: only #frep is printed
+ const sheet=new CSSStyleSheet();sheet.replaceSync('#frep{display:none}@media print{body>*:not(#frep){display:none!important}#frep{display:block;direction:rtl;color:#000;background:#fff;font-size:11px}#frep table{width:100%;border-collapse:collapse;margin-bottom:12px}#frep th,#frep td{border:1px solid #000;padding:3px;text-align:right}#frep tr{break-inside:avoid}}');
+ document.adoptedStyleSheets=[...document.adoptedStyleSheets,sheet];
+ const rep=el('div',{id:'frep'});document.body.append(rep);
+ const table=(title,cols,list)=>{rep.append(el('h3',{textContent:title+' ('+list.length+')'}));const t=el('table');for(const [i,row] of [cols,...list].entries()){const tr=el('tr');for(const c of row)tr.append(el(i?'td':'th',{textContent:c??''}));t.append(tr)}rep.append(t)};
+ rep.append(el('h2',{textContent:'تقرير النقل | '+nowT().replace('T',' ')}));
+ table('المركبات',['اللوحة','النوع','الحالة','الموقع','km','الرخصة','التأمين','الصيانة'],d.vehicles.map(v=>[v.plate,d.vtype[v.type],d.vstat[v.status],v.location,v.km,v.licExp,v.insExp,[v.svcDate,v.svcKm?v.svcKm+' km':''].filter(Boolean).join(' / ')]));
+ table('الرحلات',['اللوحة','السائق','المسار','الحالة','المغادرة','الوصول','km','خطة النقل','ملاحظات'],d.trips.map(t=>{const x=ttext(t);return [t.plate,t.driver,x[2],x[3],t.departAt.replace('T',' '),t.arriveAt.replace('T',' '),t.km||'',move(t.move),t.note]}));
+ table('الوقود والصيانة',['التاريخ','اللوحة','النوع','km','L','ملاحظات','إلغاء'],d.fuel.map(x=>[x.date,x.plate,d.ltype[x.type],x.km,x.litres||'',x.note,x.voided]));
+ btn(main,'🖨 طباعة تقرير النقل',()=>window.print());
+}
 if(d.role==='014'){go('/mech','عينات زيت الميكانيكا');go('/buy','فحص QI لأصناف FLEET');
  const AR={waiting:'بانتظار التحميل',road:'في الطريق',delivered:'تم التسليم'};
  if(!d.rows.length)card('لا توجد أوامر نقل');
