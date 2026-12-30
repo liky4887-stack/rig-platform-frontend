@@ -18,16 +18,25 @@ async function hse(request,env,reply,id,head){
   return (await r.json()).data;
  };
  const add=async(code,kind,site,data)=>{try{await call('POST','WH%20Doc',{code,kind,site,data:JSON.stringify(data)});return true;}catch(e){if(e.status===409)return false;throw e;}};
- const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['hse-stop','hse-inc','hse-close','hse-capa']],...(rig?[['site','=',rig]]:[])]))))
+ const docs=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',['hse-stop','hse-inc','hse-close','hse-capa','hse-ptw','hse-ptwe','hse-jsa','hse-jmp']],...(rig?[['site','=',rig]]:[])]))))
   .map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
  const shape=d=>({...d,closed:docs.find(c=>c.code==='HSX-'+d.code)||null,
   ...(d.kind==='hse-inc'?{serious:serious(d),capa:[...(d.capa?[d.capa]:[]),...docs.filter(c=>c.kind==='hse-capa'&&c.ref===d.code)]}:{})});
  const all=docs.filter(d=>d.kind==='hse-stop'||d.kind==='hse-inc').sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at)).map(shape);
  const alerts=all.filter(d=>d.kind==='hse-inc'&&d.serious&&!d.closed);
+ // PTW state is replayed from its add-only events
+ const of=k=>docs.filter(d=>d.kind===k).sort((a,b)=>b.recorded_at.localeCompare(a.recorded_at));
+ const STEP={submit:'submitted',approve:'approved',activate:'active',close:'closed',cancel:'cancelled'};
+ const ptws=of('hse-ptw').map(p=>{const events=docs.filter(d=>d.kind==='hse-ptwe'&&d.ref===p.code).sort((a,b)=>a.seq-b.seq),state=events.length?STEP[events.at(-1).e]:'draft';
+  return {...p,events,state,late:!['draft','closed','cancelled'].includes(state)&&Date.parse(p.end)<Date.now()};});
+ const done_=code=>docs.find(c=>c.code==='HSX-'+code)||null;
+ const jsas=of('hse-jsa').map(x=>({...x,closed:done_(x.code)}));
+ const jmps=of('hse-jmp').map(x=>{const closed=done_(x.code);return {...x,closed,late:!closed&&Date.parse(x.eta)<Date.now()};});
+ const ptwLate=ptws.filter(p=>p.late),jmpLate=jmps.filter(x=>x.late);
  if(!post){
-  if(new URL(request.url).searchParams.get('hse')==='alerts')return rig?reply({error:'not_allowed'},403):reply({alerts},200,head);
+  if(new URL(request.url).searchParams.get('hse')==='alerts')return rig?reply({error:'not_allowed'},403):reply({alerts,ptwLate,jmpLate},200,head);
   const cut=kind=>{const x=all.filter(d=>d.kind===kind);return [...x.filter(d=>!d.closed),...x.filter(d=>d.closed).slice(0,40)];};
-  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),alerts:rig?[]:alerts},200,head);
+  return reply({role:id,rig,canAdd:!!rig,canClose:!!rig||office,stops:cut('hse-stop'),incidents:cut('hse-inc'),ptws:ptws.slice(0,100),jsas:jsas.slice(0,60),jmps:[...jmps.filter(x=>!x.closed),...jmps.filter(x=>x.closed).slice(0,40)],alerts:rig?[]:alerts},200,head);
  }
  if(boss)return reply({error:'read_only_code'},403);
  const b=await request.json(),now=new Date().toISOString(),done=ok=>reply({ok},200,head),op=clean(b.op,40),by=rig?rig+'-HES':id;
@@ -50,7 +59,43 @@ async function hse(request,env,reply,id,head){
   const capa=capaOf(),fresh=await add('HSI-'+rig+'-'+op,'hse-inc',rig,{cls:b.cls,sev:b.sev,place,desc,rca:clean(b.rca,400),capa,...stamp});
   return done(!fresh?'مسجل من قبل':serious(b)?'سجل الحادث وظهر تنبيه للإدارة. اتصل بالراديو/الهاتف أيضاً':'سجل البلاغ');
  }
+ const when=v=>{const n=Date.parse(v);if(!Number.isFinite(n))bad('أدخل التاريخ والوقت');return new Date(n).toISOString();};
+ const own=()=>{if(!rig||b.rig!==rig)bad('الإضافة لضابط سلامة الحفارة نفسها فقط');};
+ const create=async(prefix,kind,data,ok)=>done(await add(prefix+'-'+rig+'-'+op,kind,rig,{...data,...stamp})?ok:'مسجل من قبل');
+ if(b.action==='site-hse-ptw'){
+  own();const type=b.type,place=clean(b.place,60),desc=clean(b.desc,400),start=when(b.start),end=when(b.end);
+  if(!['cold','hot','confined','height','isolation'].includes(type)||!place||!desc)bad('النوع والموقع والوصف إلزامية');
+  if(Date.parse(end)<=Date.parse(start)||Date.parse(end)-Date.parse(start)>7*864e5)bad('النهاية بعد البداية وخلال 7 أيام');
+  return create('HSP','hse-ptw',{type,place,desc,loto:clean(b.loto,60),start,end},'حفظت مسودة التصريح');
+ }
+ if(b.action==='site-hse-jsa'){
+  own();const title=clean(b.title,100),steps=(Array.isArray(b.steps)?b.steps:[]).slice(0,20).map(s=>({step:clean(s.step,150),hazard:clean(s.hazard,150),control:clean(s.control,200),risk:s.risk}));
+  if(!title||!steps.length||steps.some(s=>!s.step||!s.hazard||!s.control||!['low','medium','high'].includes(s.risk)))bad('العنوان، ولكل خطوة: الخطر والتحكم ومستوى الخطر المتبقي');
+  const ptw=clean(b.ptw,120);if(ptw&&!ptws.some(p=>p.code===ptw&&p.rig===rig))bad('التصريح المرتبط غير موجود');
+  return create('HSJ','hse-jsa',{title,steps,ptw},'حفظ تحليل المخاطر');
+ }
+ if(b.action==='site-hse-jmp'){
+  own();const route=clean(b.route,200),driver=clean(b.driver,60),vehicle=clean(b.vehicle,40),depart=when(b.depart),eta=when(b.eta);
+  if(!route||!driver||!vehicle||Date.parse(eta)<=Date.parse(depart))bad('المسار والسائق والمركبة إلزامية، والوصول بعد المغادرة');
+  return create('HSM','hse-jmp',{route,driver,vehicle,depart,eta},'سجلت الرحلة');
+ }
  if(!rig&&!office)bad('الإجراء غير متاح');
+ if(b.action==='site-hse-step'){
+  const p=ptws.find(p=>p.code===b.ref);if(!p)bad('التصريح غير متاح لك');
+  if(p.events.some(e=>e.op===op))return done('مسجلة من قبل');
+  const e=b.step,note=clean(b.note,300),open=Date.parse(p.end)>Date.now();
+  const may={submit:!!rig&&p.state==='draft'&&open,approve:office&&p.state==='submitted'&&open,activate:p.state==='approved'&&open&&Date.parse(p.start)<=Date.now(),close:p.state==='active',cancel:!['closed','cancelled'].includes(p.state)};
+  if(!may[e])bad(e==='activate'&&p.state==='approved'?'خارج وقت التصريح':!open&&(e==='submit'||e==='approve')?'انتهى وقت التصريح':'الخطوة غير متاحة لهذه الحالة أو لصلاحيتك');
+  if((e==='close'||e==='cancel')&&!note)bad('اكتب ملاحظة الإغلاق أو الإلغاء');
+  const seq=p.events.length+1;
+  if(!await add('HSEV-'+p.code+'-'+seq,'hse-ptwe',p.rig,{ref:p.code,seq,e,note,op,...stamp}))bad('تغيرت حالة التصريح، حدث الصفحة');
+  return done('تم');
+ }
+ if(b.action==='site-hse-done'){
+  const x=[...jsas,...jmps].find(x=>x.code===b.ref);if(!x)bad('السجل غير متاح لك');
+  if(!await add('HSX-'+x.code,'hse-close',x.rig,{ref:x.code,note:clean(b.note,300),...stamp}))return done('مغلق من قبل');
+  return done('تم');
+ }
  const x=all.find(d=>d.code===b.ref);if(!x)bad('السجل غير متاح لك');
  if(b.action==='site-hse-capa'&&x.kind==='hse-inc'){
   if(x.closed)bad('السجل مغلق');const capa=capaOf();if(!capa)bad('اكتب الإجراء والمسؤول والتاريخ');

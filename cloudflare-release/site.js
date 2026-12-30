@@ -80,3 +80,49 @@ const render=()=>{for(const [k,rows] of [['stop',d.stops],['inc',d.incidents]]){
 filter.onchange=render;render();show(current);paint();
 addEventListener('online',async()=>{if(await sync())reload()});if(await sync())reload();
 })();
+// HSE: PTW, JSA, JMP (queued records are sent by the Stop Card queue above)
+(async()=>{
+const url='/api/rig-records/wh?site=1&hse=1',KEY='hseQueue',main=document.querySelector('main');
+let d;try{const r=await fetch(url,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;d=await r.json()}catch{return}
+const el=(t,p={})=>Object.assign(document.createElement(t),p),box=el('section'),out=el('p');main.prepend(box);
+const block=(parent,text)=>{const a=el('article');a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:8px 0';if(text)a.append(el('div',{textContent:text}));parent.append(a);return a};
+const put=(p,n)=>{n.style.cssText='display:block;width:100%;padding:8px;margin:4px 0';p.append(n);return n};
+const field=(p,hint,type)=>{put(p,el('small',{textContent:hint}));return put(p,el('input',{type:type||'text'}))};
+const select=(p,pairs)=>{const s=el('select');s.append(...pairs.map(([v,t])=>new Option(t,v)));return put(p,s)};
+const button=(p,text,fn)=>{const b=el('button',{type:'button',textContent:text,onclick:fn});b.style.cssText='padding:9px 12px;margin:4px';p.append(b);return b};
+const when=v=>new Date(v).toLocaleString('en-GB',{timeZone:'Africa/Tripoli',dateStyle:'short',timeStyle:'short'});
+const iso=i=>i.value?new Date(i.value).toISOString():'';
+const stamp=()=>({rig:d.rig,op:crypto.randomUUID(),recorded_at:new Date().toISOString()});
+const send=async(body,b)=>{b.disabled=true;try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,...stamp()})}),j=await r.json();out.textContent=r.ok?j.ok:j.error;out.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1500);else b.disabled=false}catch{out.textContent='يحتاج إنترنت';b.disabled=false}};
+const queue=body=>{try{const q=JSON.parse(localStorage.getItem(KEY))||[];q.push({body:{...body,...stamp()}});localStorage.setItem(KEY,JSON.stringify(q))}catch{out.textContent='تعذر الحفظ على الجهاز';return}out.textContent='حفظت على الجهاز، ترسل عند توفر الشبكة';out.scrollIntoView();dispatchEvent(new Event('online'))};
+const TYPE={cold:'Cold',hot:'Hot',confined:'Confined Space',height:'Working at Height',isolation:'Isolation'};
+const ST={draft:'Draft',submitted:'Submitted',approved:'Approved',active:'Active',closed:'Closed',cancelled:'Cancelled'};
+const RISK={low:'منخفض',medium:'متوسط',high:'عالي'};
+const tabs=el('div'),pages={},filters={ptw:[['open','المفتوحة'],['all','الكل'],...Object.entries(ST)],jsa:[['open','المفتوحة'],['closed','المغلقة'],['all','الكل']],jmp:[['open','مفتوحة'],['closed','وصلت'],['all','الكل']]};
+box.append(out,tabs);
+const show=k=>{for(const n in pages)pages[n].hidden=n!==k};
+const page=(k,title,create,rows,draw)=>{const p=pages[k]=el('div'),list=el('div');box.append(p);button(tabs,title,()=>show(k));
+ if(d.rig)create(block(p,'إضافة '+title));
+ const f=select(p,filters[k]);p.append(list);
+ const render=()=>{list.replaceChildren();const shown=rows.filter(x=>{const done=k==='ptw'?['closed','cancelled'].includes(x.state):!!x.closed;return f.value==='all'||(f.value==='open'?!done:f.value==='closed'&&k!=='ptw'?done:x.state===f.value)});
+  if(!shown.length)block(list,'لا توجد سجلات');for(const x of shown)draw(x,list)};f.onchange=render;render()};
+const line=(a,t)=>a.append(el('div',{textContent:t}));
+page('ptw','PTW',f=>{const type=select(f,Object.entries(TYPE)),place=field(f,'موقع العمل'),desc=field(f,'الوصف'),loto=field(f,'رقم LOTO (اختياري)'),start=field(f,'البداية','datetime-local'),end=field(f,'النهاية','datetime-local');
+ button(f,'حفظ مسودة',()=>{if(!place.value.trim()||!desc.value.trim()||!start.value||!end.value){alert('أكمل الموقع والوصف والوقت');return}queue({action:'site-hse-ptw',type:type.value,place:place.value,desc:desc.value,loto:loto.value,start:iso(start),end:iso(end)})})},
+ d.ptws,(x,list)=>{const a=block(list,x.rig+' | '+TYPE[x.type]+' | '+ST[x.state]+(x.late?' ⚠ منتهي غير مغلق':'')+' | '+x.place);line(a,x.desc+(x.loto?' | LOTO '+x.loto:''));line(a,when(x.start)+' → '+when(x.end));
+  for(const e of x.events)line(a,when(e.recorded_at)+' | '+e.by+' | '+ST[{submit:'submitted',approve:'approved',activate:'active',close:'closed',cancel:'cancelled'}[e.e]]+(e.note?' | '+e.note:''));
+  if(!d.canClose||['closed','cancelled'].includes(x.state))return;const n=field(a,'ملاحظة');
+  const step=(label,s)=>{const b=button(a,label,()=>{if(confirm(label+'؟'))send({action:'site-hse-step',ref:x.code,step:s,note:n.value},b)})};
+  if(x.state==='draft'&&d.rig)step('تقديم','submit');if(x.state==='submitted'&&d.role==='003')step('اعتماد','approve');if(x.state==='approved')step('تفعيل','activate');if(x.state==='active')step('إغلاق','close');step('إلغاء','cancel')});
+page('jsa','JSA',f=>{const title=field(f,'عنوان العمل'),ptw=select(f,[['','بدون تصريح'],...d.ptws.filter(p=>!['closed','cancelled'].includes(p.state)).map(p=>[p.code,TYPE[p.type]+' | '+p.place])]),holder=el('div'),steps=[];f.append(holder);
+ const add=()=>{const s=block(holder,'خطوة '+(steps.length+1));steps.push({step:field(s,'خطوة العمل'),hazard:field(s,'الخطر'),control:field(s,'إجراء التحكم'),risk:select(s,[['','الخطر المتبقي'],...Object.entries(RISK)])})};add();button(f,'+ خطوة',add);
+ button(f,'حفظ JSA',()=>{if(!title.value.trim()||steps.some(s=>Object.values(s).some(i=>!i.value.trim()))){alert('أكمل العنوان وكل الخطوات');return}queue({action:'site-hse-jsa',title:title.value,ptw:ptw.value,steps:steps.map(s=>Object.fromEntries(Object.entries(s).map(([k,i])=>[k,i.value])))})})},
+ d.jsas,(x,list)=>{const a=block(list,x.rig+' | '+x.title+(x.closed?' | مغلق':''));const p=d.ptws.find(p=>p.code===x.ptw);if(p)line(a,'PTW: '+TYPE[p.type]+' | '+p.place);x.steps.forEach((s,i)=>line(a,(i+1)+'. '+s.step+' | الخطر: '+s.hazard+' | التحكم: '+s.control+' | المتبقي: '+RISK[s.risk]));
+  if(d.canClose&&!x.closed){const b=button(a,'إغلاق',()=>{if(confirm('إغلاق؟'))send({action:'site-hse-done',ref:x.code},b)})}});
+page('jmp','JMP',f=>{const route=field(f,'المسار (من - إلى)'),driver=field(f,'السائق'),vehicle=field(f,'المركبة'),depart=field(f,'وقت المغادرة','datetime-local'),eta=field(f,'الوصول المتوقع ETA','datetime-local');
+ button(f,'حفظ الرحلة',()=>{if(!route.value.trim()||!driver.value.trim()||!vehicle.value.trim()||!depart.value||!eta.value){alert('أكمل كل الحقول');return}queue({action:'site-hse-jmp',route:route.value,driver:driver.value,vehicle:vehicle.value,depart:iso(depart),eta:iso(eta)})})},
+ d.jmps,(x,list)=>{const a=block(list,x.rig+' | '+x.route+' | '+(x.closed?'وصلت':x.late?'⚠ تجاوزت ETA':'مفتوحة'));line(a,x.driver+' | '+x.vehicle+' | غادرت '+when(x.depart)+' | ETA '+when(x.eta));
+  if(x.closed)line(a,'وصلت: '+when(x.closed.recorded_at)+' | '+x.closed.by);else if(d.canClose){const b=button(a,'تأكيد الوصول',()=>{if(confirm('وصلت؟'))send({action:'site-hse-done',ref:x.code},b)})}});
+show('ptw');
+if(d.role==='003')box.prepend(el('a',{href:'/dash',textContent:'لوحة تنبيهات السلامة'}));
+})();

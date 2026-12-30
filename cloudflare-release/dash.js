@@ -10,7 +10,8 @@ const elecCard=async()=>{try{const res=await fetch('/api/rig-records/wh?elec=ale
  go('/elec#alerts','فتح الكهرباء',a);return true}catch{return false}};
 // open serious incidents for 001, 002 and the HSE office (003)
 const hseCard=async()=>{try{const res=await fetch('/api/rig-records/wh?site=1&hse=alerts',{credentials:'same-origin',cache:'no-store'});if(!res.ok)return false;const open=(await res.json()).alerts;
- const a=card(open.length?'🚨 حوادث مفتوحة: '+open.length:'السلامة: لا توجد حوادث مفتوحة');for(const x of open)a.append(el('div',{textContent:'🚨 '+x.rig+' | '+x.cls+' | '+x.desc}));go('/site','فتح سجلات السلامة',a);return true}catch{return false}};
+ const res2=async()=>{const j=await (await fetch('/api/rig-records/wh?site=1&hse=alerts',{credentials:'same-origin',cache:'no-store'})).json();return [...(j.ptwLate||[]).map(p=>'⚠ PTW منتهي غير مغلق: '+p.rig+' | '+p.place),...(j.jmpLate||[]).map(x=>'⚠ رحلة تجاوزت ETA: '+x.rig+' | '+x.driver+' | '+x.route)]};
+ const a=card(open.length?'🚨 حوادث مفتوحة: '+open.length:'السلامة: لا توجد حوادث مفتوحة');for(const x of open)a.append(el('div',{textContent:'🚨 '+x.rig+' | '+x.cls+' | '+x.desc}));const late=await res2();for(const t of late)a.append(el('div',{textContent:t}));go('/site','فتح سجلات السلامة',a);return true}catch{return false}};
 const hseShown=await hseCard();
 if(!r.ok){if(!await elecCard()&&!hseShown)main.textContent='لا توجد صلاحية أو انتهت الجلسة';return}
 if(!['014','016'].includes(d.role))await elecCard();
