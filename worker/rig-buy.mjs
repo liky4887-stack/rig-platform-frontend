@@ -1,5 +1,6 @@
 // Purchasing: PR (013) > approvals (001+002) > PO (015) > GRN (013) > QI (005/006/016).
 import {stock} from './rig-stock.mjs';
+import {opFailed} from './rig-ops.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const TECH={'005':'MECH','006':'ELEC','016':'CAMP','014':'FLEET'};
 const INSPECT={'005':['MECH','FLEET'],'006':['ELEC'],'016':['CAMP'],'014':['FLEET'],'001':['PPE'],'002':['PPE']};
@@ -7,6 +8,7 @@ const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
 const clean=(v,n=80)=>String(v??'').trim().slice(0,n);
 export async function buy(request,env,reply,id,head){
+ let releasable=false;
  try{
   const post=request.method==='POST',wh=id==='013',pur=id==='015',boss=id==='001'||id==='002',tech=TECH[id];
   if(!wh&&!pur&&!boss&&!tech)return reply({error:'not_allowed'},403);
@@ -40,45 +42,60 @@ export async function buy(request,env,reply,id,head){
     qi:wh||INSPECT[id]?qi.map(m=>({name:m.name,label:label(m.item),qty:m.qty,ref:m.ref_doc})):[],
     undo:wh?moves.filter(m=>!m.from_location&&!m.reverses&&String(m.ref_doc).startsWith('PR-')&&!String(m.reason).startsWith('GRN|')&&!item(m.item).has_serial&&!moves.some(x=>x.reverses===m.name||x.ref_doc==='QI:'+m.name)).map(m=>({name:m.name,label:label(m.item)+' × '+m.qty+' | '+m.ref_doc})):[]},200,head);
   }
+  // buy-a: splitting = the 7 day total of one item (PR ids carry their time) passes the ceiling
+  const week=(c,value,skip)=>{const rows=prs.filter(p=>p.item===c&&p.code!==skip&&p.status!=='cancelled'&&Date.now()-Number(p.code.slice(3))<7*864e5),total=rows.reduce((n,p)=>n+(p.value||0),value);return rows.length&&total>ceiling?Math.round(total):0;};
+  // ledger totals already received against a PR, used to resume a half finished GRN
+  const got=code=>moves.reduce((s,m)=>{if(!m.from_location&&m.ref_doc===code)s[String(m.reason).startsWith('GRN|')?1:0]+=m.qty;return s;},[0,0]);
+  const idle=p=>{if(p.grn)bad('يوجد استلام GRN غير مكتمل: سليم '+p.grn.good+' معيب '+p.grn.defect+'. أكمله أولاً');};
   const b=await request.json(),done=ok=>reply({ok},200,head),qty=Number(b.qty),note=clean(b.note),now=new Date().toISOString().slice(0,19)+'Z';
   const move=m=>call('POST','WH%20Stock%20Move',{actor:id,...m});
   const load=async code=>{const d=await call('GET','WH%20Doc/'+enc(clean(code)));if(d.kind!=='pr')bad('الطلب غير موجود');return {d,p:JSON.parse(d.data)};};
   const save=(x,status,what)=>{x.p.log=[...(x.p.log||[]),now+' '+id+' '+what];return call('PUT','WH%20Doc/'+enc(x.d.code),{status,data:JSON.stringify(x.p),modified:x.d.modified});};
   if(b.action==='pr-new'&&wh){
    const t=b.transfer?waiting.find(t=>t.name===b.transfer):null;if(b.transfer&&!t)bad('الطلب لم يعد بانتظار الشراء');
+   const prior=t&&prs.find(p=>p.transfer===t.name&&p.status!=='cancelled');
+   if(prior){await call('PUT','WH%20Transfer/'+enc(t.name),{modified:t.modified,lines:[{...t.lines[0],remainder:'Closed',note:prior.code}]});return done('الطلب مفتوح من قبل: '+prior.code);}
    const c=item(t?t.lines[0].item:clean(b.item)).item_code,n=t?t.lines[0].qty_requested-t.lines[0].qty_sent:qty;
    if(!(n>0&&n<=1e6)||!note)bad('الكمية والسبب إلزاميان');
    const found=surplus(c);if(found.length&&!b.ack)bad('SURPLUS: يوجد فائض: '+found.map(x=>x.site+' = '+x.qty).join('، '));
-   const value=price(c)*n,need=!!b.exceptional||over(value),code='PR-'+Date.now();
-   await call('POST','WH%20Doc',{code,kind:'pr',status:need?'approval':'open',data:JSON.stringify({item:c,qty:n,note,by:id,exceptional:!!b.exceptional,value,approvals:[],received:0,defective:0,log:[now+' '+id+' فتح PR'+(found.length?' رغم الفائض':'')]})});
+   const value=price(c)*n,split=week(c,value),need=!!b.exceptional||over(value)||!!split,code='PR-'+Date.now();
+   await call('POST','WH%20Doc',{code,kind:'pr',status:need?'approval':'open',data:JSON.stringify({item:c,qty:n,note:note+(split?' | ⚠ تجزئة محتملة: مجموع 7 أيام '+split:''),...(t?{transfer:t.name}:{}),...(split?{split}:{}),by:id,exceptional:!!b.exceptional,value,approvals:[],received:0,defective:0,log:[now+' '+id+' فتح PR'+(found.length?' رغم الفائض':'')]})});
    if(t)await call('PUT','WH%20Transfer/'+enc(t.name),{modified:t.modified,lines:[{...t.lines[0],remainder:'Closed',note:code}]});
    return done(code+(need?' ينتظر 002 و001':' أرسل إلى 015'));
   }
   if(b.action==='pr-approve'&&boss){
    const x=await load(b.code);if(x.d.status!=='approval')bad('لا ينتظر اعتماداً');
    if(x.p.approvals.includes(id))bad('اعتمدت من قبل');
-   x.p.approvals.push(id);const all=x.p.approvals.length>1;
+   x.p.approvals.push(id);const all=x.p.approvals.length>1;if(all)x.p.approved=x.p.value;
    await save(x,all?(x.p.po?'ordered':'open'):'approval','اعتماد');return done(all?'اكتمل الاعتماد':'يلزم الكود الآخر');
   }
   if(b.action==='pr-cancel'&&(wh||boss)){
    const x=await load(b.code);if(!['approval','open'].includes(x.d.status))bad('لا يلغى بعد أمر الشراء');
-   if(!note)bad('السبب إلزامي');await save(x,'cancelled','إلغاء: '+note);return done('ألغي');
+   if(!note)bad('السبب إلزامي');
+   // give the backorder back before closing the PR, so a failure never loses it
+   const names=x.p.transfer?[{name:x.p.transfer}]:(await list('WH Transfer',['name'],[['state','in',['In Transit','Received','Disputed','Closed']]]));
+   let back=false;
+   for(const h of names.slice(-200)){const t=await call('GET','WH%20Transfer/'+enc(h.name)),l=t.lines?.[0];if(l?.note!==x.d.code)continue;
+    if(l.remainder!=='Purchase')await call('PUT','WH%20Transfer/'+enc(h.name),{modified:t.modified,lines:[{...l,remainder:'Purchase'}]});back=true;break;}
+   await save(x,'cancelled','إلغاء: '+note+(back?' | رجع الباقي إلى Backorder':''));return done(back?'ألغي ورجع الباقي إلى Backorder':'ألغي');
   }
   if(b.action==='pr-po'&&pur){
    const x=await load(b.code);if(x.d.status!=='open')bad('الطلب غير جاهز');
    const unit=Number(b.price),supplier=clean(b.supplier),date=clean(b.date,10);
    if(!supplier||!(unit>0)||!/^\d{4}-\d\d-\d\d$/.test(date))bad('المورد والسعر وتاريخ التسليم إلزامية');
-   x.p.po={supplier,price:unit,date};x.p.value=unit*x.p.qty;
-   const need=over(x.p.value)&&x.p.approvals.length<2;
-   await save(x,need?'approval':'ordered','PO '+supplier+' @ '+unit);return done(need?'تجاوز السقف: ينتظر 002 و001':'صدر أمر الشراء');
+   const value=unit*x.p.qty,signed=x.p.approvals.length>1,limit=x.p.approved??x.p.value??0;
+   const higher=signed&&value>limit+0.001,split=!signed&&week(x.p.item,value,x.d.code),need=higher||(!signed&&(over(value)||!!split));
+   x.p.po={supplier,price:unit,date};x.p.value=value;
+   if(higher){x.p.approvals=[];x.p.note+=' | ⚠ PO '+value+' أعلى من المعتمد '+limit;}else if(split){x.p.split=split;x.p.note+=' | ⚠ تجزئة محتملة: مجموع 7 أيام '+split;}
+   await save(x,need?'approval':'ordered','PO '+supplier+' @ '+unit);return done(need?(higher?'السعر أعلى من المعتمد':split?'تجزئة محتملة':'تجاوز السقف')+': ينتظر 002 و001':'صدر أمر الشراء');
   }
   if(b.action==='pr-close'&&pur){
    const x=await load(b.code);if(x.d.status!=='ordered'||x.p.closeReq)bad('لا يمكن طلب الإقفال');
-   if(!note)bad('السبب إلزامي');x.p.closeReq={by:id,reason:note};await save(x,'ordered','طلب إقفال: '+note);return done('ينتظر 002 أو 001');
+   idle(x.p);if(!note)bad('السبب إلزامي');x.p.closeReq={by:id,reason:note};await save(x,'ordered','طلب إقفال: '+note);return done('ينتظر 002 أو 001');
   }
   if(b.action==='pr-close-ok'&&boss){
    const x=await load(b.code);if(x.d.status!=='ordered'||!x.p.closeReq)bad('لا يوجد طلب إقفال');
-   const why=x.p.closeReq.reason;delete x.p.closeReq;if(b.pass)x.p.forced=why;
+   idle(x.p);const why=x.p.closeReq.reason;delete x.p.closeReq;if(b.pass)x.p.forced=why;
    await save(x,b.pass?'closed':'ordered',(b.pass?'وافق على الإقفال: ':'رفض الإقفال: ')+why);return done(b.pass?'أقفل أمر الشراء':'رفض الإقفال');
   }
   if(b.action==='pr-grn'&&wh){
@@ -86,12 +103,24 @@ export async function buy(request,env,reply,id,head){
    const good=Number(b.good)||0,defect=Number(b.defect)||0,rest=x.p.qty-x.p.received-(x.p.credited||0)-x.p.defective;
    if(!(good>=0&&defect>=0&&good+defect>0&&good+defect<=rest))bad('المتبقي للاستلام '+rest);
    if(defect&&!note)bad('صف العيب');
-   if(good){
+   const op=String(request.headers.get('X-Op-Id')||''),now_=got(x.d.code);
+   let g=x.p.grn,have=g?[now_[0]-g.base[0],now_[1]-g.base[1]]:[0,0];
+   if(g){
+    if(!(op&&g.op===op)&&Date.now()-g.at<60000)bad('استلام آخر قيد التنفيذ. انتظر دقيقة ثم أعد المحاولة');
+    if((have[0]||have[1])&&(g.good!==good||g.defect!==defect))bad('أكمل الاستلام السابق بنفس الكمية: سليم '+g.good+' معيب '+g.defect);
+   }
+   const intent={good,defect,op,at:Date.now(),base:g&&(have[0]||have[1])?g.base:now_};if(intent.base===now_)have=[0,0];
+   x.p.grn=intent;await save(x,'ordered','بدء GRN سليم '+good+' معيب '+defect);releasable=true;
+   if(good&&have[0]<good){
     const body={action:'receive',item:x.p.item,qty:good,price:x.p.po.price,ref:x.d.code,bin:b.bin,qi:!!b.qi,batch:b.batch,exp:b.exp,serials:b.serials};
     const r=await stock(new Request(request.url,{method:'POST',body:JSON.stringify(body)}),env,reply,'013',head,true);
-    if(r.status!==undefined?r.status>=300:r.s>=300)return r;
+    if(r.status!==undefined?r.status>=300:r.s>=300){
+     if((r.status??r.s)===409){const y=await load(x.d.code);delete y.p.grn;await save(y,'ordered','ألغي بدء GRN: بيانات غير صالحة');}
+     else await opFailed(env,request,id);
+     return r;}
    }
-   if(defect)await move({item:x.p.item,qty:defect,to_location:'LAHIB-SCRAP',to_status:'Warranty RTV',bin:'W',ref_doc:x.d.code,reason:('GRN|'+note).slice(0,140)});
+   if(defect&&have[1]<defect)await move({item:x.p.item,qty:defect,to_location:'LAHIB-SCRAP',to_status:'Warranty RTV',bin:'W',ref_doc:x.d.code,reason:('GRN|'+note).slice(0,140)});
+   const y=await load(x.d.code);x.d=y.d;x.p=y.p;delete x.p.grn;
    x.p.received+=good;x.p.defective+=defect;
    const full=x.p.received+(x.p.credited||0)>=x.p.qty;
    await save(x,full?'closed':'ordered','GRN سليم '+good+' معيب '+defect);
@@ -106,7 +135,7 @@ export async function buy(request,env,reply,id,head){
    const at={item:m.item,qty:m.qty,from_location:m.to_location,from_status:'Quality Inspection'};
    if(b.pass){await move({...at,to_location:m.to_location,to_status:'Unrestricted',ref_doc:'QI:'+m.name,reason:('فحص مقبول'+(note?' | '+note:'')).slice(0,140)});await settle(m,true);return done('قبل ودخل المتاح');}
    if(!note)bad('سبب الرفض إلزامي');
-   const isPr=String(m.ref_doc).startsWith('PR-'),x=isPr?await load(m.ref_doc):null;
+   const isPr=String(m.ref_doc).startsWith('PR-'),x=isPr?await load(m.ref_doc):null;if(x)idle(x.p);
    await move({...at,to_location:'LAHIB-SCRAP',to_status:'Warranty RTV',bin:'W',ref_doc:isPr?m.ref_doc:'QI:'+m.name,reverses:m.name,reason:('GRN|'+note).slice(0,140)});
    if(isPr){
     x.p.received-=m.qty;x.p.defective+=m.qty;await save(x,x.p.forced?'closed':'ordered','رفض فحص: '+note);
@@ -120,10 +149,10 @@ export async function buy(request,env,reply,id,head){
    if(!note)bad('السبب إلزامي');
    const have=moves.reduce((n,x)=>x.item!==m.item?n:n+(x.to_location===m.to_location&&x.to_status===m.to_status?x.qty:0)-(x.from_location===m.to_location&&x.from_status===m.to_status?x.qty:0),0);
    if(have<m.qty)bad('الرصيد لا يكفي للعكس');
-   const x=await load(m.ref_doc);
+   const x=await load(m.ref_doc);idle(x.p);
    await move({item:m.item,qty:m.qty,from_location:m.to_location,from_status:m.to_status,reverses:m.name,ref_doc:m.ref_doc,reason:note});
    x.p.received-=m.qty;await save(x,x.p.forced?'closed':'ordered','عكس استلام: '+note);return done('تم القيد العكسي');
   }
   bad('الإجراء غير متاح');
- }catch(e){return e.user?reply({error:e.message},409):reply({error:'write_failed_check_log'},503);}
+ }catch(e){if(releasable&&!e.user)await opFailed(env,request,id);return e.user?reply({error:e.message},409):reply({error:'write_failed_check_log'},503);}
 }
