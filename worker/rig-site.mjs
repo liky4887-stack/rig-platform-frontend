@@ -1,4 +1,5 @@
 // POB and PPE (?site), alerts (?alerts), printable forms (?print).
+import {stamps} from './rig-time.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const bad=m=>{const e=Error(m);e.user=true;throw e;};
 const enc=encodeURIComponent;
@@ -175,8 +176,12 @@ export async function site(request,env,reply,id,head){
    const b=await request.json(),done=ok=>reply({ok},200,head),today=pobs.find(p=>p.date===day());
    if(b.action==='site-pob'&&hes){
     const n=Number(b.count);if(b.count===''||!Number.isInteger(n)||n<0||n>2000)bad('عدد غير صحيح');
-    const code='POB-'+rig+'-'+day(),data=JSON.stringify({count:n,by:rig+'-HES',log:[...(today?.log||[]),new Date().toISOString().slice(11,16)+'Z = '+n]});
-    if(today)await call('PUT','WH%20Doc/'+enc(code),{data});else await call('POST','WH%20Doc',{code,kind:'pob',site:rig,data});
+    const code='POB-'+rig+'-'+day(),path='WH%20Doc/'+enc(code),by=rig+'-HES',at=stamps(request);
+    // re-read right before writing: the log is built on the current record and PUT carries its modified
+    const doc=today?await call('GET',path):null,old=doc?JSON.parse(doc.data):null;
+    const data=JSON.stringify({count:n,by,...at,log:[...(old?.log||[]),at.recorded_at.slice(11,16)+'Z = '+n],audit:[...(old?.audit||[]),{by,count:n,was:old?old.count:null,...at}]});
+    try{if(doc)await call('PUT',path,{data,modified:doc.modified});else await call('POST','WH%20Doc',{code,kind:'pob',site:rig,data});}
+    catch(e){if(/^erp (409|417)$/.test(e.message))bad('تغير سجل POB للتو. حدث الصفحة وأعد الإدخال');throw e;}
     return done('سجل POB: '+n);
    }
    if(b.action==='site-request'&&(hes||camp)){

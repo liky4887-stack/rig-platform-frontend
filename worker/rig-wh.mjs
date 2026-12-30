@@ -241,12 +241,25 @@ async function approve(request,env,reply,id,head){
   return (await r.json()).data;
  };
  const doc=n=>call('GET','WH%20Transfer/'+encodeURIComponent(n));
- const sees=async t=>{const d=(await call('GET','WH%20Item/'+encodeURIComponent(t.lines[0].item))).discipline;return d===APPROVES[id]||(id!=='016'&&['MECH','ELEC'].includes(d));};
  const mine=async t=>(await call('GET','WH%20Item/'+encodeURIComponent(t.lines[0].item))).discipline===APPROVES[id];
  if(!post){
-  const open=await call('GET','WH%20Transfer?fields=%5B%22name%22%5D&limit_page_length=30&filters='+encodeURIComponent(JSON.stringify([['state','=','Requested']])));
+  const list=(type,fields,filters,extra)=>call('GET',encodeURIComponent(type)+'?fields='+encodeURIComponent(JSON.stringify(fields))+'&filters='+encodeURIComponent(JSON.stringify(filters))+extra);
+  // List every open request (names only), drop requesters this code can never see, read own requesters first.
+  const skip={'016':/-(MECH|ELEC|HES|TP|NTP|DRL)$/,'005':/-(CAMP|HES)$/,'006':/-(CAMP|HES)$/}[id];
+  const rank=o=>String(o.requested_by).endsWith('-'+APPROVES[id])?0:String(o.requested_by).endsWith('-STORE')?1:2;
+  const [all,items,pobs]=await Promise.all([
+   list('WH Transfer',['name','requested_by'],[['state','=','Requested']],'&limit_page_length=0&order_by=creation%20asc'),
+   list('WH Item',['item_code','discipline'],[],'&limit_page_length=0'),
+   id==='016'?list('WH Doc',['site','data'],[['kind','=','pob']],'&limit_page_length=400&order_by=creation%20desc'):[]]);
+  const open=all.filter(o=>!skip.test(String(o.requested_by))).sort((a,b)=>rank(a)-rank(b));
+  const disc=t=>items.find(i=>i.item_code===t.lines[0]?.item)?.discipline;
   const requests=[];
-  for(const o of open){const t=await doc(o.name);if(await sees(t)){const own=await mine(t),p=id==='016'?await call('GET','WH%20Doc?order_by=creation%20desc&limit_page_length=1&fields=%5B%22data%22%5D&filters='+encodeURIComponent(JSON.stringify([['kind','=','pob'],['site','=',t.rig]]))):[];requests.push({name:t.name,rig:t.rig,by:t.requested_by,reason:(own?'':'[للاطلاع فقط] ')+t.reason+(p.length?' | POB الحالي '+JSON.parse(p[0].data).count:'')});}}
+  // at most 40 documents are read, to stay within the Worker subrequest limit
+  const docs=await Promise.all(open.slice(0,40).map(o=>doc(o.name)));
+  for(const t of docs){const d=disc(t),own=d===APPROVES[id];
+   if(!own&&!(id!=='016'&&['MECH','ELEC'].includes(d)))continue;
+   const p=pobs.find(x=>x.site===t.rig);
+   requests.push({name:t.name,rig:t.rig,by:t.requested_by,reason:(own?'':'[للاطلاع فقط] ')+t.reason+(p?' | POB الحالي '+JSON.parse(p.data).count:'')});}
   return reply({requests},200,head);
  }
  const b=await request.json(),t=await doc(String(b.transfer||''));
