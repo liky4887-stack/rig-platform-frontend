@@ -6,13 +6,13 @@ const SITES=[...Array.from({length:12},(_,n)=>'R'+String(n+1).padStart(2,'0')),'
 const STATUS=['active','leave','suspended','ended'];
 const TYPES=['contract','id','medical','h2s','iwcf','ddc','driving','fire','firstaid','height','permit'];
 const DOCSTATUS=['valid','renewing','expired'];
-const isDate=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&!Number.isNaN(Date.parse(v));
+const isDate=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 // Latest version of each document, with days left. An older document of the same type is superseded (not permits: one per field).
 function documents(rows,people,today){
  const last=new Map();for(const d of rows.sort((a,b)=>a.v-b.v))last.set(d.id,d);
  const live=[...last.values()].filter(d=>!d.voided);
  return live.map(d=>{const left=d.expiry?Math.round((Date.parse(d.expiry)-Date.parse(today))/864e5):null;
-  const old=d.type!=='permit'&&live.some(o=>o.id!==d.id&&o.no===d.no&&o.type===d.type&&(o.expiry||'9999')>(d.expiry||'9999'));
+  const old=d.type!=='permit'&&live.some(o=>o.id!==d.id&&o.no===d.no&&o.type===d.type&&o.status!=='expired'&&o.issued<=today&&(o.expiry||'9999')>(d.expiry||'9999'));
   const alert=old||people.get(d.no)?.status==='ended'?null:d.status==='expired'||(left!==null&&left<0)?'expired':left!==null&&left<=14?'d14':left!==null&&left<=30?'d30':null;
   return {...d,left,alert};}).sort((a,b)=>(a.left??1e9)-(b.left??1e9));
 }
@@ -28,7 +28,8 @@ function reconcile(all,today){
  }
  return [...rows.values()].map(r=>{const issues=[],c=r.camp;
   if(r.pob===null)issues.push('لا يوجد POB');if(!c)issues.push('لا يوجد سجل مخيم');if(!r.ts)issues.push('لا يوجد Timesheet معتمد');
-  if(r.pob!==null&&r.ts&&r.ts!==r.pob)issues.push('Timesheet أقل/أكثر من POB بـ '+(r.ts-r.pob));
+  if(r.pob!==null&&r.ts&&r.ts!==r.pob)issues.push('Timesheet ناقص/زائد عن POB: '+(r.ts-r.pob));
+  if(r.pob===null&&r.ts&&c&&c.residents!==r.ts)issues.push('المقيمين عن Timesheet: '+(c.residents-r.ts));
   if(r.pob!==null&&c&&c.residents!==r.pob)issues.push('المقيمين عن POB: '+(c.residents-r.pob));
   if(r.pob!==null&&c&&Math.max(c.breakfast,c.lunch,c.dinner,c.night)>r.pob)issues.push('وجبات أكثر من POB');
   return {...r,issues};}).sort((a,b)=>b.date.localeCompare(a.date)||a.rig.localeCompare(b.rig));
@@ -78,7 +79,7 @@ export async function hr(request,env,reply,id,head){
   if(!name||!job)bad('الاسم الكامل والوظيفة إلزاميان');
   if(!SITES.includes(b.site)||!STATUS.includes(b.status))bad('اختر الموقع والحالة');
   if(rotation!=='admin'&&!(Number.isInteger(rotation)&&rotation>=1&&rotation<=180))bad('الروتيشن: عدد أيام من 1 إلى 180 أو إداري');
-  if(!/^\d{4}-\d\d-\d\d$/.test(hired)||Number.isNaN(Date.parse(hired)))bad('تاريخ التعيين إلزامي');
+  if(!isDate(hired))bad('تاريخ التعيين إلزامي');
   if(phone&&!/^\+?[0-9 -]{6,20}$/.test(phone))bad('رقم الهاتف غير صحيح');
   const old=latest.get(no);
   if(b.action==='hr-add'&&old)bad('الرقم الوظيفي مستخدم');

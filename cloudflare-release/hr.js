@@ -66,8 +66,8 @@ if(d.canEdit){
 }
 const find=put(docs,'بحث بالرقم الوظيفي أو الاسم',el('input')),shown=el('div');docs.append(shown);
 const drawDocs=()=>{const q=find.value.trim().toLowerCase(),rows=d.documents.filter(x=>(x.no+' '+person(x.no).name).toLowerCase().includes(q));
- shown.replaceChildren(...rows.slice(0,100).map(x=>{const a=el('article');
-  a.append(el('b',{textContent:title(x)}),el('div',{textContent:x.issuer+' | إصدار '+x.issued+' | انتهاء '+(x.expiry||'-')+' | '+label(DST,x.status)+' | '+due(x)+(x.notes?' | '+x.notes:'')}));
+ shown.replaceChildren(el('p',{textContent:'المعروض '+Math.min(rows.length,100)+' من '+rows.length}),...rows.slice(0,100).map(x=>{const a=el('article');
+  a.append(el('b',{textContent:title(x)}),el('div',{textContent:x.issuer+' | إصدار '+x.issued+' | انتهاء '+(x.expiry||'-')+' | '+label(DST,x.left<0&&x.left!==null?'expired':x.status)+' | '+due(x)+(x.notes?' | '+x.notes:'')}));
   if(fill){const b=el('button',{type:'button',textContent:'تعديل / تجديد',onclick:()=>fill(x)}),v=el('button',{type:'button',textContent:'إلغاء (إدخال خطأ)'}),op=crypto.randomUUID();
    v.onclick=()=>{const why=prompt('سبب الإلغاء');if(why&&why.trim())send({action:'hr-doc-void',op,id:x.id,v:x.v,why},v,said)};a.append(b,' ',v)}
   a.append(el('hr'));return a}))};
