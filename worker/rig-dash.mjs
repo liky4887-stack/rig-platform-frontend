@@ -2,6 +2,7 @@ import {overduePOs} from './rig-buy.mjs';
 // Central boards: fleet (014), camp (016), admin (001, 002).
 import {stamps} from './rig-time.mjs';
 import {opFailed} from './rig-ops.mjs';
+import {flow} from './rig-hr.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 const VTYPE={truck:'شاحنة',pickup:'بيك أب',crane:'رافعة',tanker:'ناقلة'},VSTAT={active:'نشطة',service:'صيانة',stopped:'متوقفة'};
 const iso=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&new Date(v+'T00:00:00Z').toJSON()?.slice(0,10)===v;
@@ -275,7 +276,7 @@ export async function dash(request,env,reply,id,head){
   const items=await list('WH Item',['item_code','name_ar','name_en','discipline','uom','reorder_point']);
   const item=c=>items.find(i=>i.item_code===c)||{};
   const label=c=>c+' - '+(item(c).name_ar||item(c).name_en||'');
-  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh','vlog','vtrip','drl-move','drl-stage','drv',...(camp?['camp-day','camp-void']:[])]]]);
+  const docs=await list('WH Doc',['code','kind','site','status','data'],[['kind','in',['nopo','conflict','crew','trip','r2r','pob','pr','price','count','cfg','veh','vlog','vtrip','drl-move','drl-stage','drv',...(camp?['camp-day','camp-void']:[]),...(admin?['hr-offboard']:[])]]]);
   const of=k=>docs.filter(d=>d.kind===k).map(d=>({code:d.code,site:d.site,status:d.status,...JSON.parse(d.data)}));
   const transfers=async(filters,max=80)=>Promise.all((await list('WH Transfer',['name'],filters,'&order_by=creation%20desc')).slice(0,max).map(t=>call('GET','WH%20Transfer/'+enc(t.name))));
   const moves=await list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','bin','ref_doc','reason','creation']);
@@ -493,7 +494,7 @@ export async function dash(request,env,reply,id,head){
    return {site:s,value:Math.round(v),low,idle,emergencies:e.length,late:e.filter(x=>x.late).length,disputes:disputed.filter(t=>t.rig===s).length,destroy:lots.filter(l=>(l.tag==='C'||l.tag==='d1')&&l.r.to_location.startsWith(s+'-')).length};
   });
   const cfg=of('cfg')[0]||{},prs=of('pr');
-  const waiting=[
+  const waiting=[...[...new Set(of('hr-offboard').map(x=>x.no))].filter(no=>{const {off}=flow([],of('hr-offboard'),no);return off.length&&!off.some(s=>s.step==='cancel'||s.step==='code');}).map(no=>({text:'🚨 عاجل: عطّل رمز دخول المنصة للموظف '+no,link:'/hr'})),
    ...prs.filter(p=>p.status==='approval').map(p=>({text:'PR '+p.code+' | '+label(p.item)+' × '+p.qty+' | '+Math.round(p.value||0)+' LYD | وافق '+(p.approvals.join('+')||'لا أحد'),link:'/buy'})),
    ...prs.filter(p=>p.closeReq).map(p=>({text:'طلب إقفال PO '+p.code,link:'/buy'})),
    ...of('count').filter(c=>c.status==='review').map(c=>({text:(c.big?'تسوية كبيرة (002 و001) ':'تسوية جرد ')+c.code+' | وافق '+((c.approvals||[]).join('+')||'لا أحد'),link:'/count'})),

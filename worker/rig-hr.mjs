@@ -29,7 +29,7 @@ function payroll(month,people,pays,leaves){
  return {month,rows,missing,total:r2(rows.reduce((n,x)=>n+x.net,0))};
 }
 const ONB=['request','medical','contract','ppe','site','code'],DISC=['violation','warning','reward','evaluation','referral'];
-function flow(onb,off,no){
+export function flow(onb,off,no){
  const mine=r=>r.filter(x=>x.no===no).sort((a,b)=>a.seq-b.seq),on=mine(onb),all=mine(off),from=all.map(x=>x.step).lastIndexOf('start'),cycle=from<0?[]:all.slice(from),has=(r,s)=>r.some(x=>x.step===s);
  return {no,on,off:cycle,next:ONB.find(s=>!has(on,s))||null,open:cycle.length>0&&!has(cycle,'final')&&!has(cycle,'cancel'),has};
 }

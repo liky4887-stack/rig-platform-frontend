@@ -136,6 +136,21 @@ function proxyPath(p) {
   if (p.startsWith("/private/files/")) return true;
   return false;
 }
+// The proxy adds the full ERP key, so this is an allowlist: /api/resource (all HR records) is never forwarded.
+// Frappe lets a "cmd" field override the path, so it is refused in the query and in the body.
+async function proxyAllowed(request) {
+  const u = new URL(request.url), p = u.pathname, read = request.method === "GET" || request.method === "HEAD";
+  if (u.searchParams.has("cmd") || /%2f|%5c|%25|\\/i.test(p)) return false;
+  if (p.startsWith("/files/")) return read;
+  if (!/^\/api\/method\/(rig_platform(\.[A-Za-z0-9_]+)+|login|logout|frappe\.auth\.get_logged_user)$/.test(p)) return false;
+  if (read) return true;
+  try {
+    const type = request.headers.get("Content-Type") || "", copy = request.clone();
+    if (/^application\/json/i.test(type)) { const j = await copy.json(); return !!j && typeof j === "object" && !Object.hasOwn(j, "cmd"); }
+    if (/^(application\/x-www-form-urlencoded|multipart\/form-data)/i.test(type)) return !(await copy.formData()).has("cmd");
+    return (await copy.arrayBuffer()).byteLength === 0;
+  } catch { return false; }
+}
 async function proxyFetch(request) {
   const u = new URL(request.url);
   const target = new URL(u.pathname + u.search, BACKEND);
@@ -248,32 +263,13 @@ export default { async fetch(request, env) {
   if (path === root || path.startsWith(root + "/")) {
     try { return await records(request, env); } catch { return reply({ error: "records_unavailable" }, 503); }
   }
-  if (path === gateRoot + "/debug" && request.method === "GET") {
-    const rawCode = env["RIG_GATE_CODE"];
-    const rawKey = env["RIG_GATE_KEY"];
-    const rawApiKey = env["RIG_ERP_API_KEY"];
-    const rawApiSecret = env["RIG_ERP_API_SECRET"];
-    const len = (v) => typeof v === "string" ? v.length : -1;
-    const normCode = normSecret(rawCode, "CODE=");
-    const normKey = normSecret(rawKey, "GATE_KEY=");
-    return reply({
-      raw: { codeLen: len(rawCode), keyLen: len(rawKey), apiKeyLen: len(rawApiKey), apiSecretLen: len(rawApiSecret) },
-      norm: { codeLen: normCode.length, keyLen: normKey.length },
-      valid: {
-        code: normCode.length >= 4 && normCode.length <= 128,
-        key: /^[a-f0-9]{64}$/i.test(normKey),
-        apiKey: normSecret(rawApiKey, "API_KEY=").length > 0,
-        apiSecret: normSecret(rawApiSecret, "API_SECRET=").length > 0
-      },
-      configured: gateConfigured(env)
-    });
-  }
   if (path === gateRoot || path.startsWith(gateRoot + "/")) {
     try { return await gate(request, env); } catch (e) { return reply({ error: "gate_unavailable" }, 503); }
   }
   if (proxyPath(path)) {
     if (!gateConfigured(env)) return reply({ error: "proxy_unavailable" }, 503);
     if (!(await gateAuthenticated(request, env))) return reply({ error: "login_required" }, 401);
+    if (!(await proxyAllowed(request))) return reply({ error: "not_allowed" }, 403);
     const h = new Headers(request.headers);
     h.set("authorization", "token " + normSecret(env.RIG_ERP_API_KEY, "API_KEY=") + ":" + normSecret(env.RIG_ERP_API_SECRET, "API_SECRET="));
     h.delete("cookie");
