@@ -61,7 +61,10 @@ export async function counts(request,env,reply,id,head){
   const cfg=async()=>{let d;try{d=JSON.parse((await call('GET','WH%20Doc/CFG')).data);}catch(e){if(e.status!==404)throw e;d={qty:2,pct:5,fresh:true};}return {...d,value:d.value||2500,pr:d.pr||10000};};
   if(!post){
    const rows=(await openCounts(call)).filter(c=>boss||c.site.startsWith(site+'-')).map(c=>({code:c.code,site:c.site,status:c.status,...c.data}));
-   return reply({role:id,sites,items,rows,cfg:await cfg()},200,head);
+   // wh-final-b2: money (LYD) is for 013 and 001 / 002; a rig storekeeper gets quantities only
+   const full=await cfg(),money=boss||id==='013';
+   const noCaps=({value,pr,pending,...c})=>({...c,...(pending&&{pending:{qty:pending.qty,pct:pending.pct,by:pending.by}})});
+   return reply({role:id,sites,items,rows:money?rows:rows.map(({total,...c})=>c),cfg:money?full:noCaps(full)},200,head);
   }
   const b=await request.json(),done=ok=>reply({ok},200,head);
   if(b.action==='config'){
