@@ -81,4 +81,53 @@ const tr=(cells,tag)=>{const r=el('tr');r.append(...cells.map(v=>el(tag,{textCon
 const drawDays=()=>grid.replaceChildren(tr(['التاريخ','الحفارة','Timesheet معتمد','POB','مقيمين','وجبات ف/غ/ع/ل','الفرق'],'th'),
  ...d.days.filter(x=>(!rs.value||x.rig===rs.value)&&(!rd.value||x.date===rd.value)&&(!only.checked||x.issues.length)).map(x=>tr([x.date,x.rig,x.ts+(x.draft?' (+'+x.draft+' غير معتمد)':''),x.pob??'-',x.camp?x.camp.residents:'-',x.camp?[x.camp.breakfast,x.camp.lunch,x.camp.dinner,x.camp.night].join('/'):'-',x.issues.length?'⚠ '+x.issues.join(' ، '):'مطابق'],'td')));
 rs.onchange=rd.onchange=only.onchange=drawDays;drawDays();
+
+// Leaves, transfers and payroll
+const LT=[['unpaid','بدون راتب'],['sick','مرضية'],['emergency','طارئة'],['mission','مهمة رسمية'],['periodic','دورية']];
+const LS=[['pending','قيد المراجعة'],['approved','معتمدة'],['rejected','مرفوضة'],['cancelled','ملغاة']];
+const people=()=>select(d.employees.map(x=>[x.no,x.no+' | '+x.name]),'اختر'),btn=(text,onclick)=>el('button',{type:'button',textContent:text,onclick});
+const section=text=>{const box=el('details'),msg=el('p');box.append(el('summary',{textContent:text}),msg);main.append(box);return [box,msg]};
+const entry=(box,msg,text,body)=>{let op=null;box.addEventListener('input',()=>{op=null});const b=btn(text,()=>{op??=crypto.randomUUID();send({...body(),op},b,msg)});box.append(b);return ()=>{op=null}};
+const lines=(box,rows,text,buttons)=>box.append(...rows.slice(0,100).map(x=>{const a=el('p',{textContent:x.no+' '+person(x.no).name+' | '+text(x)+' '});if(d.canEdit)a.append(...buttons(x));return a}),el('p',{textContent:'المعروض '+Math.min(rows.length,100)+' من '+rows.length}));
+
+const [lv,lm]=section('الإجازات');let edit=()=>{};
+if(d.canEdit){
+ const f=el('div');lv.append(f);
+ const who=put(f,'الموظف',people()),type=put(f,'النوع',select(LT)),start=put(f,'من',el('input',{type:'date'})),end=put(f,'إلى',el('input',{type:'date'})),state=put(f,'الحالة',select(LS)),notes=put(f,'ملاحظات',el('input'));
+ let old=null;
+ const reset=entry(f,lm,'حفظ الإجازة',()=>({action:'hr-leave',id:old?.id,v:old?.seq,no:who.value,type:type.value,start:start.value,end:end.value,status:state.value,notes:notes.value}));
+ const fill=x=>{old=x;reset();who.value=x?.no??'';who.disabled=!!x;type.value=x?.type??'unpaid';start.value=x?.start??'';end.value=x?.end??'';state.value=x?.status??'pending';notes.value=x?.notes??''};
+ f.append(' ',btn('تفريغ',()=>fill(null)));edit=x=>{fill(x);who.scrollIntoView()};
+}
+lines(lv,[...d.leaves].sort((a,b)=>b.start.localeCompare(a.start)),x=>label(LT,x.type)+' | '+x.start+' → '+x.end+' | '+x.days+' يوم | '+label(LS,x.status)+(x.notes?' | '+x.notes:''),x=>[btn('تعديل',()=>edit(x))]);
+
+const [xf,xm]=section('النقل بين الحفارات');
+if(d.canEdit){
+ const f=el('div');xf.append(f);
+ const who=put(f,'الموظف',people()),to=put(f,'إلى',select(SITES,'اختر')),date=put(f,'تاريخ السريان',el('input',{type:'date'})),reason=put(f,'السبب',el('input'));
+ entry(f,xm,'تسجيل النقل',()=>({action:'hr-xfer',no:who.value,to:to.value,date:date.value,reason:reason.value}));
+}
+lines(xf,[...d.transfers].sort((a,b)=>b.date.localeCompare(a.date)),x=>x.from+' → '+x.to+' | '+x.date+' | '+x.reason+' | سجله '+x.by+' في '+x.recorded_at.slice(0,10)+(x.voided?' | ملغى: '+x.why:''),x=>{
+ if(x.voided)return [];const op=crypto.randomUUID(),b=btn('إلغاء',()=>{const why=prompt('سبب الإلغاء');if(why&&why.trim())send({action:'hr-xfer-void',op,no:x.no,id:x.id,why},b,xm)});return [b]});
+
+const [pay,pm]=section('كشف الرواتب الشهري');
+if(d.canEdit){
+ const f=el('div');pay.append(f);
+ const who=put(f,'الموظف',people()),from=put(f,'يسري من شهر',el('input',{type:'month',value:d.payroll.month})),base=put(f,'الراتب الأساسي',el('input',{type:'number',min:0,step:'0.01'})),allow=put(f,'بدل الحقل (اختياري)',el('input',{type:'number',min:0,step:'0.01'}));
+ entry(f,pm,'حفظ الراتب',()=>({action:'hr-pay',no:who.value,from:from.value,base:base.value,allowance:allow.value}));
+}
+const month=put(pay,'الشهر',el('input',{type:'month',value:d.payroll.month})),sheet=el('div');
+const HEAD=['الرقم','الاسم','الموقع الحالي','الأساسي','بدل الحقل','الأجر اليومي (÷30)','أيام بدون راتب','الخصم','الصافي'];
+let sum=d.payroll;
+const cells=x=>[x.no,x.name+(x.status==='ended'?' (منتهي)':''),x.site,x.base,x.allowance,x.daily,x.days,x.deduct,x.net];
+const money=v=>typeof v==='number'?v.toFixed(2):v,view=x=>cells(x).map((v,i)=>i===6?v:money(v));
+const drawPay=()=>{const t=el('table');t.setAttribute('border','1');t.setAttribute('cellpadding','4');t.append(tr(HEAD,'th'),...sum.rows.map(x=>tr(view(x),'td')));
+ sheet.replaceChildren(el('h2',{textContent:'كشف رواتب شهر '+sum.month}),t,el('p',{textContent:'العدد: '+sum.rows.length+' | إجمالي الصافي: '+money(sum.total)}),...(sum.missing.length?[el('p',{textContent:'⚠ لم يحدد راتبهم: '+sum.missing.join('، ')})]:[]),el('p',{textContent:'إعداد: ____________     اعتماد: ____________'}))};
+const printBtn=btn('طباعة / PDF',()=>{const hide=[document.querySelector('header'),...main.children,...pay.children].filter(x=>x!==pay&&x!==sheet&&!x.hidden);for(const x of hide)x.hidden=true;addEventListener('afterprint',()=>{for(const x of hide)x.hidden=false},{once:true});print()});
+const csvBtn=btn('تصدير CSV',()=>{const safe=v=>{let s=String(v);if(typeof v!=='number'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+ const a=el('a',{href:URL.createObjectURL(new Blob(['\ufeff'+[HEAD,...sum.rows.map(cells)].map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv'})),download:'payroll-'+sum.month+'.csv'});a.click()});
+month.onchange=async()=>{printBtn.disabled=csvBtn.disabled=true;sheet.replaceChildren();
+ try{const m=month.value,r=await fetch(url+'&month='+m,{credentials:'same-origin',cache:'no-store'}),j=await r.json();if(m!==month.value)return;if(!r.ok)throw 0;sum=j.payroll;pm.textContent='';drawPay();printBtn.disabled=csvBtn.disabled=false}
+ catch{pm.textContent='تعذر تحميل الشهر'}};
+pay.append(printBtn,' ',csvBtn,sheet);drawPay();
 })();

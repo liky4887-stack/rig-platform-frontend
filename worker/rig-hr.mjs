@@ -7,6 +7,27 @@ const STATUS=['active','leave','suspended','ended'];
 const TYPES=['contract','id','medical','h2s','iwcf','ddc','driving','fire','firstaid','height','permit'];
 const DOCSTATUS=['valid','renewing','expired'];
 const isDate=v=>/^\d{4}-\d\d-\d\d$/.test(v)&&!Number.isNaN(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+const LEAVE=['unpaid','sick','emergency','mission','periodic'],LSTATUS=['pending','approved','rejected','cancelled'];
+const r2=x=>Math.round((x+Number.EPSILON)*100)/100,isMonth=v=>/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+const current=rows=>[...new Map([...rows].sort((a,b)=>a.seq-b.seq).map(r=>[r.id,r])).values()];
+// An effective transfer wins over an older register record; a later register edit wins over the transfer.
+function place(emp,moves,today){
+ const t=moves.filter(m=>m.no===emp.no&&!m.voided&&m.date<=today).sort((a,b)=>a.date.localeCompare(b.date)).at(-1);
+ return t&&Math.max(Date.parse(t.date)-72e5,Date.parse(t.synced_at))>=Date.parse(emp.synced_at)?{...emp,site:t.to}:emp;
+}
+// base + allowance - base/30 x approved unpaid days. Days are capped at 30 so a 31-day month never goes below the allowance.
+function payroll(month,people,pays,leaves){
+ const first=month+'-01',last=new Date(Date.UTC(+month.slice(0,4),+month.slice(5),0)).toISOString().slice(0,10),rows=[],missing=[];
+ for(const e of people){
+  if(e.hired>last||(e.status==='ended'&&e.synced_at.slice(0,7)<month))continue;
+  const p=pays.filter(p=>p.no===e.no&&p.from<=month).sort((a,b)=>a.from.localeCompare(b.from)||a.seq-b.seq).at(-1);
+  if(!p){missing.push(e.no);continue;}
+  const days=leaves.filter(l=>l.no===e.no&&l.type==='unpaid'&&l.status==='approved').reduce((n,l)=>{const s=l.start>first?l.start:first,t=l.end<last?l.end:last;return s>t?n:n+(Date.parse(t)-Date.parse(s))/864e5+1;},0);
+  const deduct=r2(p.base*Math.min(days,30)/30);
+  rows.push({no:e.no,name:e.name,site:e.site,status:e.status,base:p.base,allowance:p.allowance,daily:r2(p.base/30),days,deduct,net:r2(p.base+p.allowance-deduct)});
+ }
+ return {month,rows,missing,total:r2(rows.reduce((n,x)=>n+x.net,0))};
+}
 // Latest version of each document, with days left. An older document of the same type is superseded (not permits: one per field).
 function documents(rows,people,today){
  const last=new Map();for(const d of rows.sort((a,b)=>a.v-b.v))last.set(d.id,d);
@@ -45,15 +66,48 @@ export async function hr(request,env,reply,id,head){
    if(!r.ok){const e=Error('erp '+r.status);e.status=r.status;throw e;}
    return (await r.json()).data;
   };
-  const kinds=['hr-emp','hr-doc',...(post?[]:['drl-ts','drl-act','pob','camp-day','camp-void'])];
+  const kinds=['hr-emp','hr-doc','hr-leave','hr-xfer','hr-pay',...(post?[]:['drl-ts','drl-act','pob','camp-day','camp-void'])];
   const all=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',kinds]])))).map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
-  const docs=all.filter(d=>d.kind==='hr-emp').map(({code,kind,rig,...d})=>d),files=all.filter(d=>d.kind==='hr-doc').map(({code,kind,rig,...d})=>d);
+  const of=k=>all.filter(d=>d.kind===k).map(({code,kind,rig,...d})=>d),docs=of('hr-emp'),files=of('hr-doc');
   const latest=new Map();for(const d of docs.sort((a,b)=>a.v-b.v))latest.set(d.no,d);
   const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
-  if(!post)return reply({canEdit:id==='018',employees:[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),documents:documents(files,latest,today),days:reconcile(all,today)},200,head);
+  const moves=current(of('hr-xfer'));for(const [no,e] of latest)latest.set(no,place(e,moves,today));
+  const month=post?'':new URL(request.url).searchParams.get('month')||today.slice(0,7);if(!post&&!isMonth(month))bad('الشهر غير صحيح');
+  if(!post)return reply({leaves:current(of('hr-leave')),transfers:moves,payroll:payroll(month,[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),of('hr-pay'),current(of('hr-leave'))),canEdit:id==='018',employees:[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),documents:documents(files,latest,today),days:reconcile(all,today)},200,head);
   const b=await request.json(),op=clean(b.op,40);
   if(!/^[A-Za-z0-9-]{8,40}$/.test(op))bad('معرف العملية ناقص');
-  if(docs.some(d=>d.op===op)||files.some(d=>d.op===op))return reply({ok:'مسجل من قبل'},200,head);
+  if(all.some(d=>d.op===op))return reply({ok:'مسجل من قبل'},200,head);
+  if(['hr-leave','hr-xfer','hr-xfer-void','hr-pay'].includes(b.action)){
+   const no=clean(b.no,20).toUpperCase(),emp=latest.get(no);if(!emp)bad('اختر موظفاً من السجل');
+   const kind=b.action==='hr-xfer-void'?'hr-xfer':b.action,mine=of(kind).filter(x=>x.no===no),seq=mine.length+1;
+   let data;
+   if(b.action==='hr-leave'){
+    const old=b.id?current(mine).find(x=>x.id===b.id):null,start=clean(b.start,10),end=clean(b.end,10);
+    if(b.id&&(!old||Number(b.v)!==old.seq))bad('تغير السجل، حدث الصفحة');
+    if(!LEAVE.includes(b.type)||!LSTATUS.includes(b.status))bad('اختر نوع الإجازة والحالة');
+    if(!isDate(start)||!isDate(end)||end<start||start<emp.hired)bad('تاريخ البداية والنهاية غير صحيح');
+    const days=(Date.parse(end)-Date.parse(start))/864e5+1;if(days>365)bad('الإجازة لا تتجاوز 365 يوماً');
+    if(b.status==='approved'&&current(mine).some(o=>o.id!==b.id&&o.status==='approved'&&o.start<=end&&start<=o.end))bad('توجد إجازة معتمدة متداخلة');
+    data={id:old?old.id:op,type:b.type,start,end,days,status:b.status,notes:clean(b.notes,300)};
+   }else if(kind==='hr-xfer'){
+    const live=current(mine).filter(x=>!x.voided).sort((a,c)=>a.date.localeCompare(c.date)),prev=live.at(-1);
+    if(b.action==='hr-xfer-void'){const why=clean(b.why,200);if(!prev||prev.id!==b.id||!why)bad('يلغى آخر نقل فقط، مع ذكر السبب');data={...prev,voided:true,why};}
+    else{
+     const date=clean(b.date,10),reason=clean(b.reason,200),from=prev&&prev.date>today?prev.to:emp.site;
+     if(!isDate(date)||date<emp.hired||Date.parse(date)>Date.parse(today)+365*864e5||(prev&&date<=prev.date))bad('تاريخ النقل غير صحيح أو ليس بعد آخر نقل');
+     if(!SITES.includes(b.to)||b.to===from||!reason)bad('اختر موقعاً مختلفاً واكتب السبب');
+     data={id:op,from,to:b.to,date,reason};
+    }
+   }else{
+    const money=v=>/^\d{1,7}(\.\d{1,2})?$/.test(String(v??''))?Number(v):bad('المبلغ: رقم غير سالب بخانتين عشريتين كحد أقصى');
+    if(!isMonth(b.from))bad('اختر شهر السريان');
+    data={id:op,from:b.from,base:money(b.base),allowance:b.allowance===''||b.allowance===undefined?0:money(b.allowance)};
+   }
+   // one numbered sequence per employee and kind: concurrent writes collide instead of both passing the checks
+   try{await call('POST','WH%20Doc',{code:{'hr-leave':'HRL-','hr-xfer':'HRX-','hr-pay':'HRP-'}[kind]+no+'-'+seq,kind,site:emp.site,data:JSON.stringify({...data,no,seq,by:'018',op,...stamps(request)})});}
+   catch(e){if(e.status===409)bad('تغير السجل، حدث الصفحة');throw e;}
+   return reply({ok:'تم الحفظ'},200,head);
+  }
   if(b.action==='hr-doc'||b.action==='hr-doc-void'){
    const old=b.id?files.filter(d=>d.id===b.id).sort((a,c)=>c.v-a.v)[0]:null;
    if(b.id&&(!old||Number(b.v)!==old.v||old.voided))bad('تغير السجل، حدث الصفحة');
