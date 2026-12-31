@@ -40,7 +40,8 @@ const review=document.createElement('details');review.style.cssText='border:2px 
 function paint(){
  const q=read(),wait=q.filter(x=>!x.conflict).length,bad=q.filter(x=>x.conflict&&!x.seen);
  bar.style.background=wait?'#EA580C':navigator.onLine?'#166534':'#B45309';bar.style.fontSize=wait?'18px':'14px';tools.hidden=!q.length;
- bar.textContent=(navigator.onLine?'متصل':'بدون إنترنت')+(wait?' - '+wait+' عملية محفوظة محلياً':'')+(bad.length?' - '+bad.length+' للمراجعة':'');
+ bar.textContent=(navigator.onLine?'متصل':'بدون إنترنت')+(wait?' - '+wait+' عملية محفوظة محلياً':'')+(bad.length?' - '+bad.length+' للمراجعة':'')+(wait||bad.length?'\n⚠ لديك عمليات غير مزامَنة — لا تمسح بيانات المتصفح قبل المزامنة':'');
+ bar.style.whiteSpace='pre-line';
  review.hidden=!bad.length;
  const s=document.createElement('summary');s.textContent='قائمة التعارضات: '+bad.length;review.replaceChildren(s);
  for(const x of bad){const d=document.createElement('div'),btn=document.createElement('button');d.textContent=new Date(x.at).toLocaleString('ar-LY')+' | '+x.conflict+' | '+x.body;btn.textContent='تمت المراجعة';btn.onclick=()=>{write(read().map(y=>y.id===x.id?{...y,seen:true}:y));paint()};const up=document.createElement('button');up.textContent=x.raised?'رفع للإدارة ✓':'رفع التعارض للإدارة';up.disabled=!!x.raised;up.onclick=async()=>{up.disabled=true;try{const r=await real('/api/rig-records/wh?gate=1',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'gate-conflict',opId:x.id,error:x.conflict,body:x.body,at:new Date(x.at).toISOString()})});if(!r.ok)throw 0;write(read().map(y=>y.id===x.id?{...y,raised:true}:y));paint()}catch{up.disabled=false;up.textContent='فشل الرفع، أعد المحاولة'}};d.append(' ',btn,' ',up);review.append(d)}

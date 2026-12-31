@@ -164,10 +164,10 @@ if(d.role==='016'){go('/approve','اعتماد الطلبات');go('/parts','ر�
   if(diff)red(a)}
  const st=fold('أرصدة CAMP / PPE',false);
  for(const s of d.sites){const h=el('details'),t=el('summary',{textContent:s.site+' | أصناف '+s.stock.length});t.style.padding='6px 0';h.append(t,...s.stock.map(x=>el('div',{textContent:x})));st.append(h)}return}
-card('قيمة المخزون '+d.value+' د.ل | أوامر شراء مفتوحة '+d.openPo+' د.ل'+(d.unpriced?' | أرصدة بدون سعر: '+d.unpriced:''));
+card('قيمة المخزون '+d.value+' LYD | أوامر شراء مفتوحة '+d.openPo+' LYD'+(d.unpriced?' | أرصدة بدون سعر: '+d.unpriced:''));
 main.append(el('h3',{textContent:'بانتظار قرارك ('+d.waiting.length+')'}));for(const w of d.waiting)go(w.link,'فتح',card(w.text));
 main.append(el('h3',{textContent:'المواقع'}));
-for(const s of d.sites){const a=card(s.site+' | قيمة '+s.value+' د.ل');a.append(el('div',{textContent:'طوارئ مفتوحة '+s.emergencies+' (متأخرة '+s.late+') | تذاكر '+s.disputes+' | إتلاف C '+s.destroy+' | تحت الحد '+s.low+' | راكد '+s.idle}));if(s.late||s.disputes)a.style.borderColor='#B91C1C'}
+for(const s of d.sites){const a=card(s.site+' | قيمة '+s.value+' LYD');a.append(el('div',{textContent:'طوارئ مفتوحة '+s.emergencies+' (متأخرة '+s.late+') | تذاكر '+s.disputes+' | إتلاف C '+s.destroy+' | تحت الحد '+s.low+' | راكد '+s.idle}));if(s.late||s.disputes)a.style.borderColor='#B91C1C'}
 go('/emergency','الطوارئ');go('/tickets','التذاكر');
 })();
 // exec-a: control tower. The server answers 403 to every code except 001 and 002.
