@@ -15,6 +15,7 @@ import {mech} from './rig-mech.mjs';
 import {mechb} from './rig-mech-b.mjs';
 import {gate} from './rig-gate.mjs';
 import {elec} from './rig-elec.mjs';
+import {hr} from './rig-hr.mjs';
 const ERP='https://erpnext-mig-qqc.jh.frappe.cloud';
 async function sign(key,text){
  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(key),{name:'HMAC',hash:'SHA-256'},false,['sign']);
@@ -24,12 +25,14 @@ export async function warehouse(request,env,reply,verify=scopedRigSlots){
  const write=request.method==='POST';
  if(!write&&request.method!=='GET')return reply({error:'method_not_allowed'},405);
  if(write&&request.headers.get('Origin')!==new URL(request.url).origin)return reply({error:'origin_not_allowed'},403);
- const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|003|005|006|013|014|015|016|s0[1-9]|s1[0-2]|b0[1-9][mectnhd]|b1[0-2][mectnhd]|x[me])\.([0-9a-f]{64})/);
+ const actor=actorCookie(request),c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(001|002|003|005|006|013|014|015|016|018|s0[1-9]|s1[0-2]|b0[1-9][mectnhd]|b1[0-2][mectnhd]|x[me])\.([0-9a-f]{64})/);
  if(!actor)return reply({error:'sign_in_required'},401);
- const rs=c&&(c[1][0]==='s'||c[1][0]==='b'||c[1][0]==='x'),code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
+ const rs=c&&(c[1]==='018'||c[1][0]==='s'||c[1][0]==='b'||c[1][0]==='x'),code=c&&env['RIG_EMPLOYEE_CODE_'+(rs?'001':c[1])];
  if(!code||await sign(code,(rs?c[1]+':':'')+actor.split('=')[1])!==c[2])return reply({error:'not_allowed'},403);
  if((await verify(request,env)).individualAccess!=='verified')return reply({error:'sign_in_required'},401);
  const head={'X-Wh-Role':c[1]};
+ if(new URL(request.url).searchParams.has('hr'))return hr(request,env,reply,c[1],head);
+ if(c[1]==='018')return reply({error:'not_allowed'},403,head);
  if(new URL(request.url).searchParams.has('elec'))return elec(request,env,reply,c[1],head);
  if(c[1]==='003'&&['notes','probe'].includes(new URL(request.url).searchParams.get('dash')))return dash(request,env,reply,c[1],head);
  // 003 also reads the camp kitchen hygiene checks on the crew screen

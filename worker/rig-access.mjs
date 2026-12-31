@@ -16,6 +16,8 @@ export async function roleCookie(env,code,token,age){
  const id=Object.keys(VIEW).find(i=>secret(env,i)===code);
  if(!id){
   const x=secret(env,'001')?String(env.RIG_BASE_HASHES||'').split(',').map(v=>v.trim()).indexOf(await crewHash(code)):-1;
+  // 018 (HR): its own hash secret; the cookie is signed like the base codes and opens HR only
+  if(secret(env,'001')&&String(env.RIG_HR_HASHES||'').split(',').map(v=>v.trim()).includes(await crewHash(code)))return '__Host-rig_role=018.'+await sign(secret(env,'001'),'018:'+token)+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age;
   if(x===0||x===1){const u='x'+'me'[x];return '__Host-rig_role='+u+'.'+await sign(secret(env,'001'),u+':'+token)+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+age;}
   if(!secret(env,'001')||!String(env.RIG_CREW_HASHES||'').split(',').includes(await crewHash(code)))return null;
   const n=String(env.RIG_STORE_HASHES||'').split(',').indexOf(await crewHash(code))+1;
@@ -34,6 +36,8 @@ export async function guard(request,env,reply,next){
  const actor=actorCookie(request),m=new URL(request.url).pathname.match(/\/slots\/(\d+)(\/panels\/(p\d\d))?$/);
  if(!secret(env,'001')||!actor||!m)return next();
  const c=(request.headers.get('Cookie')||'').match(/__Host-rig_role=(0\d\d|crew|s\d\d|b\d\d[mectnhd]|x[me])\.([0-9a-f]{64})/);
+ // 018 has no rig data: 403 on every rig route (the home page then forwards to /desk, which forwards to /hr)
+ if(c&&c[1]==='018')return reply({error:await sign(secret(env,'001'),'018:'+actor.split('=')[1])===c[2]?'not_allowed':'relogin'},403);
  if(c&&c[1][0]==='x')return await sign(secret(env,'001'),c[1]+':'+actor.split('=')[1])===c[2]?reply({error:'not_found'},404):reply({error:'relogin'},403);
  if(c&&(c[1]==='crew'||c[1][0]==='s'||c[1][0]==='b'))return await sign(secret(env,'001'),c[1]+':'+actor.split('=')[1])===c[2]?next():reply({error:'relogin'},403);
  if(!c||!VIEW[c[1]]||!secret(env,c[1])||await sign(secret(env,c[1]),actor.split('=')[1])!==c[2])return reply({error:'relogin'},403);

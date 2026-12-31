@@ -19,6 +19,7 @@ $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.l
 $('q').oninput=()=>{page=0;draw()};
 // 006 gets the same "my board" button as the other supervisors; /dash shows him the electrical card only.
 fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(!r.ok||r.headers.get('X-Wh-Role')!=='006')return;const main=document.querySelector('main'),near=main.querySelector('a[href="/count"]'),a=near?near.cloneNode():document.createElement('a');a.href='/dash';a.textContent='لوحتي';if(near)near.after(a);else main.prepend(a)}).catch(()=>{});
+fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(!r.ok||!['001','002'].includes(r.headers.get('X-Wh-Role')))return;const a=document.createElement('a');a.href='/hr';a.textContent='سجل الموظفين';const main=document.querySelector('main'),near=main.querySelector('a[href="/count"]');if(near){a.style.cssText=near.style.cssText;near.after(a)}else main.prepend(a)}).catch(()=>{});
 // BASE codes get their own entry buttons only: the rig screen is never loaded for them.
 function baseDesk(role){const box=document.createElement('main');
  const go=(href,text)=>{const p=document.createElement('p'),a=el('a',text);a.href=href;p.append(a);box.append(p)};
@@ -26,7 +27,7 @@ function baseDesk(role){const box=document.createElement('main');
  box.append($('o'));const own=[...box.childNodes];
  const only=()=>{if(document.body.childNodes.length!==1||document.body.firstChild!==box)document.body.replaceChildren(box);if(box.childNodes.length!==own.length)box.replaceChildren(...own)};
  only();new MutationObserver(only).observe(document.body,{childList:true,subtree:true})}
-fetch('/api/rig-records/wh?mech=probe',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w[0]==='x')baseDesk(w);else load()}).catch(()=>load());
+fetch('/api/rig-records/wh?mech=probe',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(w==='018')location.replace('/hr');else if(r.ok&&w[0]==='x')baseDesk(w);else load()}).catch(()=>load());
 $('o').onclick=async()=>{await fetch('/api/rig-records/logout',{method:'POST',credentials:'same-origin'});location.replace('/')};
 
 fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{const w=r.headers.get('X-Wh-Role')||'';if(r.ok&&w==='013')location.replace('/wh');if(r.ok&&w[0]==='s')location.replace('/store')}).catch(()=>{});
