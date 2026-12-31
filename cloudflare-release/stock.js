@@ -11,7 +11,7 @@ const tab=title=>{const h=el('details'),s=el('summary',{textContent:title});s.st
 const card=(box,text)=>{const a=el('article',{});a.style.cssText='border:1px solid #DCE0E5;border-radius:8px;padding:8px;margin:6px 0';a.append(el('div',{textContent:text}));box.append(a);return a};
 const all=d.cards.map(c=>[c.item_code,c.item_code+' - '+(c.name_ar||c.name_en)]);
 if(w){const t=tab('استلام استثنائي بدون PO (موافقة 002/001) | أوامر الشراء من /buy'),i={item:field(t,'الصنف',select(all))};
- for(const [k,label,type] of [['qty','الكمية','number'],['price','سعر الوحدة','number'],['ref','رقم PO / المستند'],['bin','Bin'],['batch','رقم الدفعة'],['exp','تاريخ الصلاحية','date'],['serials','الأرقام التسلسلية (بفاصلة)'],['qi','قيد الفحص','checkbox']])i[k]=field(t,label,el('input',{type:type||'text'}));
+ for(const [k,label,type] of [['qty','الكمية','number'],['price','سعر الوحدة (LYD)','number'],['ref','رقم PO / المستند'],['bin','Bin'],['batch','رقم الدفعة'],['exp','تاريخ الصلاحية','date'],['serials','الأرقام التسلسلية (بفاصلة)'],['qi','قيد الفحص','checkbox']])i[k]=field(t,label,el('input',{type:type||'text'}));
  i.why=field(t,'سبب الاستلام بدون PO (إلزامي)',el('input'));button(t,'طلب استلام استثنائي',()=>({action:'receive',...Object.fromEntries(Object.entries(i).map(([k,n])=>[k,n.type==='checkbox'?n.checked:n.value]))}))}
 const ap=tab('طلبات معتمدة للحجز');
 for(const x of d.rows.filter(x=>x.state==='Approved')){const a=card(ap,x.rig+' | '+x.label+' | مطلوب '+x.asked+(x.pob!==null?' | POB '+x.pob:''));const q=el('input',{type:'number',value:x.asked});a.append(q);button(a,'حجز',()=>({action:'reserve',transfer:x.name,qty:q.value}))}
@@ -25,7 +25,7 @@ for(const x of d.rows.filter(x=>['Backorder','From Rig','Purchase'].includes(x.r
  const s=select([['cover','تغطية الآن من اللهيب'],['rig','تحويل من حفارة'],['pr','تحويل لـ PR'],['close','إغلاق بسبب']]),n=el('input',{placeholder:'السبب / الملاحظة'});a.append(s,n);button(a,'حفظ القرار',()=>({action:'backorder',transfer:x.name,choice:s.value,reason:n.value}))}
 const mm=tab('بطاقة الصنف'),pick=field(mm,'الصنف',select(all)),view=el('div');mm.append(view);
 const show=()=>{const c=d.cards.find(c=>c.item_code===pick.value);view.replaceChildren();if(!c)return;
- card(view,'OEM '+c.oem+' | '+c.discipline+' | '+c.uom+' | متوسط السعر '+(c.price??'-'));
+ card(view,'OEM '+c.oem+' | '+c.discipline+' | '+c.uom+' | متوسط السعر '+(c.price!=null?c.price+' LYD':'-'));
  card(view,'اللهيب: متاح '+c.free+' | محجوز '+c.reserved+' | الحفارات: '+(c.rigs.map(g=>g.rig+' '+g.qty).join('، ')||'-'));
  card(view,'الدفعات: '+(c.batches.map(b=>b.batch+' '+b.exp+' × '+b.qty).join('، ')||'-')+' | Serial: '+(c.serials.join('، ')||'-'));
  if(!w)return;const i={};

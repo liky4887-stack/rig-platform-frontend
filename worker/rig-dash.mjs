@@ -494,7 +494,7 @@ export async function dash(request,env,reply,id,head){
   });
   const cfg=of('cfg')[0]||{},prs=of('pr');
   const waiting=[
-   ...prs.filter(p=>p.status==='approval').map(p=>({text:'PR '+p.code+' | '+label(p.item)+' × '+p.qty+' | '+Math.round(p.value||0)+' د.ل | وافق '+(p.approvals.join('+')||'لا أحد'),link:'/buy'})),
+   ...prs.filter(p=>p.status==='approval').map(p=>({text:'PR '+p.code+' | '+label(p.item)+' × '+p.qty+' | '+Math.round(p.value||0)+' LYD | وافق '+(p.approvals.join('+')||'لا أحد'),link:'/buy'})),
    ...prs.filter(p=>p.closeReq).map(p=>({text:'طلب إقفال PO '+p.code,link:'/buy'})),
    ...of('count').filter(c=>c.status==='review').map(c=>({text:(c.big?'تسوية كبيرة (002 و001) ':'تسوية جرد ')+c.code+' | وافق '+((c.approvals||[]).join('+')||'لا أحد'),link:'/count'})),
    ...lots.filter(l=>l.tag==='C'||l.tag==='d1').map(l=>({text:'إتلاف C | '+l.r.to_location.split('-')[0]+' | '+label(l.r.item)+' × '+l.r.qty+(l.tag==='d1'?' | ينتظر الموافقة الثانية':''),link:'/parts'})),
