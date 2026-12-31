@@ -19,7 +19,7 @@ $('p').replaceChildren(go('السابق',-1),` ${page+1} / ${last+1} · ${rows.l
 $('q').oninput=()=>{page=0;draw()};
 // 006 gets the same "my board" button as the other supervisors; /dash shows him the electrical card only.
 fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(!r.ok||r.headers.get('X-Wh-Role')!=='006')return;const main=document.querySelector('main'),near=main.querySelector('a[href="/count"]'),a=near?near.cloneNode():document.createElement('a');a.href='/dash';a.textContent='لوحتي';if(near)near.after(a);else main.prepend(a)}).catch(()=>{});
-fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(!r.ok||!['001','002'].includes(r.headers.get('X-Wh-Role')))return;const a=document.createElement('a');a.href='/hr';a.textContent='سجل الموظفين';const main=document.querySelector('main'),near=main.querySelector('a[href="/count"]');if(near){a.style.cssText=near.style.cssText;near.after(a)}else main.prepend(a)}).catch(()=>{});
+fetch('/api/rig-records/wh?probe=1',{credentials:'same-origin'}).then(r=>{if(!r.ok||!/^(00[12356]|013|b(0[1-9]|1[0-2])t)$/.test(r.headers.get('X-Wh-Role')))return;const a=document.createElement('a');a.href='/hr';a.textContent=['001','002'].includes(r.headers.get('X-Wh-Role'))?'سجل الموظفين':'الموارد البشرية';const main=document.querySelector('main'),near=main.querySelector('a[href="/count"]');if(near){a.style.cssText=near.style.cssText;near.after(a)}else main.prepend(a)}).catch(()=>{});
 // BASE codes get their own entry buttons only: the rig screen is never loaded for them.
 function baseDesk(role){const box=document.createElement('main');
  const go=(href,text)=>{const p=document.createElement('p'),a=el('a',text);a.href=href;p.append(a);box.append(p)};

@@ -8,6 +8,29 @@ const STATUS=[['active','نشط'],['leave','إجازة'],['suspended','موقو�
 const out=el('p'),form=el('details'),list=el('div');
 const select=(pairs,first)=>{const s=el('select');if(first!==undefined)s.append(new Option(first,''));s.append(...pairs.map(([v,t])=>new Option(t,v)));return s};
 const put=(p,hint,node)=>{const l=el('label',{textContent:hint+' '});l.append(node);const row=el('p');row.append(l);p.append(row);return node};
+const send=async(body,button,message)=>{button.disabled=true;
+ try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},signal:AbortSignal.timeout(20000),body:JSON.stringify(body)});
+  const j=await r.json();message.textContent=r.ok?j.ok:j.error;message.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1200);else button.disabled=false}
+ catch{message.textContent='تعذر الإرسال. أعد المحاولة، لن يتكرر السجل';button.disabled=false}};
+// print one sheet of one section, then restore the page
+const printOnly=(box,sheet)=>{const hide=[document.querySelector('header'),...main.children,...box.children].filter(x=>x!==box&&x!==sheet&&!x.hidden);for(const x of hide)x.hidden=true;box.querySelectorAll('button').forEach(b=>{if(sheet.contains(b)){b.hidden=true;hide.push(b)}});addEventListener('afterprint',()=>{for(const x of hide)x.hidden=false},{once:true});print()};
+
+const TASK={ppe:'تسليم مهمات الوقاية والعهدة',clear:'تصفية العهدة (إخلاء طرف)'};
+if(d.limited){
+ const msg=el('p'),box=el('div');main.replaceChildren(msg,box);
+ if(d.limited==='custody'){
+  if(!d.tasks.length)box.append(el('p',{textContent:'لا توجد طلبات'}));
+  for(const x of d.tasks){const a=el('article');box.append(a);a.append(el('b',{textContent:x.no+' '+x.name+' | '+x.site+' | '+TASK[x.task]}));
+   const note=put(a,'ملاحظة / رقم المحضر',el('input'));let op=null;note.oninput=()=>{op=null};
+   const b=el('button',{type:'button',textContent:'تأكيد',onclick:()=>{op??=crypto.randomUUID();send({action:x.task==='ppe'?'hr-onboard':'hr-offboard',step:x.task,no:x.no,note:note.value,op},b,msg)}});a.append(b)}
+ }else{
+  const who=put(box,'الموظف',select(d.employees.map(x=>[x.no,x.no+' | '+x.name]),'اختر')),date=put(box,'التاريخ',el('input',{type:'date'})),text=put(box,'الإحالة',el('textarea'));
+  let op=null;box.oninput=()=>{op=null};
+  const b=el('button',{type:'button',textContent:'إرسال الإحالة',onclick:()=>{op??=crypto.randomUUID();send({action:'hr-disc',type:'referral',no:who.value,date:date.value,text:text.value,op},b,msg)}});box.append(b);
+  for(const x of d.mine)box.append(el('p',{textContent:x.no+' | '+x.date+' | '+x.text+' | '+(x.status==='closed'?'مغلقة':'قيد المتابعة')}));
+ }
+ return;
+}
 if(d.canEdit){
  form.append(el('summary',{textContent:'إضافة / تعديل موظف'}));
  const no=put(form,'الرقم الوظيفي',el('input')),name=put(form,'الاسم الكامل',el('input')),job=put(form,'الوظيفة / التخصص',el('input')),site=put(form,'الموقع',select(SITES,'اختر'));
@@ -41,10 +64,6 @@ const DST=[['valid','ساري'],['renewing','قيد التجديد'],['expired',
 const person=no=>d.employees.find(x=>x.no===no)||{no,name:'',site:''};
 const title=x=>x.no+' '+person(x.no).name+' | '+label(TYPE,x.type)+' | '+x.number;
 const due=x=>x.left===null?'بدون انتهاء':x.left<0?'منتهي منذ '+(-x.left)+' يوم':'باقي '+x.left+' يوم';
-const send=async(body,button,message)=>{button.disabled=true;
- try{const r=await fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Recorded-At':new Date().toISOString()},signal:AbortSignal.timeout(20000),body:JSON.stringify(body)});
-  const j=await r.json();message.textContent=r.ok?j.ok:j.error;message.scrollIntoView();if(r.ok)setTimeout(()=>location.reload(),1200);else button.disabled=false}
- catch{message.textContent='تعذر الإرسال. أعد المحاولة، لن يتكرر السجل';button.disabled=false}};
 const alerts=el('div');main.prepend(alerts);
 for(const [key,head] of [['expired','⛔ منتهية'],['d14','⚠ تنتهي خلال 14 يوماً'],['d30','تنتهي خلال 30 يوماً']]){
  const rows=d.documents.filter(x=>x.alert===key);if(!rows.length)continue;
@@ -123,11 +142,50 @@ const cells=x=>[x.no,x.name+(x.status==='ended'?' (منتهي)':''),x.site,x.bas
 const money=v=>typeof v==='number'?v.toFixed(2):v,view=x=>cells(x).map((v,i)=>i===6?v:money(v));
 const drawPay=()=>{const t=el('table');t.setAttribute('border','1');t.setAttribute('cellpadding','4');t.append(tr(HEAD,'th'),...sum.rows.map(x=>tr(view(x),'td')));
  sheet.replaceChildren(el('h2',{textContent:'كشف رواتب شهر '+sum.month}),t,el('p',{textContent:'العدد: '+sum.rows.length+' | إجمالي الصافي: '+money(sum.total)}),...(sum.missing.length?[el('p',{textContent:'⚠ لم يحدد راتبهم: '+sum.missing.join('، ')})]:[]),el('p',{textContent:'إعداد: ____________     اعتماد: ____________'}))};
-const printBtn=btn('طباعة / PDF',()=>{const hide=[document.querySelector('header'),...main.children,...pay.children].filter(x=>x!==pay&&x!==sheet&&!x.hidden);for(const x of hide)x.hidden=true;addEventListener('afterprint',()=>{for(const x of hide)x.hidden=false},{once:true});print()});
+const printBtn=btn('طباعة / PDF',()=>printOnly(pay,sheet));
 const csvBtn=btn('تصدير CSV',()=>{const safe=v=>{let s=String(v);if(typeof v!=='number'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
  const a=el('a',{href:URL.createObjectURL(new Blob(['\ufeff'+[HEAD,...sum.rows.map(cells)].map(r=>r.map(safe).join(',')).join('\r\n')],{type:'text/csv'})),download:'payroll-'+sum.month+'.csv'});a.click()});
 month.onchange=async()=>{printBtn.disabled=csvBtn.disabled=true;sheet.replaceChildren();
  try{const m=month.value,r=await fetch(url+'&month='+m,{credentials:'same-origin',cache:'no-store'}),j=await r.json();if(m!==month.value)return;if(!r.ok)throw 0;sum=j.payroll;pm.textContent='';drawPay();printBtn.disabled=csvBtn.disabled=false}
  catch{pm.textContent='تعذر تحميل الشهر'}};
 pay.append(printBtn,' ',csvBtn,sheet);drawPay();
+
+// Onboarding, offboarding and discipline
+const STEP={request:'طلب التوظيف',medical:'الفحص الطبي',contract:'العقد',ppe:'الوقاية والعهدة (013)',site:'تعيين الموقع وطلب رمز المنصة',code:'رمز المنصة',start:'بدء الإخلاء',clear:'تصفية العهدة (013)',final:'الإخلاء النهائي',cancel:'إلغاء الإخلاء'};
+const DT=[['violation','مخالفة'],['warning','إنذار'],['reward','مكافأة'],['evaluation','تقييم أداء'],['referral','إحالة ميدانية']];
+const stepName=(x,off)=>x.step==='code'?(off?'تعطيل رمز الدخول':'إصدار رمز المنصة'):STEP[x.step];
+for(const x of d.flows){
+ const who=x.no+' '+person(x.no).name;
+ if(x.off.length&&!x.off.some(s=>s.step==='cancel'||s.step==='code'))alerts.prepend(el('p',{textContent:'🚨 عاجل: عطّل رمز دخول المنصة للموظف '+who}));
+ if(x.on.some(s=>s.step==='site')&&x.next==='code'&&person(x.no).status!=='ended')alerts.append(el('p',{textContent:'🔑 طلب رمز منصة: '+who+' | '+person(x.no).site}));
+}
+const [ob,om]=section('المباشرة وإخلاء الطرف'),pick=put(ob,'الموظف',people()),card=el('div'),acts=el('div');ob.append(card,acts);
+const drawFlow=()=>{card.replaceChildren();acts.replaceChildren();const no=pick.value;if(!no)return;
+ const x=d.flows.find(f=>f.no===no)||{no,on:[],off:[],next:'request',open:false},has=s=>x.off.some(r=>r.step===s),p=person(no);
+ const row=(r,off)=>el('p',{textContent:'✔ '+stepName(r,off)+' | '+r.by+' | '+r.recorded_at.slice(0,10)+(r.date?' | آخر يوم عمل '+r.date:'')+(r.note?' | '+r.note:'')});
+ card.append(el('h2',{textContent:'المباشرة / إخلاء الطرف: '+no+' '+p.name+' | '+p.site}),el('h3',{textContent:'المباشرة'}),...x.on.map(r=>row(r,false)),el('p',{textContent:x.next?'التالي: '+stepName({step:x.next}):'المباشرة مكتملة'}));
+ if(x.off.length)card.append(el('h3',{textContent:'إخلاء الطرف'}),...x.off.map(r=>row(r,true)),el('p',{textContent:has('clear')?'عهدة 013: مصفاة':'عهدة 013: غير مصفاة'}));
+ card.append(el('p',{textContent:'013: ____________     018: ____________     الموظف: ____________'}));
+ acts.append(btn('طباعة / PDF',()=>printOnly(ob,card)));
+ if(!d.canEdit)return;
+ const note=put(acts,'ملاحظة / سبب',el('input')),date=put(acts,'آخر يوم عمل (لبدء الإخلاء)',el('input',{type:'date'}));
+ const act=(text,action,step)=>{let op=null;acts.addEventListener('input',()=>{op=null});const b=btn(text,()=>{op??=crypto.randomUUID();send({action,step,no,note:note.value,date:date.value,op},b,om)});acts.append(b,' ');return b};
+ if(x.next&&x.next!=='ppe'&&p.status!=='ended')act('تأكيد: '+stepName({step:x.next}),'hr-onboard',x.next);
+ if(!x.open&&p.status!=='ended')act('بدء إخلاء الطرف','hr-offboard','start');
+ if(x.off.length&&!has('cancel')&&!has('code'))act('تم تعطيل رمز الدخول','hr-offboard','code');
+ if(x.open){act('إلغاء الإخلاء','hr-offboard','cancel');act(has('clear')?'اعتماد الإخلاء النهائي':'الإخلاء النهائي (ينتظر 013)','hr-offboard','final').disabled=!has('clear')}
+};
+pick.onchange=drawFlow;
+
+const [dc,dm]=section('الانضباط والمكافآت وتقييم الأداء');
+if(d.canEdit){
+ const f=el('div');dc.append(f);
+ const who=put(f,'الموظف',people()),type=put(f,'النوع',select(DT)),date=put(f,'التاريخ',el('input',{type:'date'})),rating=put(f,'التقييم 1-5 (لتقييم الأداء)',el('input',{type:'number',min:1,max:5})),text=put(f,'الوصف',el('textarea'));
+ entry(f,dm,'حفظ السجل',()=>({action:'hr-disc',no:who.value,type:type.value,date:date.value,rating:rating.value,text:text.value}));
+}
+const flt=put(dc,'سجل موظف',select(d.employees.map(x=>[x.no,x.no+' | '+x.name]),'الكل')),book=el('div');
+const drawDisc=()=>{const rows=d.discipline.filter(x=>!flt.value||x.no===flt.value).sort((a,b)=>b.date.localeCompare(a.date));
+ book.replaceChildren(el('h2',{textContent:'سجل الانضباط والأداء'}),...rows.map(x=>{const a=el('p',{textContent:x.no+' '+person(x.no).name+' | '+label(DT,x.type)+(x.rating?' '+x.rating+'/5':'')+' | '+x.date+' | '+x.text+' | '+x.by+' | '+(x.status==='closed'?'مغلق: '+x.closing:'مفتوح')+' '});
+  if(d.canEdit&&x.status==='open'){const op=crypto.randomUUID(),b=btn('إغلاق',()=>{const note=prompt('ملاحظة الإغلاق');if(note&&note.trim())send({action:'hr-disc',op,no:x.no,id:x.id,v:x.seq,note},b,dm)});a.append(b)}return a}))};
+flt.onchange=drawDisc;dc.append(btn('طباعة / PDF',()=>printOnly(dc,book)),book);drawDisc();
 })();

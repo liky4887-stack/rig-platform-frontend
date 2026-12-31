@@ -28,6 +28,65 @@ function payroll(month,people,pays,leaves){
  }
  return {month,rows,missing,total:r2(rows.reduce((n,x)=>n+x.net,0))};
 }
+const ONB=['request','medical','contract','ppe','site','code'],DISC=['violation','warning','reward','evaluation','referral'];
+function flow(onb,off,no){
+ const mine=r=>r.filter(x=>x.no===no).sort((a,b)=>a.seq-b.seq),on=mine(onb),all=mine(off),from=all.map(x=>x.step).lastIndexOf('start'),cycle=from<0?[]:all.slice(from),has=(r,s)=>r.some(x=>x.step===s);
+ return {no,on,off:cycle,next:ONB.find(s=>!has(on,s))||null,open:cycle.length>0&&!has(cycle,'final')&&!has(cycle,'cancel'),has};
+}
+// Onboarding, offboarding and discipline writes, plus the restricted views of 013 and referrers.
+async function cases({request,reply,head,id,call,of,latest,today,b,op}){
+ const tp=/^b(0[1-9]|1[0-2])t$/.test(id),full=['018','001','002'].includes(id),by=tp?'R'+id.slice(1,3)+'-TP':id;
+ const sees=e=>e.status!=='ended'&&(!tp||e.site==='R'+id.slice(1,3)),brief=e=>({no:e.no,name:e.name,site:e.site});
+ const onb=of('hr-onboard'),off=of('hr-offboard'),disc=of('hr-disc');
+ if(!b){
+  const people=[...latest.values()];
+  if(id==='013')return reply({limited:'custody',tasks:people.flatMap(e=>{const f=flow(onb,off,e.no),task=f.open&&!f.has(f.off,'clear')?'clear':e.status!=='ended'&&f.next==='ppe'?'ppe':null;return task?[{...brief(e),task}]:[];})},200,head);
+  return reply({limited:'referral',employees:people.filter(sees).map(brief),mine:current(disc).filter(x=>x.type==='referral'&&x.by===by).map(({no,date,text,status})=>({no,date,text,status}))},200,head);
+ }
+ const no=clean(b.no,20).toUpperCase(),emp=latest.get(no),note=clean(b.note,300);
+ const kind=b.action,save=async data=>{
+  const seq=of(kind).filter(x=>x.no===no).length+1;
+  try{await call('POST','WH%20Doc',{code:{'hr-onboard':'HRN-','hr-offboard':'HRF-','hr-disc':'HRQ-'}[kind]+no+'-'+seq,kind,site:emp.site,data:JSON.stringify({id:op,...data,no,seq,by,op,...stamps(request)})});}
+  catch(e){if(e.status===409)bad('تغير السجل، حدث الصفحة');throw e;}
+  return reply({ok:'تم الحفظ'},200,head);
+ };
+ const deny=()=>reply({error:'not_allowed'},403,head);
+ if(kind==='hr-disc'){
+  if(id!=='018'&&!(tp||['003','005','006'].includes(id)))return deny();
+  if(id!=='018'&&(b.type!=='referral'||b.id))return deny();
+  if(!emp||(id!=='018'&&!sees(emp)))bad('اختر موظفاً من السجل');
+  if(b.id){
+   const old=current(disc).find(x=>x.id===b.id&&x.no===no);
+   if(!old||Number(b.v)!==old.seq||old.status!=='open'||!note)bad('الإغلاق لسجل مفتوح ومع ملاحظة');
+   return save({...old,status:'closed',closing:note});
+  }
+  const date=clean(b.date,10),text=clean(b.text,600),rating=b.type==='evaluation'?Number(b.rating):null;
+  if(!DISC.includes(b.type)||!text)bad('النوع والوصف إلزاميان');
+  if(!isDate(date)||date>today||date<emp.hired)bad('التاريخ غير صحيح');
+  if(rating!==null&&!(Number.isInteger(rating)&&rating>=1&&rating<=5))bad('التقييم من 1 إلى 5');
+  return save({type:b.type,date,text,rating,status:'open'});
+ }
+ const step=b.step,owner=step==='ppe'||step==='clear'?'013':'018';
+ if(!['hr-onboard','hr-offboard'].includes(kind)||id!==owner)return deny();
+ if(!emp)bad('اختر موظفاً من السجل');
+ const f=flow(onb,off,no);
+ if(kind==='hr-onboard'){
+  if(emp.status==='ended'||step!==f.next)bad('أكمل خطوات المباشرة بالترتيب');
+  return save({step,note});
+ }
+ const cancelled=f.has(f.off,'cancel'),done=f.has(f.off,step);
+ if(step==='start'){
+  const date=clean(b.date,10);
+  if(f.open||emp.status==='ended')bad('يوجد إخلاء طرف مفتوح أو الموظف منتهي');
+  if(!isDate(date)||date<emp.hired||!note)bad('آخر يوم عمل وسبب الإخلاء إلزاميان');
+  return save({step,date,note});
+ }
+ if(step==='code'){if(!f.off.length||cancelled||done)bad('لا يوجد تعطيل رمز مطلوب');}
+ else if(!['clear','final','cancel'].includes(step)||!f.open||done)bad('الخطوة غير متاحة');
+ if(step==='final'&&!f.has(f.off,'clear'))bad('لا يمكن الإخلاء النهائي قبل تصفية العهدة من 013');
+ if((step==='clear'||step==='cancel')&&!note)bad('اكتب الملاحظة');
+ return save({step,note});
+}
 // Latest version of each document, with days left. An older document of the same type is superseded (not permits: one per field).
 function documents(rows,people,today){
  const last=new Map();for(const d of rows.sort((a,b)=>a.v-b.v))last.set(d.id,d);
@@ -58,25 +117,31 @@ function reconcile(all,today){
 export async function hr(request,env,reply,id,head){
  const post=request.method==='POST';
  try{
-  if(!['018','001','002'].includes(id))return reply({error:'not_allowed'},403);
-  if(post&&id!=='018')return reply({error:'read_only_code'},403);
+  const full=['018','001','002'].includes(id);
+  if(!full&&!['003','005','006','013'].includes(id)&&!/^b(0[1-9]|1[0-2])t$/.test(id))return reply({error:'not_allowed'},403);
   const key=post?env.RIG_WH_WRITE_KEY:env.RIG_WH_KEY;if(!key)return reply({error:'erp_key_missing'},503);
   const call=async(method,path,body)=>{
    const r=await fetch((env.RIG_ERP_URL||ERP)+'/api/resource/'+path,{method,redirect:'manual',body:body&&JSON.stringify(body),headers:{Authorization:'token '+key,'Content-Type':'application/json',Accept:'application/json'}});
    if(!r.ok){const e=Error('erp '+r.status);e.status=r.status;throw e;}
    return (await r.json()).data;
   };
-  const kinds=['hr-emp','hr-doc','hr-leave','hr-xfer','hr-pay',...(post?[]:['drl-ts','drl-act','pob','camp-day','camp-void'])];
+  const kinds=['hr-emp','hr-doc','hr-leave','hr-xfer','hr-pay','hr-onboard','hr-offboard','hr-disc',...(post?[]:['drl-ts','drl-act','pob','camp-day','camp-void'])];
   const all=(await call('GET','WH%20Doc?limit_page_length=0&fields='+enc('["code","kind","site","data"]')+'&filters='+enc(JSON.stringify([['kind','in',kinds]])))).map(d=>({...JSON.parse(d.data),code:d.code,kind:d.kind,rig:d.site}));
   const of=k=>all.filter(d=>d.kind===k).map(({code,kind,rig,...d})=>d),docs=of('hr-emp'),files=of('hr-doc');
   const latest=new Map();for(const d of docs.sort((a,b)=>a.v-b.v))latest.set(d.no,d);
   const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
   const moves=current(of('hr-xfer'));for(const [no,e] of latest)latest.set(no,place(e,moves,today));
+  // a final clearance ends the employee unless the register was edited afterwards
+  for(const [no,e] of latest){const x=flow([],of('hr-offboard'),no).off.find(s=>s.step==='final');if(x&&x.synced_at>=e.synced_at)latest.set(no,{...e,status:'ended',synced_at:x.synced_at});}
+  const ctx={request,reply,head,id,call,of,latest,today};
+  if(!full&&!post)return await cases(ctx);
   const month=post?'':new URL(request.url).searchParams.get('month')||today.slice(0,7);if(!post&&!isMonth(month))bad('الشهر غير صحيح');
-  if(!post)return reply({leaves:current(of('hr-leave')),transfers:moves,payroll:payroll(month,[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),of('hr-pay'),current(of('hr-leave'))),canEdit:id==='018',employees:[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),documents:documents(files,latest,today),days:reconcile(all,today)},200,head);
+  if(!post)return reply({flows:[...latest.keys()].map(no=>{const {has,...f}=flow(of('hr-onboard'),of('hr-offboard'),no);return f;}).filter(f=>f.on.length||f.off.length),discipline:current(of('hr-disc')),leaves:current(of('hr-leave')),transfers:moves,payroll:payroll(month,[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),of('hr-pay'),current(of('hr-leave'))),canEdit:id==='018',employees:[...latest.values()].sort((a,b)=>a.no.localeCompare(b.no,'en',{numeric:true})),documents:documents(files,latest,today),days:reconcile(all,today)},200,head);
   const b=await request.json(),op=clean(b.op,40);
   if(!/^[A-Za-z0-9-]{8,40}$/.test(op))bad('معرف العملية ناقص');
   if(all.some(d=>d.op===op))return reply({ok:'مسجل من قبل'},200,head);
+  if(['hr-onboard','hr-offboard','hr-disc'].includes(b.action))return await cases({...ctx,b,op});
+  if(id!=='018')return reply({error:'read_only_code'},403);
   if(['hr-leave','hr-xfer','hr-xfer-void','hr-pay'].includes(b.action)){
    const no=clean(b.no,20).toUpperCase(),emp=latest.get(no);if(!emp)bad('اختر موظفاً من السجل');
    const kind=b.action==='hr-xfer-void'?'hr-xfer':b.action,mine=of(kind).filter(x=>x.no===no),seq=mine.length+1;
