@@ -4,6 +4,7 @@ import {emergency} from './rig-emg.mjs';
 import {parts} from './rig-parts.mjs';
 import {guard,counts} from './rig-ops.mjs';
 import {stock} from './rig-stock.mjs';
+import {trace} from './rig-trace.mjs';
 import {buy} from './rig-buy.mjs';
 import {r2r} from './rig-r2r.mjs';
 import {site} from './rig-site.mjs';
@@ -174,7 +175,7 @@ async function store(request,env,reply,rig,head,who=rig+'-STORE',absent=''){
  if(!post){
   const F=['item','qty','from_location','from_status','to_location','to_status','creation'];
   const [items,into,out,open]=await Promise.all([
-   list('WH Item',['item_code','name_ar','name_en','oem','discipline','uom'],[]),
+   list('WH Item',['item_code','name_ar','name_en','oem','discipline','uom','has_serial','has_batch'],[]),
    list('WH Stock Move',F,[['to_location','like',rig+'-%']]),
    list('WH Stock Move',F,[['from_location','like',rig+'-%']]),
    list('WH Transfer',['name'],[['rig','=',rig],['state','in',['Requested','Approved','Picked','Rejected','In Transit','Disputed','Closed']]],'&order_by=creation%20desc')]);
@@ -222,7 +223,35 @@ async function storeAct(b,rig,call,list){
   const moves=await list('WH Stock Move',['qty','from_location','from_status','to_location','to_status'],[['item','=',item]]);
   const have=moves.reduce((n,m)=>n+(m.to_location===at&&m.to_status==='Unrestricted'?m.qty:0)-(m.from_location===at&&m.from_status==='Unrestricted'?m.qty:0),0);
   if(qty>have)bad('المتاح '+have+' فقط');
-  await call('POST','WH%20Stock%20Move',{item,qty,from_location:at,from_status:'Unrestricted',ref_doc:'ISSUE',actor:rig+'-STORE',reason:'EQ '+eq+' | WO '+text(b.wo,30)+' | TO '+rig+'-'+to});
+  // wh-final-c1: a tracked item leaves only with numbers already known for it (same FEFO / serial rules as the other issues)
+  let tr={tag:'',apply:async()=>{}};
+  if(info.has_batch||info.has_serial){
+   const batch=info.has_batch?text(b.batch):'',serials=info.has_serial&&Array.isArray(b.serials)?b.serials.map(s=>text(s)).filter(Boolean):[];
+   if(info.has_batch&&!batch)bad('هذا الصنف يتتبع بالدفعة: اكتب رقم الدفعة (Batch)');
+   if(info.has_serial){
+    if(!serials.length)bad('هذا الصنف يتتبع بالرقم التسلسلي: اكتب رقم Serial');
+    if(serials.length!==qty||new Set(serials).size!==qty)bad('المطلوب '+qty+' أرقام تسلسلية مختلفة، رقم لكل وحدة');
+   }
+   const known=(await list('WH Doc',['kind','data'],[['kind','in',['batch','serial']],['site','=',item]])).map(d=>({...JSON.parse(d.data),kind:d.kind}));
+   const lot=known.find(x=>x.kind==='batch'&&x.batch===batch);
+   if(info.has_batch&&!lot)bad('رقم دفعة غير معروف لهذا الصنف: '+batch);
+   const odd=serials.find(s=>!known.some(x=>x.kind==='serial'&&x.serial===s));
+   if(odd)bad('رقم تسلسلي غير معروف لهذا الصنف: '+odd);
+   try{tr=await trace(call,{code:item,site:rig,kind,qty,b:{batch,serials}});}
+   catch(e){
+    if(!e.message.startsWith('TRACE:'))throw e;
+    const first=JSON.parse(e.message.slice(6)).batch?.[0];
+    bad(first&&first.batch!==batch?'اصرف أولاً من الدفعة الأقدم (FEFO): '+first.batch:'راجع الأرقام التسلسلية');
+   }
+   // the rig has no batch trail for this stock: keep the typed number, but never an expired one
+   if(info.has_batch&&!tr.tag.includes('دفعة '+batch+' ×')){
+    if(lot.exp<new Date(Date.now()+72e5).toISOString().slice(0,10))bad('الدفعة '+batch+' منتهية');
+    tr={...tr,tag:'Batch '+batch+' | '+tr.tag};
+   }
+   if(tr.tag.length>100)bad('الأرقام كثيرة على حركة واحدة: اصرف على دفعات أصغر');
+  }
+  await call('POST','WH%20Stock%20Move',{item,qty,from_location:at,from_status:'Unrestricted',ref_doc:'ISSUE',actor:rig+'-STORE',reason:(tr.tag+'EQ '+eq+' | WO '+text(b.wo,30)+' | TO '+rig+'-'+to).slice(0,140)});
+  await tr.apply('used');
   return {ok:'تم الصرف'};
  }
  if(b.action==='request'){
