@@ -12,6 +12,39 @@ const clean=(v,n=80)=>String(v??'').trim().slice(0,n);
 export const overduePOs=(prs,label)=>{const today=new Date(Date.now()+72e5).toISOString().slice(0,10);
  return prs.filter(p=>p.po?.date&&p.po.date<today&&(p.status==='ordered'||p.pendingAmend)).map(p=>({code:p.code,no:p.po.no||p.code,supplier:p.po.supplier,date:p.po.date,days:Math.round((Date.parse(today)-Date.parse(p.po.date))/864e5),item:label(p.item),rest:p.qty-p.received-(p.credited||0)}));};
 const TERMS=['cash','net30','net60','transfer'];
+const libDay=v=>new Date(Date.parse(v)+72e5).toISOString().slice(0,10); // Libya date
+const grnLines=p=>(p.log||[]).map(l=>l.match(/^(\S+) \S+ GRN سليم (\d+(?:\.\d+)?) معيب (\d+(?:\.\d+)?)$/)).filter(Boolean).map(m=>({day:libDay(m[1]),good:Number(m[2]),defect:Number(m[3])}));
+// On-time: completed orders delivered by the first promised date; open orders already past it count as late.
+// QI pass: by quantity, net of reversed receipts and of lots still waiting for inspection.
+export function supplierRatings(prs,moves,today){
+ const out={};
+ for(const p of prs.filter(p=>p.po)){
+  const s=out[p.po.sid||p.po.supplier]??={done:0,onTime:0,late:0,delivered:0,rejected:0},lines=grnLines(p),due=p.versions?.[0]?.date||p.po.date;
+  if(p.status==='closed'&&!p.forced&&lines.length){s.done++;if(lines.at(-1).day<=due)s.onTime++;}
+  else if(p.status!=='cancelled'&&due<today&&(p.status==='ordered'||p.forced))s.late++;
+  const mine=moves.filter(m=>m.ref_doc===p.code),undone=mine.filter(m=>m.reverses&&!m.to_location).reduce((n,m)=>n+m.qty,0);
+  const pending=mine.filter(m=>!m.from_location&&m.to_status==='Quality Inspection'&&!moves.some(x=>x.ref_doc==='QI:'+m.name||x.reverses===m.name)).reduce((n,m)=>n+m.qty,0);
+  s.delivered+=Math.max(0,lines.reduce((n,l)=>n+l.good+l.defect,0)-undone-pending);
+  s.rejected+=mine.filter(m=>m.to_location==='LAHIB-SCRAP'&&m.to_status==='Warranty RTV'&&String(m.reason).startsWith('GRN|')).reduce((n,m)=>n+m.qty,0);
+ }
+ const pct=(a,b)=>b?Math.round(a/b*100):null;
+ return Object.fromEntries(Object.entries(out).map(([k,s])=>[k,{done:s.done,onTime:pct(s.onTime,s.done+s.late),qi:pct(Math.max(0,s.delivered-s.rejected),s.delivered)}]));
+}
+// Committed = orders issued, by PO month. Received = net received value, split over the months of its GRNs.
+export function spendRows(prs,catOf){
+ const rows={},add=(month,supplier,cat,k,v)=>{const r=rows[month+'|'+supplier+'|'+cat]??={month,supplier,cat,committed:0,received:0};r[k]+=v;};
+ for(const p of prs){
+  if(!p.po||!(p.status==='ordered'||p.status==='closed'||p.pendingAmend))continue;
+  const prev=p.pendingAmend?p.versions?.at(-1):null,price=prev?prev.price:p.po.price,qty=prev?prev.qty:p.qty;
+  const stamp=p.po.recorded_at||(p.log||[]).find(l=>/^\S+ \S+ PO /.test(l))?.split(' ')[0];if(!stamp)continue;
+  const sup=p.po.supplier,cat=catOf(p.item),month=libDay(stamp).slice(0,7),got=p.received||0;
+  add(month,sup,cat,'committed',price*(p.forced?got:qty));
+  const lines=grnLines(p),good=lines.reduce((n,l)=>n+l.good,0);
+  if(good)for(const l of lines)add(l.day.slice(0,7),sup,cat,'received',price*got*l.good/good);
+  else if(got)add(month,sup,cat,'received',price*got);
+ }
+ return Object.values(rows).map(r=>({...r,committed:Math.round(r.committed*100)/100,received:Math.round(r.received*100)/100})).sort((a,b)=>b.month.localeCompare(a.month)||b.committed-a.committed);
+}
 export async function buy(request,env,reply,id,head){
  let releasable=false;
  try{
@@ -25,7 +58,7 @@ export async function buy(request,env,reply,id,head){
   };
   const list=(type,fields,filters=[])=>call('GET',enc(type)+'?limit_page_length=0&fields='+enc(JSON.stringify(fields))+'&filters='+enc(JSON.stringify(filters)));
   const [items,moves,docs]=await Promise.all([
-   list('WH Item',['item_code','name_ar','name_en','discipline','has_serial','has_batch','bin']),
+   list('WH Item',['item_code','name_ar','name_en','discipline','has_serial','has_batch','bin','reorder_point','max_stock']),
    list('WH Stock Move',['name','item','qty','from_location','from_status','to_location','to_status','ref_doc','reverses','reason']),
    list('WH Doc',['code','kind','status','data'],[['kind','in',['pr','price','cfg','supplier','po-no']]])]);
   const item=c=>items.find(i=>i.item_code===c)||bad('صنف غير معروف');
@@ -43,16 +76,29 @@ export async function buy(request,env,reply,id,head){
   const CATS={mech:'قطع ميكانيكية',elec:'قطع كهربائية',safety:'سلامة',camp:'مخيم',general:'عام'};
   const sups=docs.filter(d=>d.kind==='supplier').map(d=>({code:d.code,...json(d)})).sort((a,b)=>a.name.localeCompare(b.name));
   const liveQ=p=>(p.quotes||[]).filter(q=>!q.voided);
+  // items at or below the reorder point at the central store, with no PR / PO still open
+  const balance=(c,status)=>{const loc='LAHIB-'+kindOf(c);return moves.reduce((n,m)=>m.item!==c?n:n+(m.to_location===loc&&m.to_status===status?m.qty:0)-(m.from_location===loc&&m.from_status===status?m.qty:0),0);};
+  const suggest=()=>items.filter(i=>i.reorder_point>0&&!prs.some(p=>p.item===i.item_code&&!['closed','cancelled'].includes(p.status)))
+   .map(i=>({code:i.item_code,label:label(i.item_code),qty:balance(i.item_code,'Unrestricted'),point:i.reorder_point,qiQty:balance(i.item_code,'Quality Inspection'),max:i.max_stock||0}))
+   .filter(x=>x.qty<=x.point).map(x=>({...x,need:Math.max(1,(x.max>x.point?x.max:x.point)-x.qty-x.qiQty)}));
+  if(!post&&new URL(request.url).searchParams.get('report')==='spend'){
+   if(!pur&&!boss)return reply({error:'not_allowed'},403);
+   const CAT={MECH:'ميكانيكا',ELEC:'كهرباء',CAMP:'مخيم',PPE:'سلامة PPE',FLEET:'نقل'};
+   return reply({rows:spendRows(prs,c=>{const d=items.find(i=>i.item_code===c)?.discipline;return CAT[d]||d||'غير محدد';})},200,head);
+  }
+
   if(!post){
+   const ratings=pur||boss?supplierRatings(prs,moves,libDay(new Date().toISOString())):{};
    const rows=(tech?[]:prs).map(p=>({...p,label:label(p.item),over:over(p.value)})).reverse();
-   return reply({role:id,rows,overdue:tech?[]:overduePOs(prs,label),cats:CATS,suppliers:pur||boss?sups.map(({log,...s})=>s):[],
+   return reply({role:id,rows,overdue:tech?[]:overduePOs(prs,label),cats:CATS,suppliers:pur||boss?sups.map(({log,...s})=>({...s,rating:ratings[s.code]||ratings[s.name]||null})):[],
+    suggest:wh||pur?suggest():[],
     items:wh?items.map(i=>({code:i.item_code,label:label(i.item_code),serial:!!i.has_serial,batch:!!i.has_batch})):[],
     waiting:waiting.map(t=>({name:t.name,rig:t.rig,item:t.lines[0].item,label:label(t.lines[0].item),qty:t.lines[0].qty_requested-t.lines[0].qty_sent})),
     qi:wh||INSPECT[id]?qi.map(m=>({name:m.name,label:label(m.item),qty:m.qty,ref:m.ref_doc})):[],
     undo:wh?moves.filter(m=>!m.from_location&&!m.reverses&&String(m.ref_doc).startsWith('PR-')&&!String(m.reason).startsWith('GRN|')&&!item(m.item).has_serial&&!moves.some(x=>x.reverses===m.name||x.ref_doc==='QI:'+m.name)).map(m=>({name:m.name,label:label(m.item)+' × '+m.qty+' | '+m.ref_doc})):[]},200,head);
   }
   // buy-a: splitting = the 7 day total of one item (PR ids carry their time) passes the ceiling
-  const week=(c,value,skip)=>{const rows=prs.filter(p=>p.item===c&&p.code!==skip&&p.status!=='cancelled'&&Date.now()-Number(p.code.slice(3))<7*864e5),total=rows.reduce((n,p)=>n+(p.value||0),value);return rows.length&&total>ceiling?Math.round(total):0;};
+  const week=(c,value,skip)=>{const rows=prs.filter(p=>p.item===c&&p.code!==skip&&p.status!=='cancelled'&&p.status!=='draft'&&Date.now()-(p.submittedAt||Number(p.code.slice(3)))<7*864e5),total=rows.reduce((n,p)=>n+(p.value||0),value);return rows.length&&total>ceiling?Math.round(total):0;};
   // ledger totals already received against a PR, used to resume a half finished GRN
   const got=code=>moves.reduce((s,m)=>{if(!m.from_location&&m.ref_doc===code)s[String(m.reason).startsWith('GRN|')?1:0]+=m.qty;return s;},[0,0]);
   const idle=p=>{if(p.pendingAmend)bad('تعديل أمر الشراء ينتظر 001 و002');if(p.grn)bad('يوجد استلام GRN غير مكتمل: سليم '+p.grn.good+' معيب '+p.grn.defect+'. أكمله أولاً');};
@@ -75,6 +121,22 @@ export async function buy(request,env,reply,id,head){
    await call('POST','WH%20Doc',{code,kind:'pr',status:need?'approval':'open',data:JSON.stringify({item:c,qty:n,note:note+(split?' | ⚠ تجزئة محتملة: مجموع 7 أيام '+split:''),...(t?{transfer:t.name}:{}),...(split?{split}:{}),by:id,exceptional:!!b.exceptional,value,approvals:[],received:0,defective:0,log:[now+' '+id+' فتح PR'+(found.length?' رغم الفائض':'')]})});
    if(t)await call('PUT','WH%20Transfer/'+enc(t.name),{modified:t.modified,lines:[{...t.lines[0],remainder:'Closed',note:code}]});
    return done(code+(need?' ينتظر 002 و001':' أرسل إلى 015'));
+  }
+  if(b.action==='pr-draft'&&(wh||pur)){
+   const s=suggest().find(x=>x.code===b.item);if(!s)bad('الصنف لم يعد ضمن الاقتراحات أو عليه طلب مفتوح');
+   const n=clean(b.qty)===''?s.need:qty;if(!(n>0&&n<=1e6))bad('الكمية غير صحيحة');
+   const code='PR-'+Date.now();
+   await call('POST','WH%20Doc',{code,kind:'pr',status:'draft',data:JSON.stringify({item:s.code,qty:n,note:'اقتراح حد الطلب: الرصيد '+s.qty+' / الحد '+s.point,by:id,value:price(s.code)*n,approvals:[],received:0,defective:0,...stamps(request),log:[now+' '+id+' مسودة PR من حد الطلب']})});
+   return done(code+' مسودة، تنتظر مراجعة 013');
+  }
+  if(b.action==='pr-submit'&&wh){
+   const x=await load(b.code);if(x.d.status!=='draft')bad('ليست مسودة');
+   const n=clean(b.qty)===''?x.p.qty:qty;if(!(n>0&&n<=1e6))bad('الكمية غير صحيحة');
+   const found=surplus(x.p.item);if(found.length&&!b.ack)bad('SURPLUS: يوجد فائض: '+found.map(y=>y.site+' = '+y.qty).join('، '));
+   const value=price(x.p.item)*n,split=week(x.p.item,value,x.d.code),need=over(value)||!!split;
+   x.p.qty=n;x.p.value=value;x.p.submittedAt=Date.now();if(split){x.p.split=split;x.p.note+=' | ⚠ تجزئة محتملة: مجموع 7 أيام '+split;}
+   await save(x,need?'approval':'open','إرسال المسودة'+(found.length?' رغم الفائض':''));
+   return done(need?'ينتظر 002 و001':'أرسل إلى 015');
   }
   const at=()=>({by:id,...stamps(request)}),op=String(request.headers.get('X-Op-Id')||'');
   if(b.action==='sup-save'&&pur){
@@ -119,7 +181,7 @@ export async function buy(request,env,reply,id,head){
    await save(x,all?(x.p.po?'ordered':'open'):'approval','اعتماد');return done(all?'اكتمل الاعتماد':'يلزم الكود الآخر');
   }
   if(b.action==='pr-cancel'&&(wh||boss)){
-   const x=await load(b.code);if(!['approval','open'].includes(x.d.status))bad('لا يلغى بعد أمر الشراء');
+   const x=await load(b.code);if(!['draft','approval','open'].includes(x.d.status))bad('لا يلغى بعد أمر الشراء');
    if(x.p.pendingAmend)bad('ارفض تعديل أمر الشراء أولاً');
    if(!note)bad('السبب إلزامي');
    // give the backorder back before closing the PR, so a failure never loses it

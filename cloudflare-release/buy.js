@@ -31,10 +31,13 @@ if(role==='015'||boss){const h=el('details');h.append(el('summary',{textContent:
  if(role==='015'){const f=card('إضافة / تعديل مورد',h);i={name:input(f,'الاسم'),phone:input(f,'الهاتف'),email:input(f,'البريد'),note:input(f,'ملاحظات')};c=pick(f,'التصنيف',Object.entries(d.cats));st=pick(f,'الحالة',[['active','نشط'],['stopped','موقوف']],'active');why=input(f,'سبب التعديل (للمورد المسجل)');
   button(f,'حفظ المورد',()=>({action:'sup-save',code,cat:c.value,status:st.value,reason:why.value,...vals(i)}))}
  for(const x of d.suppliers){const a=card(x.name+' | '+d.cats[x.cat]+' | '+(x.status==='active'?'نشط':'موقوف')+' | '+x.phone+' '+x.email+(x.note?' | '+x.note:''),h);
+  const g=x.rating,pc=v=>v===null?'—':v+'%';a.append(el('div',{textContent:g?'التقييم: الالتزام بالموعد '+pc(g.onTime)+' | قبول الجودة '+pc(g.qi)+' | أوامر مكتملة '+g.done:'التقييم: لا توجد أوامر'}));
   if(role==='015'){const b=el('button',{textContent:'تعديل',onclick:()=>{code=x.code;for(const k in i)i[k].value=x[k]||'';c.value=x.cat;st.value=x.status;i.name.scrollIntoView()}});a.append(b)}}}
 const TERMS={cash:'كاش',net30:'آجل 30',net60:'آجل 60',transfer:'تحويل'};
+if(wh||role==='015'){const h=el('details');h.append(el('summary',{textContent:'اقتراحات حد الطلب ('+d.suggest.length+')'}));main.append(h);
+ for(const x of d.suggest){const a=card(x.label+' | الرصيد '+x.qty+' | حد الطلب '+x.point+(x.qiQty?' | قيد الفحص '+x.qiQty:''),h),n=input(a,'الكمية','number');n.value=x.need;button(a,'إنشاء مسودة PR',()=>({action:'pr-draft',item:x.code,qty:n.value}))}}
 if(d.overdue.length){const a=card('⚠ أوامر شراء متأخرة التوريد: '+d.overdue.length);a.style.borderColor='#B91C1C';for(const o of d.overdue)a.append(el('div',{textContent:o.no+' | '+o.supplier+' | '+o.item+' | الباقي '+o.rest+' | كان '+o.date+' (متأخر '+o.days+' يوم)'}))}
-const AR={approval:'ينتظر 002 و001',open:'عند 015',ordered:'أمر شراء مفتوح',closed:'مغلق',cancelled:'ملغى'};
+const AR={draft:'مسودة (تنتظر 013)',approval:'ينتظر 002 و001',open:'عند 015',ordered:'أمر شراء مفتوح',closed:'مغلق',cancelled:'ملغى'};
 for(const p of d.rows){const a=card(p.code+' | '+p.label+' × '+p.qty+' | '+AR[p.status]+' | '+p.note+(p.exceptional?' | استثنائي':'')+' | القيمة '+(p.value||'غير معروفة')+(p.approvals.length?' | وافق '+p.approvals:''));
  if(p.po)a.append(el('div',{textContent:(p.po.no?p.po.no+' | نسخة '+(p.po.v||1)+' | ':'')+(TERMS[p.po.terms]||'شروط غير محددة')+' | المورد '+p.po.supplier+' | السعر '+p.po.price+' | التسليم '+p.po.date+' | سليم '+p.received+' | معيب معلق '+p.defective+(p.credited?' | إشعار دائن '+p.credited:'')}));
  if(p.forced)a.append(el('div',{textContent:'مقفل: '+p.forced}));
@@ -45,7 +48,8 @@ for(const p of d.rows){const a=card(p.code+' | '+p.label+' × '+p.qty+' | '+AR[p
  if(p.pendingAmend){a.append(el('div',{textContent:'⚠ تعديل ينتظر اعتماد 001 و002'}));if(boss){const n=input(a,'سبب رفض التعديل');button(a,'رفض التعديل',()=>({action:'po-amend-reject',code:p.code,note:n.value}))}}
  if(role==='015'&&p.status==='ordered'&&!p.closeReq&&!p.pendingAmend){const h=el('details');h.append(el('summary',{textContent:'تعديل أمر الشراء'}));a.append(h);const i={qty:input(h,'الكمية','number'),price:input(h,'سعر الوحدة','number'),date:input(h,'تاريخ التسليم','date')},t=pick(h,'شروط الدفع',Object.entries(TERMS),p.po.terms),why=input(h,'سبب التعديل');i.qty.value=p.qty;i.price.value=p.po.price;i.date.value=p.po.date;
   button(h,'حفظ التعديل',()=>({action:'po-amend',code:p.code,terms:t.value,note:why.value,...vals(i)}))}
- if((boss||wh)&&!p.pendingAmend&&['approval','open'].includes(p.status)){const n=input(a,'سبب الإلغاء');button(a,'إلغاء',()=>({action:'pr-cancel',code:p.code,note:n.value}))}
+ if(wh&&p.status==='draft'){const n=input(a,'الكمية','number');n.value=p.qty;button(a,'إرسال المسودة',()=>({action:'pr-submit',code:p.code,qty:n.value}))}
+ if((boss||wh)&&!p.pendingAmend&&['draft','approval','open'].includes(p.status)){const n=input(a,'سبب الإلغاء');button(a,'إلغاء',()=>({action:'pr-cancel',code:p.code,note:n.value}))}
  quotes(a,p);
  if(role==='015'&&p.status==='open'){const win=(p.quotes||[]).find(q=>q.n===p.award?.n&&!q.voided),s=pick(a,'المورد (من السجل)',active,win?.sid),i={price:input(a,'سعر الوحدة','number'),date:input(a,'تاريخ التسليم','date')},t=pick(a,'شروط الدفع',Object.entries(TERMS));if(win)i.price.value=win.price;button(a,'إصدار PO',()=>{if(!t.value){alert('اختر شروط الدفع');throw 0}return {action:'pr-po',code:p.code,sid:s.value,terms:t.value,...vals(i)}})}
  if(wh&&p.status==='ordered'){const it=d.items.find(x=>x.code===p.item)||{},i={good:input(a,'الكمية السليمة','number'),defect:input(a,'الكمية المعيبة','number'),note:input(a,'وصف العيب'),bin:input(a,'Bin'),qi:input(a,'يحتاج فحص QI','checkbox')};
@@ -64,6 +68,23 @@ if(wh||boss||role==='015'){
   view.replaceChildren(el('h3',{textContent:'فياض برقن | أرشيف '+kind.value+(from.value?' من '+from.value:'')+(to.value?' إلى '+to.value:'')+' | '+shown.length+' سجل'}),tb)};
  for(const n of [kind,from,to])n.onchange=draw;draw();
  bar.append(el('button',{type:'button',textContent:'طباعة / PDF',onclick:()=>{h.open=true;window.print()}}))}
+if(boss||role==='015'){
+ const h=el('details');h.append(el('summary',{textContent:'تقرير الإنفاق الشهري (LYD)'}));main.append(h);const bar=el('div'),view=el('div');h.append(bar,view);
+ const rep=el('div',{id:'spendrep'});document.body.append(rep);
+ document.head.append(el('style',{textContent:'#spendrep{display:none}#spendrep table,#spendview table{width:100%;border-collapse:collapse;margin-bottom:10px}#spendrep th,#spendrep td,#spendview th,#spendview td{border:1px solid #888;padding:4px;text-align:right}@media print{body.pspend>*:not(#spendrep){display:none!important}body.pspend #spendrep{display:block!important;direction:rtl;color:#000;background:#fff}#spendrep tr{break-inside:avoid}}'}));view.id='spendview';
+ const month=input(bar,'الشهر (فارغ = الكل)','month');let rows=null;
+ const money=v=>v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const build=()=>{const shown=rows.filter(r=>!month.value||r.month===month.value),parts=[el('h3',{textContent:'تقرير الإنفاق (LYD) | '+(month.value||'كل الأشهر')})];
+  for(const [key,title] of [['month','الشهر'],['supplier','المورد'],['cat','الفئة']]){const m=new Map();for(const r of shown){const t=m.get(r[key])||[0,0];t[0]+=r.committed;t[1]+=r.received;m.set(r[key],t)}
+   const total=shown.reduce((t,r)=>[t[0]+r.committed,t[1]+r.received],[0,0]),tb=el('table');
+   for(const [i,row] of [[title,'أوامر معتمدة','مستلم'],...[...m].map(([n,t])=>[n,money(t[0]),money(t[1])]),['الإجمالي',money(total[0]),money(total[1])]].entries()){const tr=el('tr');tr.append(...row.map(c=>el(i?'td':'th',{textContent:c})));tb.append(tr)}
+   parts.push(tb)}
+  return parts};
+ const draw=()=>{if(!rows)return;view.replaceChildren(...build());rep.replaceChildren(...build())};month.onchange=draw;
+ h.ontoggle=async()=>{if(!h.open||rows)return;view.textContent='جارٍ التحميل…';
+  try{const x=await fetch(url+'&report=spend',{credentials:'same-origin',cache:'no-store'});if(!x.ok)throw 0;rows=(await x.json()).rows;draw()}catch{view.textContent='تعذر تحميل التقرير'}};
+ bar.append(el('button',{type:'button',textContent:'طباعة التقرير',onclick:()=>{if(!rows)return;document.body.classList.add('pspend');window.addEventListener('afterprint',()=>document.body.classList.remove('pspend'),{once:true});window.print()}}));
+}
 for(const q of d.qi){const a=card('فحص QI: '+q.label+' × '+q.qty+' | '+q.ref);if(!wh){const n=input(a,'ملاحظة / سبب الرفض');for(const [t,pass] of [['مقبول',true],['مرفوض إلى W',false]])button(a,t,()=>({action:'pr-qi',move:q.name,pass,note:n.value}))}}
 for(const m of d.undo){const a=card('استلام: '+m.label),n=input(a,'سبب العكس');button(a,'قيد عكسي للاستلام',()=>({action:'pr-undo',move:m.name,note:n.value}))}
 })();
