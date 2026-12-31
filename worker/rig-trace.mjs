@@ -14,7 +14,7 @@ export async function trace(call,{code,site,kind,qty,b,emergency,used}){
  let parts=[],sn=[],tags='';
  // goods still on the way to a rig are not available there
  const coming=site==='LAHIB'?[]:(await list('WH Transfer',['name'],[['rig','=',site],['state','=','In Transit']])).map(t=>t.name);
- const trail=await list('WH Stock Move',['qty','from_location','from_status','to_location','to_status','reason','ref_doc'],[['item','=',code]]);
+ const trail=await list('WH Stock Move',['name','qty','from_location','from_status','to_location','to_status','reason','ref_doc'],[['item','=',code]]);
  const inTransit=m=>m.to_status==='In Transit'&&String(m.to_location).startsWith(site+'-')&&(coming.includes(m.ref_doc)||coming.some(n=>String(m.reason).includes(n)));
  const away=new Set(trail.filter(inTransit).flatMap(m=>[...String(m.reason||'').matchAll(/SN ([^|]+)/g)].flatMap(x=>x[1].trim().split(','))));
  if(item.has_batch&&!used){
@@ -53,7 +53,11 @@ export async function trace(call,{code,site,kind,qty,b,emergency,used}){
  }
  if(item.has_serial){
   const all=of('serial'),where=x=>x.loc||(x.status==='in'?'LAHIB':'');
-  const free=all.filter(x=>used?x.status!=='qi'&&x.status!=='in'&&x.loc!=='W':where(x)===site&&x.status!=='qi'&&!away.has(x.serial)).map(x=>x.serial);
+  // wh-final-c3: serials recorded on the chosen B lot (its first movement and the receipt at 013) are the only ones offered for it.
+  // Those are marked SCRAP until issued again; every other SCRAP serial, and anything in custody (":CUS"), stays hidden.
+  const lot=used&&b.lot?trail.filter(m=>m.name===b.lot||m.ref_doc==='SCRAP:'+b.lot).flatMap(m=>String(m.reason||'').split('|').map(s=>s.trim()).filter(s=>s.startsWith('SN ')&&s!=='SN غير مسجل').flatMap(s=>s.slice(3).split(',').map(v=>v.trim()))):[];
+  const inB=x=>x.status!=='qi'&&x.status!=='in'&&x.loc!=='W'&&!String(x.loc||'').endsWith(':CUS')&&(lot.length?x.loc==='SCRAP'&&lot.includes(x.serial):x.loc!=='SCRAP');
+  const free=all.filter(x=>used?inB(x):where(x)===site&&x.status!=='qi'&&!away.has(x.serial)).map(x=>x.serial);
   sn=Array.isArray(b.serials)?[...new Set(b.serials.map(String))]:[];
   // old stock with no registered serial must not stop a rig-down issue
   if(!free.length&&emergency){sn=[];tags+='SN غير مسجل | ';}
